@@ -1,4 +1,7 @@
 import Homey from 'homey';
+import { performance } from 'node:perf_hooks';
+import { solarContributorKey, solarSystems, systemSolarWatts } from '../../lib/stream5000SolarSystems';
+import { isSupportedStream5000Sn } from '../../lib/stream5000Models';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { getApp } from '../../lib/appApi';
 import { appAccountBinding, appAuthClientFromSettings, clearSavedAppAuthCreds } from '../../lib/appAuthPairing';
@@ -23,19 +26,26 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   private stopped = true;
   private revision = 0;
   private retryAfter = 0;
+  private adopting = false;
+  private systemOff?: () => void;
+  private systemCheck?: { at: number; contributors: string };
   private relay?: string;
   private relayCheckedAt = 0;
   // Each tile owns just its handlers; MQTT shares the broker subscriptions.
   private readonly topicOwner = () => {};
 
+  private waitingMessage(): string {
+    return this.homey.__(this.getStoreValue('solarSystemMain') ? 'solar5000.systemWaiting' : 'solar5000.waiting');
+  }
+
   async onInit(): Promise<void> {
     const { sn } = this.getData();
     const wh = solarStoredWh(this.getStoreValue('solarGeneration'), this.getCapabilityValue('meter_power'), sn);
     this.stopped = false;
-    await this.setUnavailable(this.homey.__('solar5000.waiting')).catch(() => this.error('Solar availability update failed'));
+    await this.setUnavailable(this.waitingMessage()).catch(() => this.error('Solar availability update failed'));
     await this.setCapabilityValue('measure_power', null).catch(() => this.error('Solar power clear failed'));
     if (this.stopped) return;
-    if (!isSolarUnit(sn) || wh === null) {
+    if (!(this.getStoreValue('solarSystemMain') ? isSupportedStream5000Sn(sn) : isSolarUnit(sn)) || wh === null) {
       await this.setUnavailable(this.homey.__('solar5000.history'));
       return;
     }
@@ -48,6 +58,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
     this.homey.settings.on('set', this.accountChanged);
     this.homey.settings.on('unset', this.accountChanged);
     this.timer = this.homey.setInterval(() => {
+      this.expireSystem();
       this.expireRelay();
       this.refresh();
       this.attach()?.catch(() => this.error('Solar connection retry failed'));
@@ -79,6 +90,10 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
         return;
       }
       if (!active()) return;
+      if (this.getStoreValue('solarSystemMain')) {
+        await this.attachSystem(client, active);
+        return;
+      }
       const app = getApp(this.homey);
       if (!this.unlisten) {
         if (!await app.subscribeAppRealtime(sn, this.topicOwner, active)) return;
@@ -98,12 +113,100 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       }
       await this.refreshRelay(client, sn, active);
     })().catch(() => {
-      if (active()) this.releaseRelay();
+      if (active()) {
+        this.releaseSystem(); this.releaseRelay();
+      }
       this.error('Solar source connection unavailable');
     }).finally(() => {
       this.attaching = undefined;
     });
     return this.attaching;
+  }
+
+  // An explicit in-place change preserves Homey's immutable device identity, Insights
+  // and the existing Wh checkpoint. Never pool counters from other paired tiles.
+  async adoptSystemSolar(): Promise<void> {
+    if (this.stopped || this.adopting || !this.generation) throw Error(this.homey.__('solar5000.selection'));
+    if (this.getStoreValue('solarSystemMain')) return;
+    this.adopting = true;
+    const { revision } = this;
+    try {
+      const client = appAuthClientFromSettings(this.homey);
+      if (!client || appAccountBinding(await client.getSession()) !== this.getStoreValue('solarAccountBinding')) throw Error();
+      const key = solarContributorKey(this, this);
+      const groups = await solarSystems(this, await client.getDeviceList(), this);
+      const group = groups.find((g) => g.units.includes(this.getData().sn));
+      if (!group || group.occupied || this.stopped || revision !== this.revision || key !== solarContributorKey(this, this)) throw Error();
+      await this.setStoreValue('solarSystemMain', group.main);
+      this.detach();
+      await this.attaching;
+      this.retryAfter = 0;
+      this.refresh();
+      await this.attach();
+    } finally {
+      this.adopting = false;
+    }
+  }
+
+  private async attachSystem(client: EcoFlowAppAuthClient, active: () => boolean): Promise<void> {
+    const at = Date.now();
+    const key = solarContributorKey(this, this);
+    const main = this.getStoreValue('solarSystemMain');
+    const groups = await solarSystems(this, await client.getDeviceList(), this);
+    if (!active()) return;
+    const group = groups.find((g) => g.main === main && g.units.includes(this.getData().sn));
+    if (!group || group.occupied || solarContributorKey(this, this) !== key
+      || Date.now() < at || Date.now() - at >= RELAY_RECHECK_MS) {
+      this.releaseSystem();
+      return;
+    }
+    this.systemCheck = { at, contributors: key };
+    if (this.systemOff) return;
+    const app = getApp(this.homey);
+    let detach: () => void;
+    const handler: import('../../lib/EcoFlowMqtt').QuotaHandler = (quota, delivery) => {
+      if (!active() || !this.generation || this.systemOff !== detach || !delivery?.isCurrent?.()
+        || delivery.retained !== false || delivery.duplicate !== false || !Number.isSafeInteger(delivery.connectionEpoch)
+        || delivery.connectionEpoch! < 1) return;
+      this.expireSystem();
+      if (!this.systemCheck) return;
+      const watts = systemSolarWatts(main, quota);
+      if (watts === undefined) return;
+      const before = this.generation.wh;
+      if (this.generation.observe(main, watts, { ...delivery, receivedMonoMs: performance.now() }, Date.now())) {
+        if (this.generation.wh !== before) this.checkpoint?.mark();
+        this.refresh();
+      }
+    };
+    const offline = (online: boolean) => {
+      if (active() && this.systemOff === detach && !online) {
+        this.generation?.invalidate(); this.refresh();
+      }
+    };
+    detach = () => app.unsubscribeRealtime(main, handler, offline);
+    if (await app.subscribeRealtime(main, handler, offline, active)) {
+      if (!active() || !this.systemCheck) app.unsubscribeRealtime(main, handler, offline);
+      else this.systemOff = detach;
+    }
+  }
+
+  private expireSystem(): void {
+    const check = this.systemCheck;
+    if (!check) return;
+    try {
+      const age = Date.now() - check.at;
+      if (age >= 0 && age < RELAY_MAX_AGE_MS && check.contributors === solarContributorKey(this, this)) return;
+    } catch { /* An unavailable driver cannot establish exclusive ownership. */ }
+    this.releaseSystem();
+  }
+
+  private releaseSystem(): void {
+    if (!this.systemCheck && !this.systemOff) return;
+    this.systemCheck = undefined;
+    this.systemOff?.();
+    this.systemOff = undefined;
+    this.generation?.invalidate();
+    this.refresh();
   }
 
   private async refreshRelay(client: EcoFlowAppAuthClient, sn: string, active: () => boolean): Promise<void> {
@@ -149,12 +252,12 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
           await this.setCapabilityValue('meter_power', kWh);
         }
         if (this.getCapabilityValue('measure_power') !== watts) await this.setCapabilityValue('measure_power', watts);
-        if (watts === null && this.getAvailable()) await this.setUnavailable(this.homey.__('solar5000.waiting'));
+        if (watts === null && this.getAvailable()) await this.setUnavailable(this.waitingMessage());
         if (watts !== null && this.generation!.power(Date.now()) === watts && !this.getAvailable()) await this.setAvailable();
       }
     })().catch(async () => {
       this.error('Solar reading projection failed');
-      await this.setUnavailable(this.homey.__('solar5000.waiting')).catch(() => {});
+      await this.setUnavailable(this.waitingMessage()).catch(() => {});
     }).finally(() => {
       this.projecting = undefined;
     });
@@ -175,12 +278,15 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   }
 
   private detach(): void {
+    this.releaseSystem();
     this.releaseRelay();
     this.revision++;
-    this.unlisten?.();
-    this.unlisten = undefined;
+    if (this.unlisten) {
+      this.unlisten();
+      this.unlisten = undefined;
+      getApp(this.homey).unsubscribeAppRealtime(this.getData().sn, this.topicOwner);
+    }
     this.generation?.invalidate();
-    getApp(this.homey)?.unsubscribeAppRealtime(this.getData().sn, this.topicOwner);
   }
 
   async onUninit(): Promise<void> {

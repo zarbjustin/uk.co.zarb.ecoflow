@@ -1,5 +1,11 @@
 {
   "solar5000": {
+    "systemWaiting": "Waiting for a verified system solar power report.",
+    "occupied": "This installation already has a Solar contributor. For a single existing STREAM 5000 Solar tile, open its Repair screen to use whole-system solar and keep its history.",
+    "topology": "Check the Developer API keys, system membership and existing Solar devices.",
+    "upgrade": "Use whole-system solar",
+    "upgradeHelp": "Future readings will use EcoFlow’s system PV total. This keeps this device, its history and its accumulated kWh. Live power may be unavailable until a fresh system report arrives.",
+    "upgraded": "System solar selected. Waiting for a fresh system report.",
     "continue": "Continue",
     "selection": "Solar selection expired. Reopen the device list.",
     "waiting": "Waiting for a fresh direct solar power reading.",
@@ -248,7 +254,7 @@
       "energyAvailability": "Dual CT monitoring is available; its CT1 property Energy contribution is still being validated. STREAM 5000 battery monitoring is available; installation-level Homey Energy accounting is still being validated. Battery settings are managed in EcoFlow.",
       "aggregatePairingLabel": "Allow Home Battery (5000) Energy pairing",
       "aggregatePairingHelp": "Off by default while installation Energy validation is in progress. This permits adding a new installation-level Home Battery only. Turning it off does not remove existing devices or stop their accounting. Check for overlap before adding a battery.",
-      "stream5000PairingHelp": "Choose STREAM 5000 Home Battery once per independent battery system, STREAM 5000 Solar for each ES21 with directly connected panels, or STREAM 5000 Unit Monitor for individual readings.",
+      "stream5000PairingHelp": "Choose STREAM 5000 Home Battery once per independent battery system, STREAM 5000 Solar once per linked solar system, or STREAM 5000 Unit Monitor for individual readings.",
       "supportTitle": "Support and advanced diagnostics",
       "supportIntro": "Open a local support report or use an optional diagnostic tool when investigating a problem. Reports are never sent automatically. Review exported information before sharing.",
       "connectionDetailsTitle": "Connection details and supported devices",
@@ -631,7 +637,7 @@
     },
     "stream_5000_solar": {
       "title": "STREAM 5000 Solar",
-      "intro": "For solar watts and estimated kWh in Homey Energy, select each STREAM 5000 (ES21) with panels plugged into its PV inputs. If only the linked member has panels, choose only that member. Skip panels already counted in Homey Energy.",
+      "intro": "Pair one Solar device for all generation EcoFlow reports for a linked STREAM system. Use your EcoFlow app login and saved Developer API keys. Existing solar contributors for the same system must be reviewed first.",
       "other": "For stored energy, choose STREAM 5000 Home Battery. For individual battery readings, choose STREAM 5000 Unit Monitor."
     },
     "stream_5000_unit": {
