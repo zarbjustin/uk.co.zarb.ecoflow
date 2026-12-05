@@ -130,11 +130,16 @@ function loadDriver(name) {
   } finally { Module._load = load; }
 }
 
-test('pairing separates original/AC/shared devices and binds add to a listed physical ES21', async t => {
+test('pairing groups two linked units once, excludes shared or occupied systems and binds selection to its main', async t => {
   const Driver = loadDriver('driver'); const driver = new Driver(); const handlers = new Map();
   const client = { getSession: async () => session, getDeviceList: async () =>
     [A, B, 'ES22TESTAC5000', 'BK61TESTULTRA', 'ES21TESTSHARED'].map(sn => ({ sn, shared: sn.endsWith('SHARED') })) };
-  driver.homey = { __: key => key }; driver.getDevices = () => [{ getData: () => ({ sn: A }) }];
+  const existing = { getData: () => ({ sn: 'ES22TESTAC5000' }), getStoreValue: () => undefined };
+  driver.homey = { __: key => key, settings: { get: () => 'test' },
+    drivers: { getDriver: id => ({ getDevices: () => id === 'stream_5000_solar' ? [existing] : [] }) } };
+  t.mock.method(require('../.homeybuild/lib/pairing'), 'clientFromSettings', () => ({
+    getMainSn: async sn => sn === A ? B : sn,
+  }));
   let beforeAdd;
   t.mock.method(auth, 'registerAppAuthHandlers', (_, __, options) => {
     beforeAdd = options.beforeAdd; return { getClient: () => client };
@@ -316,4 +321,107 @@ test('official lookup cannot attach a shared or unrelated main and resumes on th
   r.main = A; r.advance(60000); await r.tick();
   assert.deepEqual([...r.mqtt.handlers.keys()], [A]);
   await r.send(A); assert.equal(r.values.meter_power, 0);
+});
+
+const GEN1 = 'BK61TESTGENONE';
+const { solarSystems, systemSolarWatts } = require('../.homeybuild/lib/stream5000SolarSystems');
+const inventory = (...ids) => ids.map(sn => ({ sn, shared: false }));
+test('system PV accepts the documented total on either main generation, including zero; never adds units', () => {
+  assert.equal(systemSolarWatts(A, { 'sysEnergyStreamReport-pvPwr': 720, powGetPv: 200, powGetPvSum: 350 }), 720);
+  assert.equal(systemSolarWatts(B, { sysEnergyStreamReport: { pvPwr: 0 } }), 0);
+  assert.equal(systemSolarWatts(GEN1, { powGetPvSum: 720, 'sysEnergyStreamReport-pvPwr': 200 }), 720);
+  assert.equal(systemSolarWatts(A, { sysEnergyStreamReport: { bpPwr: 200 }, powGetPvSum: 999 }), undefined);
+  for (const v of [null, NaN, -1, Infinity, '5']) assert.equal(systemSolarWatts(A, { sysEnergyStreamReport: { pvPwr: v } }), null);
+  assert.equal(systemSolarWatts(A, { 'sysEnergyStreamReport-pvPwr': 0, sysEnergyStreamReport: { pvPwr: 10 } }), null);
+});
+
+test('mixed-generation grouping uses verified membership; Gen 1 Solar and micro owners block only their system', async t => {
+  const paired = {};
+  const ctx = { homey: { __: k => k, settings: { get: () => 'keys' },
+    drivers: { getDriver: id => ({ getDevices: () => paired[id] || [] }) } } };
+  const routes = { [A]: GEN1, [B]: GEN1, [C]: C, [GEN1]: GEN1, MI: GEN1 };
+  t.mock.method(require('../.homeybuild/lib/pairing'), 'clientFromSettings', () => ({ getMainSn: async sn => routes[sn] }));
+  const list = inventory(A, B, C, GEN1);
+  for (const [id,sn] of [['stream_solar',GEN1], ['stream_micro','MI'], ['stream_5000_solar',B]]) {
+    paired[id] = [{ getData: () => ({ sn }), getStoreValue: () => undefined }];
+    const groups = await solarSystems(ctx,list);
+    assert.equal(groups.length, 2);
+    assert.equal(groups.find(g => g.main === C).occupied,false);
+    const house = groups.find(g => g.main === GEN1);
+    assert.deepEqual(house.units,[A,B].sort()); assert.equal(house.occupied,true);
+    delete paired[id];
+  }
+  await assert.rejects(solarSystems(ctx,inventory(A,B)), /topology/);
+  ctx.homey.settings.get = () => undefined;
+  await assert.rejects(solarSystems(ctx,list), /topology/);
+});
+
+test('one Energy projection survives mixed system reports, relays, overlaps, gaps and relinking', async t => {
+  const Device = loadDriver('device'); const device = new Device();
+  let now = 100000, epoch = 1, main = A;
+  const slots = new Map(), timers = new Set(), overlap = [];
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(require('node:perf_hooks').performance, 'now', () => now);
+  t.mock.method(auth, 'appAuthClientFromSettings', () => ({ getSession: async () => session, getDeviceList: async () => inventory(A,B,GEN1) }));
+  t.mock.method(require('../.homeybuild/lib/pairing'), 'clientFromSettings', () => ({ getMainSn: async () => main }));
+  const settings = new EventEmitter(); settings.get = () => 'keys';
+  const store = { solarAccountBinding: auth.appAccountBinding(session), solarSystemMain: A, solarGeneration: { version:1,sn:A,wh:500 } };
+  const values = {meter_power:0.5};
+  const homey = { settings, __: k=>k, drivers:{ getDriver: id=>({ getDevices:()=> id==='stream_solar'?overlap:[] }) },
+    app:{ subscribeRealtime:async (sn, handler)=>{slots.set(sn,handler); return true;}, unsubscribeRealtime:sn=>slots.delete(sn) },
+    setInterval:fn=>{timers.add(fn); return fn;}, clearInterval:fn=>timers.delete(fn), setTimeout:()=>1, clearTimeout:()=>{} };
+  Object.assign(device, {homey, getData:()=>({sn:A}), getStoreValue:k=>store[k],setStoreValue:async(k,v)=>{store[k]=v;},
+    getCapabilityValue:k=>values[k],setCapabilityValue:async(k,v)=>{values[k]=v;},getAvailable:()=>device.available,
+    setUnavailable:async()=>{device.available=false;},setAvailable:async()=>{device.available=true;},error:assert.fail});
+  const flush=()=>new Promise(r=>setImmediate(r));
+  const tick=async()=>{for(const fn of timers)fn();await flush();};
+  const packet=async(sn,q,flags={})=>{slots.get(sn)?.(q,receipt(now,{connectionEpoch:epoch,...flags})); await flush();};
+  const q={'sysEnergyStreamReport-pvPwr':600};
+  await device.onInit();
+  try {
+    assert.deepEqual([...slots.keys()],[A]);
+    await packet(A,q); now+=30000; await packet(B,q);
+    await packet(A,{powGetPv:450}); await packet(A,q,{duplicate:true}); await packet(A,q,{retained:true});
+    assert.equal(values.meter_power,0.5);
+    now+=30000; await tick(); await packet(A,{sysEnergyStreamReport:{pvPwr:600}});
+    assert.equal(values.measure_power,600); assert.equal(values.meter_power,0.51);
+    epoch++; now+=10000; await packet(A,q); assert.equal(values.meter_power,0.51);
+    now+=180000; await tick(); assert.equal(values.measure_power,null);
+    await packet(A,q); assert.equal(values.meter_power,0.51);
+    overlap.push({getData:()=>({sn:GEN1}),getStoreValue:()=>undefined});
+    now+=10000; await packet(A,q); assert.equal(values.measure_power,null); assert.equal(slots.size,0);
+    overlap.pop(); main=B; now+=60000; await tick(); assert.equal(slots.size,0);
+    assert.equal(values.meter_power,0.51);
+  } finally { await device.onUninit(); }
+  assert.equal(store.solarGeneration.wh,510); assert.equal(timers.size,0);
+});
+
+test('a sole legacy tile can change source in place without counting the handoff interval or importing other history', async t => {
+  const r = await solarRig(t,{keys:true,peers:[A,B]});
+  const device = r.device;
+  t.mock.method(require('node:perf_hooks').performance, 'now', () => Date.now());
+  const identities = [];
+  const existing = {getData:()=>({sn:B}),getStoreValue:()=>undefined};
+  r.device.homey.drivers = { getDriver: id=>({getDevices:()=>id==='stream_5000_solar'?[device,...identities]:[]}) };
+  // Solar rig uses B as the linked main. Replace its lookup with the whole-system contract.
+  require('../.homeybuild/lib/pairing').clientFromSettings.mock.mockImplementation(()=>({getMainSn: async()=>B}));
+  let report;
+  device.homey.app.subscribeRealtime=async (sn,fn)=>{assert.equal(sn,B);report=fn;return true;};
+  device.homey.app.unsubscribeRealtime=()=>{report=undefined;};
+  await r.send(B); r.advance(60000); await r.send(B);
+  const saved=r.values.meter_power;
+  assert.equal(saved,0.004);
+  identities.push(existing);
+  await assert.rejects(device.adoptSystemSolar());
+  assert.equal(r.store.solarSystemMain,undefined); assert.equal(r.values.meter_power,saved);
+  identities.pop();
+  const id=device.getData();
+  await device.adoptSystemSolar();
+  assert.deepEqual(device.getData(),id); assert.equal(r.store.solarSystemMain,B);
+  assert.equal(r.values.meter_power,saved); assert.equal(r.values.measure_power,null);
+  r.advance(10000); await r.send(B,A,1000); assert.equal(r.values.measure_power,null);
+  report({sysEnergyStreamReport:{pvPwr:850}},receipt(Date.now()));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(r.values.measure_power,850); assert.equal(r.values.meter_power,saved);
+  await device.onUninit(); assert.equal(r.store.solarGeneration.wh,4);
 });

@@ -1,5 +1,11 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 5 December 2026 — linked-system Solar candidate (source only)
+
+New STREAM 5000 Solar pairings group owned ES21/ES22 devices by verified installation main, with one account-bound Homey Energy tile. The driver reads only fresh Developer MQTT system PV (5000 main: sysEnergyStreamReport-pvPwr or nested form; original STREAM main: powGetPvSum). Unit records, member relays, grid export and previous REST snapshots cannot augment the total. Mixed-generation coverage is limited to what EcoFlow reports at that main. Freshness, source ownership and counters are protected across disconnects and topology changes. Existing per-unit Solar tiles remain in place. Repair can switch an eligible single tile to system generation with its existing Homey identity and counter. Overlapping Solar owners prevent conversion or pairing; multiple existing counters are never merged.
+
+On the dirty diagnostic tree at 38f9591, locked Node 22 checks passed: 1,892 tests, lint (five existing warnings), release boundary checks, whitespace and Homey CLI 4.5.3 verified-level package validation. No deployment or household check. [Source behaviour and daylight qualification](STREAM_5000_SOLAR_ENERGY.md). Hardware acceptance remains open for native system watts/kWh including Gen 1 and linked microinverter coverage, in-place history/Flow preservation, Homey Energy and the exact-runtime soak.
+
 ## 22 November 2026 - Store Test 1.11.30/build 92 published
 
 The public Test page and Store API confirmed build 92. Live remained 1.10.3/build 18. Published source 7125851 passed exact-commit CI. No household installation was performed.

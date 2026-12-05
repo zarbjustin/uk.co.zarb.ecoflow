@@ -1,5 +1,11 @@
 {
   "solar5000": {
+    "systemWaiting": "Wachten op een geverifieerde meting van de zonneopwek van het hele systeem.",
+    "occupied": "Deze installatie heeft al een zonneapparaat. Gebruik bij één bestaande STREAM 5000 Solar de optie voor systeemopwek onder Repareren om de geschiedenis te behouden.",
+    "topology": "Controleer de Developer API-sleutels, de systeemindeling en bestaande zonneapparaten.",
+    "upgrade": "Zonneopwek van het hele systeem gebruiken",
+    "upgradeHelp": "Nieuwe metingen gebruiken het PV-totaal van EcoFlow. Dit apparaat, de geschiedenis en de opgebouwde kWh blijven behouden. Het vermogen verschijnt zodra er een nieuw systeemrapport is.",
+    "upgraded": "Systeemopwek geselecteerd. Wachten op een nieuw systeemrapport.",
     "continue": "Verder",
     "selection": "De selectie is verlopen. Open de apparatenlijst opnieuw.",
     "waiting": "Wachten op een actuele meting van direct zonnevermogen.",
@@ -248,7 +254,7 @@
       "energyAvailability": "Dual CT-monitoring is beschikbaar; de CT1-bijdrage aan Homey Energy voor het hele terrein wordt nog gevalideerd. STREAM 5000-batterijmonitoring is beschikbaar; de energiebalans op installatieniveau in Homey Energy wordt nog gevalideerd. Beheer batterijinstellingen in EcoFlow.",
       "aggregatePairingLabel": "Energy-koppeling voor Home Battery (5000) toestaan",
       "aggregatePairingHelp": "Standaard uit tijdens de validatie van de installatie-energiebalans. Staat alleen het toevoegen van een nieuwe thuisbatterij op installatieniveau toe. Uitschakelen verwijdert geen bestaande apparaten en stopt hun energiebalans niet. Controleer op overlap voordat je een batterij toevoegt.",
-      "stream5000PairingHelp": "Kies één STREAM 5000 Thuisbatterij per zelfstandig batterijsysteem, STREAM 5000 Solar voor elke ES21 met direct aangesloten panelen of STREAM 5000 Apparaatmonitor voor afzonderlijke meetwaarden.",
+      "stream5000PairingHelp": "Kies één STREAM 5000 Thuisbatterij per zelfstandig batterijsysteem, STREAM 5000 Solar eenmaal per gekoppeld zonnestroomsysteem of STREAM 5000 Apparaatmonitor voor afzonderlijke meetwaarden.",
       "supportTitle": "Ondersteuning en geavanceerde diagnostiek",
       "supportIntro": "Open bij problemen een lokaal ondersteuningsrapport of gebruik een optioneel diagnosehulpmiddel. Rapporten worden nooit automatisch verzonden. Controleer geëxporteerde informatie voordat je deze deelt.",
       "connectionDetailsTitle": "Verbindingsdetails en ondersteunde apparaten",
@@ -630,7 +636,7 @@
     },
     "stream_5000_solar": {
       "title": "STREAM 5000 Solar",
-      "intro": "Kies voor zonnevermogen en geschatte kWh in Homey Energy elke STREAM 5000 (ES21) met panelen op de eigen PV-ingangen. Heeft alleen de gekoppelde nevenunit panelen, kies dan alleen die unit. Sla panelen over die Homey Energy al meet.",
+      "intro": "Koppel één zonneapparaat voor de volledige opwek die EcoFlow voor een gekoppeld STREAM-systeem meldt. Gebruik je EcoFlow-appaccount en opgeslagen Developer API-sleutels. Controleer eerst bestaande zonneapparaten voor hetzelfde systeem.",
       "other": "Kies STREAM 5000 Thuisbatterij voor batterijopslag. Kies STREAM 5000 Apparaatmonitor voor meetwaarden per batterij."
     },
     "stream_5000_unit": {

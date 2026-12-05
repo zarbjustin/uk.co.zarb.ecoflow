@@ -7,12 +7,12 @@ import { assessDualCtAcceptance } from './check-dual-ct-acceptance.mjs';
 import { assessThenAcceptance } from './check-stream-5000-then-acceptance.mjs';
 
 const solarGates = ['linked_source_identity', 'native_watts_and_zero', 'generated_kwh_interval',
-  'restart_and_gap_recovery', 'homey_energy_projection', 'normal_use_48h'];
+  'restart_and_gap_recovery', 'homey_energy_projection', 'normal_use_48h', 'mixed_generation_system_total', 'legacy_in_place_counter_continuity'];
 
 export function assessSolarAcceptance(record, fingerprint) {
   if (!record) return { ready: false, pending: ['solar_not_assessed'] };
   assert.deepEqual(Object.keys(record).sort(), ['gates', 'scope']);
-  assert.equal(record.scope, 'es21_direct_pv');
+  assert.equal(record.scope, 'stream_system_solar_and_legacy_es21_pv');
   assert.match(fingerprint, /^[a-f0-9]{64}$/);
   assert.deepEqual(record.gates.map(gate => gate.id).sort(), [...solarGates].sort());
   for (const gate of record.gates) {

@@ -64,3 +64,23 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) { reset(); Homey.emit('app_account_repair_cancel').catch(() => {}); } });
 })();
 </script>
+
+<details>
+  <summary data-i18n="solar5000.upgrade"></summary>
+  <p data-i18n="solar5000.upgradeHelp"></p>
+  <button type="button" id="use-system-solar" data-i18n="solar5000.upgrade"></button>
+  <p id="system-solar-status" role="status"></p>
+</details>
+<script type="text/javascript">
+document.getElementById('use-system-solar').onclick = async function () {
+  this.disabled = true;
+  const status = document.getElementById('system-solar-status');
+  try {
+    await Homey.emit('use_system_solar');
+    status.textContent = Homey.__('solar5000.upgraded');
+  } catch {
+    status.textContent = Homey.__('solar5000.topology');
+    this.disabled = false;
+  }
+};
+</script>

@@ -1,4 +1,9 @@
 {
+  "2.0.2": {
+    "en": "Pair one Solar device per linked STREAM system for system solar watts and estimated generation in kWh. Existing Solar devices retain their history.",
+    "de": "Ein Solargerät pro verbundenem STREAM-System zeigt die gesamte gemeldete Solarleistung und die geschätzten erzeugten kWh. Bereits gekoppelte Solargeräte behalten ihren Verlauf.",
+    "nl": "Koppel één zonneapparaat per gekoppeld STREAM-systeem voor het totale zonnevermogen en de geschatte opgewekte kWh. Bestaande zonneapparaten behouden hun geschiedenis."
+  },
   "2.0.1": {
     "en": "Improves how quickly a single-phase Dual CT meter can show fresh power from a linked STREAM 5000 after the app restarts. Adds diagnostics for missing readings.",
     "de": "Ein einphasiger Dual-CT-Zähler kann nach einem App-Neustart schneller aktuelle Leistungswerte von einem verknüpften STREAM 5000 anzeigen. Neue Diagnosedaten helfen bei der Suche nach fehlenden Messwerten.",
@@ -50,9 +55,9 @@
     "nl": "Experimentele communitytest: nieuwe, standaard uitgeschakelde STREAM 5000/AC 5000-THEN-kaart om met ontwikkelaars-API-sleutels de back-upreserve van de installatie aan te vragen. Reserve moet bij Zelfverbruik al aanstaan. Succes betekent API-acceptatie, niet toepassing; gekoppelde units kunnen worden beïnvloed. Geen automatische herhaling of herstel. Hardwarepilot en duurtest zijn niet uitgevoerd. Bevat monitoringcorrecties uit 1.11.22-24 en verwijdert volledige Homey-API-toegang: eerdere appoverstijgende coördinatie kan niet starten; gebruik eigen automatisering. Behoud gekoppelde apparaten en historie."
   },
   "1.11.24": {
-      "en": "Keeps the microinverter’s last complete solar reading until its original expiry during sparse updates, without integrating missing energy. Adds explicit review of EcoFlow meter roles when Homey Energy flags are unavailable to the SDK; existing counters and identities are preserved.",
-      "de": "Behält bei Teilmeldungen den letzten vollständigen Solarwert bis zu seinem ursprünglichen Ablauf, ohne fehlende Energie zu integrieren. Ergänzt eine ausdrückliche Prüfung der EcoFlow-Zählerrolle, wenn Energy-Flags im SDK fehlen. Zählerstände und Identitäten bleiben erhalten.",
-      "nl": "Behoudt bij gedeeltelijke berichten de laatste volledige zonne-uitlezing tot de oorspronkelijke vervaltijd, zonder ontbrekende energie te berekenen. Voegt expliciete controle van EcoFlow-meterrollen toe wanneer de SDK Energy-vlaggen niet ziet. Tellers en identiteiten blijven behouden."
+    "en": "Keeps the microinverter’s last complete solar reading until its original expiry during sparse updates, without integrating missing energy. Adds explicit review of EcoFlow meter roles when Homey Energy flags are unavailable to the SDK; existing counters and identities are preserved.",
+    "de": "Behält bei Teilmeldungen den letzten vollständigen Solarwert bis zu seinem ursprünglichen Ablauf, ohne fehlende Energie zu integrieren. Ergänzt eine ausdrückliche Prüfung der EcoFlow-Zählerrolle, wenn Energy-Flags im SDK fehlen. Zählerstände und Identitäten bleiben erhalten.",
+    "nl": "Behoudt bij gedeeltelijke berichten de laatste volledige zonne-uitlezing tot de oorspronkelijke vervaltijd, zonder ontbrekende energie te berekenen. Voegt expliciete controle van EcoFlow-meterrollen toe wanneer de SDK Energy-vlaggen niet ziet. Tellers en identiteiten blijven behouden."
   },
   "1.11.23": {
     "en": "Adds local read-only Dual CT startup and owned-meter diagnostics for single-phase and three-phase installations. Preserves counters, freshness and overlap safeguards; the cause of the 1.11.22 reconnecting issue is still under investigation.",

@@ -1,5 +1,11 @@
 {
   "solar5000": {
+    "systemWaiting": "Warte auf eine bestätigte Solarleistung des Gesamtsystems.",
+    "occupied": "Für diese Anlage ist bereits ein Solargerät vorhanden. Bei einem einzelnen vorhandenen STREAM 5000 Solar kann unter Reparieren auf die Gesamtleistung umgestellt werden. Der Verlauf bleibt erhalten.",
+    "topology": "Entwickler-API-Schlüssel, Systemzuordnung und vorhandene Solargeräte prüfen.",
+    "upgrade": "Solarleistung des Gesamtsystems verwenden",
+    "upgradeHelp": "Künftige Messungen verwenden die PV-Gesamtleistung von EcoFlow. Gerät, Verlauf und bisherige kWh bleiben erhalten. Die Leistung erscheint nach einem frischen Systembericht.",
+    "upgraded": "Systemsolar ausgewählt. Warte auf einen aktuellen Systembericht.",
     "continue": "Weiter",
     "selection": "Auswahl abgelaufen. Öffne die Geräteliste erneut.",
     "waiting": "Warten auf eine aktuelle Messung der direkten Solarleistung.",
@@ -248,7 +254,7 @@
       "energyAvailability": "Dual-CT-Überwachung ist verfügbar; der CT1-Beitrag zu Homey Energy für das gesamte Grundstück wird noch validiert. STREAM-5000-Batterieüberwachung ist verfügbar; die Anlagenbilanzierung in Homey Energy wird noch validiert. Batterieeinstellungen werden in EcoFlow verwaltet.",
       "aggregatePairingLabel": "Energy-Kopplung für Home Battery (5000) zulassen",
       "aggregatePairingHelp": "Während der Validierung der Anlagen-Energiebilanz standardmäßig deaktiviert. Erlaubt nur das Hinzufügen einer neuen Hausbatterie auf Anlagenebene. Das Deaktivieren entfernt keine vorhandenen Geräte und beendet deren Bilanzierung nicht. Prüfen Sie vor dem Hinzufügen mögliche Überschneidungen.",
-      "stream5000PairingHelp": "Wähle STREAM 5000 Hausbatterie einmal pro eigenständiger Anlage, STREAM 5000 Solar für jeden ES21 mit direkt angeschlossenen Modulen oder STREAM 5000 Gerätemonitor für einzelne Messwerte.",
+      "stream5000PairingHelp": "Wähle STREAM 5000 Hausbatterie einmal pro eigenständiger Anlage, STREAM 5000 Solar einmal pro verbundenem Solarsystem oder STREAM 5000 Gerätemonitor für einzelne Messwerte.",
       "supportTitle": "Support und erweiterte Diagnose",
       "supportIntro": "Öffnen Sie bei Problemen einen lokalen Supportbericht oder verwenden Sie ein optionales Diagnosewerkzeug. Berichte werden nie automatisch versendet. Prüfen Sie exportierte Informationen vor dem Teilen.",
       "connectionDetailsTitle": "Verbindungsdetails und unterstützte Geräte",
@@ -630,7 +636,7 @@
     },
     "stream_5000_solar": {
       "title": "STREAM 5000 Solar",
-      "intro": "Für Solarleistung und geschätzte kWh in Homey Energy wähle jeden STREAM 5000 (ES21) mit Modulen an seinen PV-Eingängen. Hat nur das gekoppelte Nebengerät Module, wähle nur dieses. Überspringe Module, die Homey Energy bereits erfasst.",
+      "intro": "Ein Solargerät pro verbundenem STREAM-System erfasst die gesamte von EcoFlow gemeldete Erzeugung. EcoFlow-App-Anmeldung und gespeicherte Entwickler-API-Schlüssel sind erforderlich. Vorhandene Solargeräte desselben Systems zuerst prüfen.",
       "other": "Für den Batteriespeicher wähle STREAM 5000 Hausbatterie. Für einzelne Batteriemesswerte wähle STREAM 5000 Gerätemonitor."
     },
     "stream_5000_unit": {

@@ -1,5 +1,5 @@
 {
-  "scope": "es21_direct_pv",
+  "scope": "stream_system_solar_and_legacy_es21_pv",
   "gates": [
     {
       "id": "linked_source_identity",
@@ -43,6 +43,22 @@
     },
     {
       "id": "normal_use_48h",
+      "status": "open",
+      "candidateFingerprint": null,
+      "observedAt": null,
+      "startedAt": null,
+      "evidence": null
+    },
+    {
+      "id": "mixed_generation_system_total",
+      "status": "open",
+      "candidateFingerprint": null,
+      "observedAt": null,
+      "startedAt": null,
+      "evidence": null
+    },
+    {
+      "id": "legacy_in_place_counter_continuity",
       "status": "open",
       "candidateFingerprint": null,
       "observedAt": null,
