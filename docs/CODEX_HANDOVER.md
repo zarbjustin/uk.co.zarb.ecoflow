@@ -1,5 +1,11 @@
 # Codex cross-machine handover
 
+## 5 December 2026 — Solar development dependency audit repair
+
+The Solar branch now uses minimatch 11.0.10 and cross-spawn 7.1.2. A scoped flat-cache 4.0.1 override removes the older glob/rimraf chain from ESLint. Cache reload, file edits and deletion are covered by a regression test. The authenticated CI resolver obtained the patched packages from the public npm registry, and the downloaded tarballs were verified against their lockfile integrity hashes. The validation workflow still runs the full npm audit. Both Solar branches retain the same MQTT WebSocket transport at 8.23.1.
+
+The isolated checkout based on c889b11 passed 1,880 tests, lint and release checks with Node 22. Exact-commit validation is tracked in the GitHub Actions checks on this revision. The next hardware step requires owner review of the rebuilt 2.0.2 archive, a fresh preservation and coordinator baseline, and a suitable linked system producing solar in daylight. Installation, pairing, conversion of an Energy contributor and store promotion are separate decisions.
+
 ## 5 December 2026 — linked-system Solar candidate (source only)
 
 New STREAM 5000 Solar pairings group owned ES21/ES22 devices by verified installation main, with one account-bound Homey Energy tile. The driver reads only fresh Developer MQTT system PV (5000 main: sysEnergyStreamReport-pvPwr or nested form; original STREAM main: powGetPvSum). Unit records, member relays, grid export and previous REST snapshots cannot augment the total. Mixed-generation coverage is limited to what EcoFlow reports at that main. Freshness, source ownership and counters are protected across disconnects and topology changes. Existing per-unit Solar tiles remain in place. Repair can switch an eligible single tile to system generation with its existing Homey identity and counter. Overlapping Solar owners prevent conversion or pairing; multiple existing counters are never merged.
