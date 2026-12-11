@@ -1,7 +1,13 @@
 {
   "solar5000": {
     "systemWaiting": "Wachten op een geverifieerde meting van de zonneopwek van het hele systeem.",
-    "occupied": "Deze installatie heeft al een zonneapparaat. Gebruik bij één bestaande STREAM 5000 Solar de optie voor systeemopwek onder Repareren om de geschiedenis te behouden.",
+    "keepHistory": "Gebruik je Solar al voor dit systeem? Behoud de bestaande tegel om de opgewekte kWh, Insights-geschiedenis en Flows te bewaren. Kies bij Repareren voor “Zonneopwek van het hele systeem gebruiken” als die optie beschikbaar is. Een nieuwe tegel begint met een eigen teller en geschiedenis.",
+    "occupied": "Het systeem dat eindigt op __main__ meldt de zonneopwek al via __tiles__.",
+    "originalRepair": "Open op de bestaande tegel Instellingen → Onderhoud → Repareren → Gekoppeld systeem controleren. Toont het overzicht het juiste systeem, kies dan “Zonneopwek van het hele systeem gebruiken”. De teller, Insights en Flows blijven behouden.",
+    "unitRepair": "Open op de bestaande tegel Instellingen → Onderhoud → Repareren → Zonneopwek van het hele systeem gebruiken. De teller, Insights en Flows blijven behouden.",
+    "wholeSystem": "Deze tegel telt de zonneopwek van het hele systeem al. Blijf deze tegel gebruiken.",
+    "reviewContributors": "Behoud de bestaande apparaten en controleer eerst welke panelen ze in Homey Energy meetellen voordat je Solar toevoegt.",
+    "existingTile": "Bestaand zonneapparaat",
     "topology": "Controleer de Developer API-sleutels, de systeemindeling en bestaande zonneapparaten.",
     "upgrade": "Zonneopwek van het hele systeem gebruiken",
     "upgradeHelp": "Nieuwe metingen gebruiken het PV-totaal van EcoFlow. Dit apparaat, de geschiedenis en de opgebouwde kWh blijven behouden. Het vermogen verschijnt zodra er een nieuw systeemrapport is.",

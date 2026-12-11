@@ -1,5 +1,9 @@
 # Codex cross-machine handover
 
+## 11 December 2026 — Solar pairing and existing Homey history
+
+Both Solar pairing screens explain that a new tile starts its own generated-energy counter and Insights history. Existing contributors are identified during pairing when all discovered systems are occupied. Repair guidance follows the paired device’s supported workflow and system binding. Separate eligible installations remain selectable. This is a source change. The 48-hour observation on the previously installed Development app is a separate, ongoing hardware check.
+
 ## 5 December 2026 — Solar development dependency audit repair
 
 The Solar branch now uses minimatch 11.0.10 and cross-spawn 7.1.2. A scoped flat-cache 4.0.1 override removes the older glob/rimraf chain from ESLint. Cache reload, file edits and deletion are covered by a regression test. The authenticated CI resolver obtained the patched packages from the public npm registry, and the downloaded tarballs were verified against their lockfile integrity hashes. The validation workflow still runs the full npm audit. Both Solar branches retain the same MQTT WebSocket transport at 8.23.1.

@@ -425,3 +425,62 @@ test('a sole legacy tile can change source in place without counting the handoff
   assert.equal(r.values.measure_power,850); assert.equal(r.values.meter_power,saved);
   await device.onUninit(); assert.equal(r.store.solarGeneration.wh,4);
 });
+
+test('both Solar entry screens explain what happens to the counter, Insights and Flows before choosing a device', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
+  for (const page of ['stream_solar/pair/credentials.html', 'stream_5000_solar/pair/connection_info.html']) {
+    const html = read('drivers/' + page);
+    assert.ok(html.indexOf('data-i18n="solar5000.keepHistory"') >= 0);
+    assert.ok(html.indexOf('solar5000.keepHistory') < html.indexOf('<button'));
+  }
+  for (const lang of ['en', 'de', 'nl']) {
+    const copy = JSON.parse(read('locales/' + lang + '.json')).solar5000;
+    for (const term of ['kWh', 'Insights', 'Flows', copy.upgrade]) assert.ok(copy.keepHistory.includes(term));
+    assert.match(copy.occupied, /__main__/);
+    assert.match(copy.occupied, /__tiles__/);
+  }
+});
+
+test('Solar pairing identifies the tile on its verified system and offers only applicable history-preserving options', async t => {
+  const Driver = loadDriver('driver');
+  const driver = new Driver();
+  const handlers = new Map();
+  const office = 'ES21TESTOFFICE';
+  let devices = [];
+  let separate = false;
+  const client = { getSession: async () => session, getDeviceList: async () => inventory(...(separate ? [A, B, office] : [A, B])) };
+  const copy = require('../locales/en.json').solar5000;
+  driver.homey = { __: (key, tags = {}) => (copy[key.split('.')[1]] || key).replace(/__(\w+)__/g, (_, name) => tags[name]),
+    settings: { get: () => 'test' },
+    drivers: { getDriver: id => ({ getDevices: () => devices.filter(d => d.driver === id) }) } };
+  t.mock.method(require('../.homeybuild/lib/pairing'), 'clientFromSettings', () => ({ getMainSn: async sn => sn === office ? office : B }));
+  t.mock.method(auth, 'registerAppAuthHandlers', () => ({ getClient: () => client }));
+  await driver.onPair({ setHandler: (key, fn) => handlers.set(key, fn) });
+  const tile = (type, label, store = {}) => ({ driver: type, getName: () => label, getData: () => ({ sn: A }), getStoreValue: key => store[key] });
+  const original = { ...tile('stream_solar', 'Roof panels'), reviewLinkedSource() { assert.fail('pairing must never perform Repair'); } };
+  const cases = [
+    [[original], copy.originalRepair],
+    [[tile('stream_solar', 'Old Solar')], copy.reviewContributors],
+    [[tile('stream_5000_solar', 'Old unit')], copy.unitRepair],
+    [[tile('stream_5000_solar', 'House array', { solarSystemMain: B })], copy.wholeSystem],
+    [[tile('stream_solar', 'Converted roof', { originalSolarBinding: { main: B } })], copy.wholeSystem],
+    [[tile('stream_5000_solar', 'Relinked array', { solarSystemMain: office })], copy.reviewContributors],
+    [[tile('stream_solar', 'Relinked roof', { originalSolarBinding: { main: office } })], copy.reviewContributors],
+    [[tile('stream_micro', 'Balcony')], copy.reviewContributors],
+    [[original, tile('stream_micro', 'Balcony')], copy.reviewContributors],
+  ];
+  for (const [occupied, hint] of cases) {
+    devices = occupied;
+    await assert.rejects(handlers.get('list_devices')(), error => {
+      assert.ok(error.message.includes(B.slice(-4)));
+      assert.ok(!error.message.includes(B));
+      for (const d of devices) assert.ok(error.message.includes(d.getName()));
+      assert.ok(error.message.endsWith(hint));
+      return true;
+    });
+  }
+  separate = true;
+  assert.deepEqual((await handlers.get('list_devices')()).map(d => d.data.sn), [office]);
+});

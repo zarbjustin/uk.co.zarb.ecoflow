@@ -6,25 +6,26 @@ import { hasKnownStreamUnitPrefix } from './ecoflowDevices';
 import { isSupportedStream5000Sn } from './stream5000Models';
 
 type Context = { homey: Homey.Device['homey'] };
-export type SolarSystem = { main: string; units: string[]; occupied: boolean };
+type Contributor = { driver: string; device: Homey.Device; anchors: string[] };
+export type SolarSystem = { main: string; units: string[]; occupied: boolean; contributors: Contributor[] };
 
-function contributors(homey: Context['homey'], except?: Homey.Device): string[] {
-  const sns = new Set<string>();
+function contributors(homey: Context['homey'], except?: Homey.Device): Contributor[] {
+  const result: Contributor[] = [];
   for (const id of ['stream_5000_solar', 'stream_solar', 'stream_micro']) {
     for (const device of homey.drivers.getDriver(id).getDevices()) {
       if (device === except) continue;
       const { sn } = device.getData();
       if (typeof sn !== 'string' || !sn) throw Error('Unknown solar contributor');
-      sns.add(sn);
       const bound = device.getStoreValue('solarSystemMain') || device.getStoreValue('mainSn');
-      if (typeof bound === 'string' && bound) sns.add(bound);
+      const anchors = typeof bound === 'string' && bound && bound !== sn ? [sn, bound] : [sn];
+      result.push({ driver: id, device, anchors });
     }
   }
-  return [...sns].sort();
+  return result;
 }
 
 export function solarContributorKey(context: Context, except?: Homey.Device): string {
-  return JSON.stringify(contributors(context.homey, except));
+  return JSON.stringify([...new Set(contributors(context.homey, except).flatMap((entry) => entry.anchors))].sort());
 }
 
 export async function solarSystems(context: Context, inventory: AppDevice[], except?: Homey.Device): Promise<SolarSystem[]> {
@@ -32,7 +33,8 @@ export async function solarSystems(context: Context, inventory: AppDevice[], exc
   const units = [...owned].filter(isSupportedStream5000Sn).sort();
   if (!units.length) return [];
   if (!hasSavedCreds(context.homey)) throw Error(context.homey.__('solar5000.topology'));
-  const others = contributors(context.homey, except);
+  const paired = contributors(context.homey, except);
+  const others = paired.flatMap((entry) => entry.anchors);
   const sources = [...new Set([...units, ...others])];
   const api = clientFromSettings(context);
   const signal = AbortSignal.timeout(10000);
@@ -46,7 +48,12 @@ export async function solarSystems(context: Context, inventory: AppDevice[], exc
     const main = routes.get(sn)!;
     if (!owned.has(main) || (!hasKnownStreamUnitPrefix(main) && !isSupportedStream5000Sn(main))
       || (routes.has(main) && routes.get(main) !== main)) throw Error(context.homey.__('solar5000.topology'));
-    if (!groups.has(main)) groups.set(main, { main, units: [], occupied: others.some((id) => id === main || routes.get(id) === main) });
+    if (!groups.has(main)) {
+      const matches = paired.filter(({ anchors }) => anchors.some((id) => id === main || routes.get(id) === main));
+      groups.set(main, {
+        main, units: [], occupied: matches.length > 0, contributors: matches,
+      });
+    }
     groups.get(main)!.units.push(sn);
   }
   return [...groups.values()];

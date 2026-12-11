@@ -1,7 +1,13 @@
 {
   "solar5000": {
     "systemWaiting": "Warte auf eine bestätigte Solarleistung des Gesamtsystems.",
-    "occupied": "Für diese Anlage ist bereits ein Solargerät vorhanden. Bei einem einzelnen vorhandenen STREAM 5000 Solar kann unter Reparieren auf die Gesamtleistung umgestellt werden. Der Verlauf bleibt erhalten.",
+    "keepHistory": "Solar für dieses System bereits eingerichtet? Behalte die vorhandene Kachel, damit erzeugte kWh, Insights-Verlauf und Flows erhalten bleiben. Falls unter Reparieren „Solarleistung des Gesamtsystems verwenden“ angeboten wird, wähle diese Option dort. Eine neue Kachel beginnt mit eigenem Zähler und Verlauf.",
+    "occupied": "Das System mit der Endung __main__ meldet Solarenergie bereits über __tiles__.",
+    "originalRepair": "Öffne an der vorhandenen Kachel Einstellungen → Wartung → Reparieren → Verbundenes System prüfen. Zeigt die Vorschau das gewünschte System, wähle „Solarleistung des Gesamtsystems verwenden“. Zähler, Insights und Flows bleiben erhalten.",
+    "unitRepair": "Öffne an der vorhandenen Kachel Einstellungen → Wartung → Reparieren → Solarleistung des Gesamtsystems verwenden. Zähler, Insights und Flows bleiben erhalten.",
+    "wholeSystem": "Diese Kachel erfasst bereits die Solarleistung des Gesamtsystems. Verwende sie weiter.",
+    "reviewContributors": "Behalte die vorhandenen Geräte und prüfe vor dem Hinzufügen, welche Solarmodule sie in Homey Energy erfassen.",
+    "existingTile": "Vorhandenes Solargerät",
     "topology": "Entwickler-API-Schlüssel, Systemzuordnung und vorhandene Solargeräte prüfen.",
     "upgrade": "Solarleistung des Gesamtsystems verwenden",
     "upgradeHelp": "Künftige Messungen verwenden die PV-Gesamtleistung von EcoFlow. Gerät, Verlauf und bisherige kWh bleiben erhalten. Die Leistung erscheint nach einem frischen Systembericht.",

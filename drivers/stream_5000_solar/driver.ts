@@ -33,7 +33,9 @@ module.exports = class Stream5000SolarDriver extends Homey.Driver {
       if (token !== revision || client !== auth.getClient()) throw expired();
       if (solarContributorKey(this) !== key) throw expired();
       contributorKey = key;
-      if (groups.length && groups.every((group) => group.occupied)) throw Error(this.homey.__('solar5000.occupied'));
+      if (groups.length && groups.every((group) => group.occupied)) {
+        throw Error(groups.map((group) => this.occupiedMessage(group)).join('\n\n'));
+      }
       const choices = groups.filter((group) => !group.occupied).map((group) => {
         const anchor = group.units.includes(group.main) ? group.main : group.units[0];
         return { anchor, group };
@@ -47,6 +49,21 @@ module.exports = class Stream5000SolarDriver extends Homey.Driver {
         store: { solarAccountBinding: account, solarSystemMain: group.main },
       }));
     });
+  }
+
+  private occupiedMessage(group: SolarSystem): string {
+    const names = group.contributors.map(({ device }) => device.getName() || this.homey.__('solar5000.existingTile'));
+    const heading = this.homey.__('solar5000.occupied', { main: group.main.slice(-4), tiles: names.join(', ') });
+    let guidance = 'reviewContributors';
+    if (group.contributors.length === 1) {
+      const { driver, device } = group.contributors[0];
+      const main = driver === 'stream_solar' ? device.getStoreValue('originalSolarBinding')?.main : device.getStoreValue('solarSystemMain');
+      if ((driver === 'stream_solar' || driver === 'stream_5000_solar') && main === group.main) guidance = 'wholeSystem';
+      else if (!main && driver === 'stream_5000_solar' && group.units.includes(device.getData().sn)) guidance = 'unitRepair';
+      else if (!main && driver === 'stream_solar' && typeof (device as { reviewLinkedSource?: unknown }).reviewLinkedSource === 'function') guidance = 'originalRepair';
+    }
+    const nextStep = this.homey.__(`solar5000.${guidance}`);
+    return `${heading} ${nextStep}`;
   }
 
   async onRepair(session: any, device: any): Promise<void> {

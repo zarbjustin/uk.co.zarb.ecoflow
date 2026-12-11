@@ -1,7 +1,13 @@
 {
   "solar5000": {
     "systemWaiting": "Waiting for a verified system solar power report.",
-    "occupied": "This installation already has a Solar contributor. For a single existing STREAM 5000 Solar tile, open its Repair screen to use whole-system solar and keep its history.",
+    "keepHistory": "Already using Solar for this system? Keep the existing tile to retain its generated kWh, Insights history and Flows. If Repair offers “Use whole-system solar”, choose it there. Pairing a new tile starts a separate counter and history.",
+    "occupied": "System ending __main__ already reports solar through __tiles__.",
+    "originalRepair": "Open the existing tile’s settings → Maintenance → Repair → Check linked system. If the preview shows the intended system, choose “Use whole-system solar” to keep its counter, Insights and Flows.",
+    "unitRepair": "Open the existing tile’s settings → Maintenance → Repair → Use whole-system solar to keep its counter, Insights and Flows.",
+    "wholeSystem": "This tile already counts whole-system solar. Keep using it.",
+    "reviewContributors": "Keep the existing devices and review which panels they count in Homey Energy before adding Solar.",
+    "existingTile": "Existing Solar device",
     "topology": "Check the Developer API keys, system membership and existing Solar devices.",
     "upgrade": "Use whole-system solar",
     "upgradeHelp": "Future readings will use EcoFlow’s system PV total. This keeps this device, its history and its accumulated kWh. Live power may be unavailable until a fresh system report arrives.",
