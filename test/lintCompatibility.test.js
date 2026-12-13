@@ -42,3 +42,29 @@ test('legacy import restrictions still allow and reject paths through patched ma
   assert.equal(rejected[0].ruleId, 'import/no-internal-modules');
   assert.equal(rejected[0].fatal, undefined);
 });
+
+test('ESLint cache reloads, detects edits and removes stale entries with the patched storage dependency', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const directory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ecoflow-lint-cache-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const cacheFile = path.join(directory, 'lint-cache');
+  const source = path.join(directory, 'source.js');
+  const open = () => require('file-entry-cache').createFromFile(cacheFile, true);
+
+  fs.writeFileSync(source, 'const first = true;');
+  const initial = open();
+  assert.equal(initial.hasFileChanged(source), true);
+  initial.reconcile();
+
+  const restored = open();
+  assert.equal(restored.hasFileChanged(source), false);
+  fs.writeFileSync(source, 'const next = true;');
+  assert.equal(open().hasFileChanged(source), true);
+
+  fs.unlinkSync(source);
+  const pruned = open();
+  assert.equal(pruned.cache.keys().includes(source), false);
+  pruned.destroy();
+  assert.equal(fs.existsSync(cacheFile), false);
+});

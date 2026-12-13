@@ -1,11 +1,22 @@
 'use strict';
 
+import { createHash } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { perPvWatts, solarPowerWatts } from '../../lib/streamMapping';
 import { integratePositivePower } from '../../lib/energyIntegration';
 import { collectStreamUnits } from '../../lib/streamPairing';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
+
+import { appAccountBinding, appAuthClientFromSettings } from '../../lib/appAuthPairing';
+import { solarContributorKey, solarSystems, systemSolarWatts } from '../../lib/stream5000SolarSystems';
+import { SolarGeneration } from '../../lib/stream5000Solar';
+import { getSavedCreds } from '../../lib/pairing';
+import { isSupportedStream5000Sn } from '../../lib/stream5000Models';
+
+type Binding = { main: string; account: string };
+const VERIFY_MS = 60000;
 
 function validTotal(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -31,6 +42,180 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   private energySourceSn: string | undefined;
   private energyKnown = false;
   private energyReadOnly = false;
+
+  private linkedGeneration?: SolarGeneration;
+  private verified?: { at: number; owners: string; credentials: string };
+  private verifying?: Promise<void>;
+  private safetyTimer?: NodeJS.Timeout;
+  private changingSource = false;
+  private linkedSubscribed = false;
+  private subscribing?: Promise<boolean>;
+
+  private binding(): Binding | undefined {
+    return this.getStoreValue('originalSolarBinding');
+  }
+
+  protected getRealtimeSn(): string {
+    return this.binding()?.main || super.getRealtimeSn();
+  }
+
+  private credentialsKey(): string {
+    return createHash('sha256').update(JSON.stringify([getSavedCreds(this.homey),
+      this.homey.settings.get('appAuthEmail'), this.homey.settings.get('appAuthHost'), this.homey.settings.get('appAuthPassword'),
+    ])).digest('hex');
+  }
+
+  protected handlesStatus(): boolean {
+    return Boolean(this.binding());
+  }
+
+  protected onRealtimeOffline(): void {
+    this.linkedGeneration?.invalidate();
+    this.resetLiveReadingReceipts();
+  }
+
+  async reviewLinkedSource(): Promise<Binding> {
+    const client = appAuthClientFromSettings(this.homey);
+    const error = () => Error(this.homey.__('solar5000.topology'));
+    if (!client || !this.energyKnown || this.energyReadOnly || this.isShuttingDown()) throw error();
+    const account = appAccountBinding(await client.getSession());
+    const groups = await solarSystems(this, await client.getDeviceList(), this, this.getData().sn);
+    if (groups.length !== 1 || !isSupportedStream5000Sn(groups[0].main) || client !== appAuthClientFromSettings(this.homey)) throw error();
+    if (groups[0].occupied) throw Error(this.homey.__('original_solar.unavailable'));
+    return { main: groups[0].main, account };
+  }
+
+  async confirmLinkedSource(expected: Binding): Promise<void> {
+    if (this.changingSource || this.binding()) throw Error(this.homey.__('solar5000.selection'));
+    this.changingSource = true;
+    try {
+      const credentials = this.credentialsKey();
+      const owners = solarContributorKey(this, this);
+      const source = await this.reviewLinkedSource();
+      if (source.main !== expected.main || source.account !== expected.account) throw Error(this.homey.__('solar5000.selection'));
+      await this.queueDeviceWork(async () => {
+        await this.energyCheckpoint?.flush();
+        if (this.isShuttingDown() || credentials !== this.credentialsKey() || owners !== solarContributorKey(this, this)
+          || !this.energyKnown || this.energyReadOnly || this.binding()) throw Error(this.homey.__('solar5000.selection'));
+        // One durable choice. The existing precise counter stays with the same Homey device.
+        await this.setStoreValue('originalSolarBinding', source);
+        this.startLinkedAccounting();
+        this.resetLiveReadingReceipts();
+        await this.setCapabilityValue('measure_power', null).catch(() => this.error('Solar power clear failed'));
+      });
+      if (!this.binding() || this.isShuttingDown()) throw Error(this.homey.__('solar5000.selection'));
+      await this.poll();
+      await this.connectRealtime();
+    } finally {
+      this.changingSource = false;
+    }
+  }
+
+  private startLinkedAccounting(): void {
+    this.linkedGeneration = new SolarGeneration(this.generatedWh);
+    this.lastTs = 0;
+    if (this.attributionTimer) this.homey.clearInterval(this.attributionTimer);
+    this.attributionTimer = null;
+    this.safetyTimer = this.homey.setInterval(() => {
+      this.poll().then(async () => {
+        if (!this.linkedSubscribed && !this.isShuttingDown() && this.linkedVerified()) await this.connectRealtime();
+      }).catch(() => this.error('Solar source verification failed'));
+    }, VERIFY_MS);
+  }
+
+  protected async connectRealtime(): Promise<boolean> {
+    if (!this.binding()) return super.connectRealtime();
+    if (this.subscribing) return this.subscribing;
+    if (!this.linkedVerified()) return false;
+    this.subscribing = super.connectRealtime().then((attached) => {
+      this.linkedSubscribed = attached;
+      return attached;
+    }).finally(() => {
+      this.subscribing = undefined;
+    });
+    return this.subscribing;
+  }
+
+  private linkedVerified(): boolean {
+    const v = this.verified;
+    if (!v || Date.now() < v.at || Date.now() - v.at >= 2 * VERIFY_MS || v.credentials !== this.credentialsKey()) return false;
+    try {
+      return v.owners === solarContributorKey(this, this);
+    } catch {
+      return false;
+    }
+  }
+
+  private async invalidateLinked(): Promise<void> {
+    this.linkedGeneration?.invalidate();
+    this.resetLiveReadingReceipts();
+    if (this.getCapabilityValue('measure_power') !== null) await this.setCapabilityValue('measure_power', null);
+    await this.setOnlineState(false, this.homey.__('solar5000.systemWaiting'));
+  }
+
+  protected async poll(): Promise<void> {
+    const binding = this.binding();
+    if (!binding) {
+      await super.poll();
+      return;
+    }
+    if (this.isShuttingDown()) return;
+    if (this.verifying) {
+      await this.verifying;
+      return;
+    }
+    const at = Date.now();
+    const stillVerified = this.linkedVerified();
+    if (stillVerified && at - this.verified!.at < VERIFY_MS) return;
+    const lifecycle = this.lifecycleGeneration;
+    this.verifying = (async () => {
+      try {
+        if (this.verified && !stillVerified) {
+          this.verified = undefined;
+          await this.queueDeviceWork(() => this.invalidateLinked());
+        }
+        const owners = solarContributorKey(this, this);
+        const credentials = this.credentialsKey();
+        const found = await this.reviewLinkedSource();
+        if (this.isShuttingDown() || lifecycle !== this.lifecycleGeneration) return;
+        if (binding.main !== found.main || binding.account !== found.account || Date.now() < at || Date.now() - at >= VERIFY_MS
+          || owners !== solarContributorKey(this, this) || credentials !== this.credentialsKey()) throw Error();
+        this.verified = { at, owners, credentials };
+      } catch {
+        this.verified = undefined;
+        if (!this.isShuttingDown()) await this.queueDeviceWork(() => this.invalidateLinked());
+      }
+    })().finally(() => {
+      this.verifying = undefined;
+    });
+    await this.verifying;
+  }
+
+  private async applyLinkedQuota(binding: Binding, quota: Record<string, any>, context?: QuotaSampleContext): Promise<void> {
+    const generation = this.linkedGeneration;
+    if (!generation || !this.linkedVerified()) {
+      await this.invalidateLinked();
+      return;
+    }
+    const delivery = context?.mqttDelivery;
+    if (this.mqttOffline || context?.source !== 'mqtt' || context.sourceSn !== binding.main || !delivery?.isCurrent?.()
+      || delivery.retained !== false || delivery.duplicate !== false || !Number.isSafeInteger(delivery.connectionEpoch)
+      || delivery.connectionEpoch! < 1) return;
+    const watts = systemSolarWatts(binding.main, quota);
+    if (context.accountingDiscontinuity) generation.invalidate();
+    if (watts === undefined) return;
+    if (!generation.observe(binding.main, watts, { ...delivery, receivedMonoMs: performance.now() }, Date.now())) return;
+    if (watts === null) {
+      await this.invalidateLinked();
+      return;
+    }
+    if (generation.wh !== this.generatedWh) {
+      this.generatedWh = generation.wh;
+      this.energyCheckpoint?.mark();
+    }
+    await this.applyLiveReading('measure_power', watts, delivery.receivedAt);
+    await this.projectEnergy();
+  }
 
   protected getReadSn(): string {
     return sourceSn(this.getStoreValue('mainSn')) || this.getData().sn;
@@ -105,6 +290,10 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         this.energyCheckpoint.mark();
         await this.projectEnergy();
       }
+      if (this.binding()) {
+        if (this.energyKnown && !this.energyReadOnly) this.startLinkedAccounting();
+        return;
+      }
       // Startup and timer work share Base's drain, including already-started SDK writes.
       await this.refreshAttributionSettings().catch((e) => this.error('refresh PV attribution', e));
       if (this.isShuttingDown()) return;
@@ -121,6 +310,11 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   async applyQuota(quota: Record<string, any>, context?: QuotaSampleContext): Promise<void> {
+    const binding = this.binding();
+    if (binding) {
+      await this.applyLinkedQuota(binding, quota, context);
+      return;
+    }
     if (context?.accountingDiscontinuity) this.lastTs = 0;
     if (!this.energySourceSn
       || sourceSn(this.getReadSn()) !== this.energySourceSn
@@ -173,6 +367,11 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   protected async onTeardown(): Promise<void> {
+    this.verified = undefined;
+    this.linkedSubscribed = false;
+    this.linkedGeneration?.invalidate();
+    if (this.safetyTimer) this.homey.clearInterval(this.safetyTimer);
+    this.safetyTimer = undefined;
     this.stopLiveReadings();
     if (this.attributionTimer) this.homey.clearInterval(this.attributionTimer);
     this.attributionTimer = null;
@@ -182,6 +381,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   private async refreshAttributionSettings(): Promise<void> {
+    if (this.binding()) return;
     const generation = this.lifecycleGeneration;
     const mainSn = this.getReadSn();
     const units = (await collectStreamUnits(this.client)).filter((u) => u.mainSn === mainSn);

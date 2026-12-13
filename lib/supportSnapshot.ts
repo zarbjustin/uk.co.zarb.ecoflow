@@ -130,6 +130,47 @@ function meterSnapshot(device: any): Record<string, unknown> | null {
   }
 }
 
+// Report subscription evidence separately from device and field freshness.
+function developerDelivery(homey: any) {
+  const project = (route: any) => {
+    const states = ['waiting', 'pending', 'active', 'rejected', 'timed_out', 'denied', 'exhausted'];
+    if (!states.includes(route?.state)) return null;
+    return { state: route.state, failures: safeNumber(route.failures), receiptAgeSec: safeNumber(route.receiptAgeSec) };
+  };
+  return ['stream_5000_solar', 'stream_solar', 'stream_micro', 'smartmeter'].flatMap((driverId) => {
+    try {
+      const devices: any[] = homey.drivers.getDriver(driverId).getDevices();
+      return devices.slice(0, 16).flatMap((device, deviceIndex) => {
+        try {
+          // Match the realtime route. A meter's linked REST host can be different.
+          let { sn } = device.getData();
+          if (driverId === 'stream_solar') sn = device.getStoreValue('originalSolarBinding')?.main || device.getStoreValue('mainSn') || sn;
+          if (driverId === 'stream_5000_solar') sn = device.getStoreValue('solarSystemMain');
+          if (!sn) return []; // Legacy unit Solar uses the app-account broker.
+          const info = homey.app?.getDeveloperDelivery?.(sn);
+          const source = driverId === 'stream_5000_solar' && device.getSystemSolarDiagnostics?.();
+          return [{
+            driverId,
+            deviceIndex,
+            connected: info?.connected === true,
+            quota: project(info?.quota),
+            status: project(info?.status),
+            ...(source ? {
+              listenerRegistered: source.listenerRegistered === true,
+              sourceCheckAgeSec: safeNumber(source.sourceCheckAgeSec),
+              lastPvAgeSec: safeNumber(source.lastPvAgeSec),
+            } : {}),
+          }];
+        } catch {
+          return [];
+        }
+      });
+    } catch {
+      return [];
+    }
+  });
+}
+
 /** Read-only local evidence: no cloud requests, secrets, names or full serials (prefixes only). */
 export function createSupportSnapshot(homey: any): Record<string, unknown> {
   const manifest = homey?.manifest || homey?.app?.manifest || {};
@@ -553,6 +594,7 @@ export function createSupportSnapshot(homey: any): Record<string, unknown> {
   } catch { /* Optional numeric-free preview evidence. */ }
   return {
     schemaVersion: 20,
+    developerDelivery: developerDelivery(homey),
     capturedAt: new Date(now).toISOString(),
     appVersion: safeVersion(manifest.version),
     homeyVersion: safeVersion(homey?.version),

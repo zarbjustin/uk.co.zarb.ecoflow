@@ -3,11 +3,42 @@ const test = require('node:test'); const assert = require('node:assert/strict');
 const fs = require('node:fs'); const path = require('node:path'); const { chromium } = require('playwright');
 const drivers = ['stream_5000_unit', 'stream_5000_system', 'stream_ac5000', 'stream_unit', 'smartmeter_dual_ct_preview', 'smartmeter_dual_ct_energy'];
 const html = fs.readFileSync(path.join(__dirname, '..', 'drivers', drivers[0], 'repair/app_account_repair.html'), 'utf8');
+test('paired Home Battery local comparison is one explicit read and never submits account repair', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const source = fs.readFileSync(path.join(__dirname, '..', 'drivers/stream_5000_system/repair/app_account_repair.html'), 'utf8');
+    await page.setContent('<div id="root"></div>');
+    await page.evaluate(translations => {
+      window.calls = []; window.Homey = {
+        __: key => key.split('.').reduce((value, part) => value[part], translations),
+        emit: async (name, host) => {
+          window.calls.push([name, host]);
+          if (window.calls.length > 1) throw Error('unavailable');
+          return { receivedAt: 1000, systemSoc: 0, systemBatteryW: null, systemGridW: -12 };
+        },
+      };
+    }, require('../locales/en.json'));
+    await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
+    for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
+    await page.locator('#local-comparison summary').click();
+
+    assert.deepEqual(await page.evaluate(() => window.calls), []);
+    await page.locator('#local-read').click();
+    assert.match(await page.locator('#local-result').innerText(), /0 %[\s\S]*Unavailable[\s\S]*-12 W/);
+    await page.locator('#local-address').fill('192.168.1.5');
+    await page.locator('#local-read').click();
+    assert.equal(await page.locator('#local-result').innerText(), require('../locales/en.json').local_battery_comparison.failed);
+    assert.deepEqual(await page.evaluate(() => window.calls), [['compare_local_readings', ''], ['compare_local_readings', '192.168.1.5']]);
+  } finally { await browser.close(); }
+});
 test('every app-connected role offers the same source-preserving account repair view', () => {
   for (const driver of drivers) {
     const manifest = require(`../drivers/${driver}/driver.compose.json`);
     assert.deepEqual(manifest.repair, [{ id: 'app_account_repair' }]);
-    assert.equal(fs.readFileSync(path.join(__dirname, '..', 'drivers', driver, 'repair/app_account_repair.html'), 'utf8'), html);
+    const view = fs.readFileSync(path.join(__dirname, '..', 'drivers', driver, 'repair/app_account_repair.html'), 'utf8');
+    if (driver === 'stream_5000_system') assert.equal(view.split('<!-- Local meter comparison')[0].trimEnd(), html.trimEnd());
+    else assert.equal(view, html);
   }
 });
 test('desktop/mobile repair has no automatic requests, clears passwords, requires confirmation and never creates a device', async () => {

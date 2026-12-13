@@ -1,0 +1,47 @@
+// Run from one periodic HomeyScript condition. True selects the notification branch.
+const gridDevice = 'PROPERTY_METER_ID';
+const gridCapability = 'measure_power';
+const solisDevice = 'SOLIS_BATTERY_ID';
+const socCapability = 'measure_battery';
+const importAboveW = 300;
+const lowSocPercent = 20;
+const dwellMs = 120000;
+const maxAgeMs = 90000;
+const key = [__script_id__, gridDevice, gridCapability, solisDevice, socCapability,
+  importAboveW, lowSocPercent, dwellMs, maxAgeMs].join('/');
+
+async function read(id, capability, units) {
+  const device = await Homey.devices.getDevice({ id });
+  const cap = device.capabilitiesObj?.[capability];
+  if (device.available !== true || !Number.isFinite(cap?.value) || cap.units !== units) return null;
+  const time = Date.parse(cap.lastUpdated);
+  return Number.isFinite(time) ? { time, value: cap.value } : null;
+}
+
+const [grid, soc] = await Promise.all([
+  read(gridDevice, gridCapability, 'W').catch(() => null),
+  read(solisDevice, socCapability, '%').catch(() => null),
+]);
+const now = Date.now();
+const state = global.get(key) || { start: null, gridAt: 0, socAt: 0, alerted: false };
+const fresh = sample => sample && sample.time <= now && now - sample.time <= maxAgeMs;
+if (!fresh(grid) || !fresh(soc) || soc.value < 0 || soc.value > 100
+  || grid.time < state.gridAt || soc.time < state.socAt) {
+  state.start = null;
+  global.set(key, state);
+  return false;
+}
+
+const advanced = grid.time > state.gridAt;
+if (grid.time - state.gridAt > maxAgeMs || grid.value <= importAboveW) state.start = null;
+if (grid.value > importAboveW && state.start === null && advanced) state.start = grid.time;
+state.gridAt = grid.time;
+state.socAt = soc.time;
+
+// Only a fresh exit rearms. An outage while the condition holds cannot send a second alert.
+if (grid.value <= importAboveW || soc.value > lowSocPercent) state.alerted = false;
+const notify = !state.alerted && soc.value <= lowSocPercent && state.start !== null
+  && grid.time - state.start >= dwellMs;
+if (notify) state.alerted = true;
+global.set(key, state);
+return notify;

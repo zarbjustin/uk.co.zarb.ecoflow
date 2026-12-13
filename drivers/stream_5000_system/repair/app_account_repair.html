@@ -64,3 +64,42 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) { reset(); Homey.emit('app_account_repair_cancel').catch(() => {}); } });
 })();
 </script>
+
+<!-- Local meter comparison is independent of the account repair form above. -->
+<details class="account-repair" id="local-comparison">
+  <summary data-local-key="title"></summary>
+  <p data-local-key="help"></p>
+  <form id="local-reading-form">
+    <label for="local-address" data-local-key="address"></label>
+    <input id="local-address" type="text" autocomplete="off">
+    <button id="local-read" type="submit" data-local-key="read"></button>
+  </form>
+  <p id="local-result" role="status" style="white-space:pre-line"></p>
+</details>
+<script type="text/javascript">
+(function () {
+  const root = document.getElementById('local-comparison');
+  const tr = key => Homey.__('local_battery_comparison.' + key);
+  root.querySelectorAll('[data-local-key]').forEach(el => { el.textContent = tr(el.dataset.localKey); });
+  const form = root.querySelector('form'), host = form.querySelector('input'), button = form.querySelector('button');
+  const result = root.querySelector('[role=status]');
+  host.addEventListener('input', () => { result.textContent = ''; });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = host.disabled = true;
+    result.textContent = '';
+    const format = (n, unit) => Number.isFinite(n) ? n.toLocaleString() + ' ' + unit : tr('unknown');
+    try {
+      const r = await Homey.emit('compare_local_readings', host.value.trim());
+      result.textContent = [
+        tr('time') + ' · ' + new Date(r.receivedAt).toLocaleTimeString(),
+        tr('soc') + ' · ' + format(r.systemSoc, '%'),
+        tr('battery') + ' · ' + format(r.systemBatteryW, 'W'),
+        tr('grid') + ' · ' + format(r.systemGridW, 'W')
+      ].join('\n');
+    } catch { result.textContent = tr('failed'); }
+    finally { button.disabled = host.disabled = false; }
+  });
+})();
+</script>

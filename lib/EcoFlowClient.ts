@@ -65,8 +65,9 @@ export class EcoFlowClient {
   // ----- Public endpoints --------------------------------------------------
 
   /** GET /iot-open/sign/device/list — devices bound to the account. */
-  async getDeviceList(): Promise<EcoFlowDevice[]> {
-    const data = await this.cachedRequest('device-list', 30000, () => this.request('GET', '/iot-open/sign/device/list'));
+  async getDeviceList(options: { fresh?: boolean } = {}): Promise<EcoFlowDevice[]> {
+    const load = () => this.request('GET', '/iot-open/sign/device/list');
+    const data = options.fresh ? await load() : await this.cachedRequest('device-list', 30000, load);
     if (!Array.isArray(data)) throw new Error('EcoFlow API: invalid device-list response.');
     return data as EcoFlowDevice[];
   }

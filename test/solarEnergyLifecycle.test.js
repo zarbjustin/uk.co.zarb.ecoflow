@@ -522,3 +522,132 @@ test('solar attribution maintenance is coalesced and cannot publish after teardo
   assert.equal(device.settingsWrites.length, 1);
   assert.equal(timers.size, 0);
 });
+
+function linkedHouse(t, store = {}, opening = 2345.678) {
+  const { device } = harness(store, { measure_power: 0, meter_power: opening });
+  delete device.poll;
+  device.readPollQuota = async () => ({});
+  device.homey.__ = key => key;
+  const main = 'ES21SOLARMAIN00001', peer = 'ES21SOLARPEER00002';
+  const state = { reporter: main, other: [], shared: false, account: 'synthetic-owner' };
+  const subscriptions = new Map();
+  device.homey.app.subscribeRealtime = async (sn, handler) => { subscriptions.set(sn, handler); return true; };
+  device.homey.app.unsubscribeRealtime = (sn, handler) => { if (subscriptions.get(sn) === handler) subscriptions.delete(sn); };
+  device.homey.drivers = { getDriver: id => ({ getDevices: () => id === 'stream_solar' ? [device, ...state.other] : [] }) };
+  const client = { getSession: async () => ({ host: 'https://api.ecoflow.com', userId: state.account }),
+    getDeviceList: async () => [source, main, peer].map(sn => ({ sn, shared: sn === source && state.shared })) };
+  t.mock.method(require('../.homeybuild/lib/appAuthPairing'), 'appAuthClientFromSettings', () => client);
+  t.mock.method(require('../.homeybuild/lib/pairing'), 'clientFromSettings', () => ({
+    getMainSn: async sn => sn === source ? state.reporter : main,
+  }));
+  return { device, subscriptions, main, peer, state };
+}
+
+test('original Solar switches only on confirmation and accounts fresh system PV once from the existing opening kWh', async t => {
+  const opening = Number(process.env.SOLAR_TEST_OPENING_KWH || 2345.678);
+  const { device, main, peer, subscriptions } = linkedHouse(t, { generatedWh: opening * 1000 }, opening);
+  const id = device.getData(); let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(require('node:perf_hooks').performance, 'now', () => now);
+  await device.onInit();
+  const original = subscriptions.get(source);
+  const preview = await device.reviewLinkedSource();
+  assert.equal(preview.main, main);
+  assert.equal(device.store.originalSolarBinding, undefined);
+  assert.deepEqual([...subscriptions.keys()], [source]);
+  await device.confirmLinkedSource(preview);
+  assert.equal(device.getData(), id);
+  assert.equal(device.values.meter_power, opening);
+  assert.deepEqual([...subscriptions.keys()], [main]);
+  const receipt = (overrides = {}) => ({ receivedAt: now, retained: false, duplicate: false, connectionEpoch: 1, isCurrent: () => true, ...overrides });
+  const raw = { 'sysEnergyStreamReport-pvPwr': 150 };
+  const publish = async (frame, overrides = {}) => { subscriptions.get(main)(frame, receipt(overrides)); await device.queueDeviceWork(async () => {}); };
+  await publish(raw);
+  assert.equal(device.values.measure_power, 150);
+  assert.equal(device.values.meter_power, opening);
+  now += 60000;
+  original({ powGetPvSum: 800 }, receipt());
+  await device.applyQuota(raw, { receivedAt: now, source: 'rest', sourceSn: main });
+  await device.applyQuota(raw, { receivedAt: now, source: 'mqtt', sourceSn: peer, mqttDelivery: receipt() });
+  await publish(raw, { duplicate: true }); await publish(raw, { retained: true });
+  await publish(raw, { isCurrent: () => false });
+  assert.equal(device.values.meter_power, opening);
+  await publish(raw); await publish(raw);
+  const total = (opening * 1000 + 2.5) / 1000;
+  assert.equal(device.values.meter_power, total);
+  now += 240000;
+  await publish(raw, { connectionEpoch: 2 });
+  assert.equal(device.values.meter_power, total, 'no yield across an outage');
+  await device.onUninit();
+  assert.equal(device.store.solarEnergyState.generatedWh, total * 1000);
+  await device.onInit();
+  assert.equal(device.values.meter_power, total);
+  assert.deepEqual([...subscriptions.keys()], [main]);
+  await device.onUninit();
+});
+
+test('original Solar rejects unowned, overlapping or changed routes and stops on relinking', async t => {
+  const { device, main, state } = linkedHouse(t);
+  let now = 1000000; t.mock.method(Date, 'now', () => now);
+  await device.onInit();
+  state.shared = true;
+  await assert.rejects(device.reviewLinkedSource());
+  state.shared = false;
+  const preview = await device.reviewLinkedSource();
+  state.other = [{ getData: () => ({ sn: main }), getStoreValue: () => undefined }];
+  await assert.rejects(device.confirmLinkedSource(preview));
+  assert.equal(device.store.originalSolarBinding, undefined);
+  state.other = [];
+  state.account = 'different-owner';
+  await assert.rejects(device.confirmLinkedSource(preview));
+  state.account = 'synthetic-owner';
+  await device.confirmLinkedSource(preview);
+  const apply = () => device.applyQuota({ 'sysEnergyStreamReport-pvPwr': 165 }, { source: 'mqtt', sourceSn: main, receivedAt: now,
+    mqttDelivery: { receivedAt: now, connectionEpoch: 1, retained: false, duplicate: false, isCurrent: () => true } });
+  await apply();
+  assert.equal(device.values.measure_power, 165);
+  state.reporter = 'ES21OTHERMAIN00003'; now += 61000;
+  await device.poll(); await apply();
+  assert.equal(device.values.measure_power, null);
+  assert.equal(device.values.meter_power, 2345.678);
+  await device.onUninit();
+});
+
+test('failed Solar conversion write leaves the original source active and the confirmed switch can be retried', async t => {
+  const { device, main, subscriptions } = linkedHouse(t);
+  await device.onInit();
+  const preview = await device.reviewLinkedSource();
+  const original = device.setStoreValue.bind(device);
+  device.setStoreValue = async (key, value) => {
+    if (key === 'originalSolarBinding') throw Error('synthetic write failure');
+    return original(key, value);
+  };
+  await assert.rejects(device.confirmLinkedSource(preview), /write failure/);
+  assert.deepEqual([...subscriptions.keys()], [source]);
+  assert.equal(device.store.originalSolarBinding, undefined);
+  assert.equal(device.values.meter_power, 2345.678);
+  device.setStoreValue = original;
+  await device.confirmLinkedSource(await device.reviewLinkedSource());
+  assert.deepEqual([...subscriptions.keys()], [main]);
+  await device.onUninit();
+});
+
+test('renewing expired source ownership cannot integrate the unverified interval', async t => {
+  const { device, main, subscriptions } = linkedHouse(t);
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(require('node:perf_hooks').performance, 'now', () => now);
+  await device.onInit();
+  await device.confirmLinkedSource(await device.reviewLinkedSource());
+  const deliver = async () => {
+    subscriptions.get(main)({sysEnergyStreamReport:{pvPwr:150}}, {
+      receivedAt: now, connectionEpoch: 1, retained: false, duplicate: false, isCurrent: () => true,
+    });
+    await device.queueDeviceWork(async () => {});
+  };
+  await deliver(); now += 125000;
+  await device.poll(); await deliver();
+  assert.equal(device.values.meter_power, 2345.678);
+  assert.equal(device.values.measure_power, 150);
+  await device.onUninit();
+});

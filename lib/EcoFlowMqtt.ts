@@ -2,6 +2,17 @@
 
 import mqtt, { MqttClient } from 'mqtt';
 import { EcoFlowClient } from './EcoFlowClient';
+import { createTopicTransport } from './mqttTopicTransport';
+
+type Route = 'quota' | 'status';
+type Subscription = {
+  state: 'waiting' | 'pending' | 'active' | 'rejected' | 'timed_out' | 'denied' | 'exhausted';
+  timer?: NodeJS.Timeout;
+  failures: number;
+  lastReceipt?: number;
+};
+const ACK_TIMEOUT_MS = 10000;
+const MAX_RETRY_MS = 300000;
 
 export interface MqttDelivery {
   receivedAt: number;
@@ -28,6 +39,8 @@ export interface EcoFlowMqttOptions {
  */
 export class EcoFlowMqtt {
   private client: MqttClient | null = null;
+  private transport: ReturnType<typeof createTopicTransport> | null = null;
+  private readonly subscriptions = new Map<string, Subscription>();
   private account = '';
   private connecting: Promise<void> | null = null;
   private ended = false;
@@ -48,6 +61,10 @@ export class EcoFlowMqtt {
   /** Include status-only listeners when deciding whether a shared connection is idle. */
   get hasSubscribers(): boolean {
     return this.quotaHandlers.size > 0 || this.statusHandlers.size > 0;
+  }
+
+  get recovering(): boolean {
+    return !this.ended && this.reconnectTimer !== null;
   }
 
   /** Update credentials/region; the next (re)connect uses them. */
@@ -85,6 +102,7 @@ export class EcoFlowMqtt {
         await this.connecting;
       } catch { /* ignore */ }
     }
+    this.clearSubscriptions();
     if (this.client) {
       this.client.removeAllListeners('close');
       this.client.removeAllListeners('offline');
@@ -111,7 +129,10 @@ export class EcoFlowMqtt {
     if (this.ended) throw new Error('MQTT ended during connect');
     this.account = cert.certificateAccount;
     const url = `${cert.protocol}://${cert.url}:${cert.port}`;
+    const transport = createTopicTransport();
     const client = mqtt.connect(url, {
+      messageIdProvider: transport.provider,
+      resubscribe: false, // Each connection owns its topic attempts and acknowledgements.
       username: cert.certificateAccount,
       password: cert.certificatePassword,
       clientId: `homey_${cert.certificateAccount}_${Date.now()}`,
@@ -120,6 +141,8 @@ export class EcoFlowMqtt {
       clean: true,
     });
     this.client = client;
+    this.transport = transport;
+    transport.bind(client);
     const connectionEpoch = ++this.connectionEpoch;
     const isCurrent = () => !this.ended && this.client === client && client.connected;
     client.on('message', (topic, payload, packet) => {
@@ -138,6 +161,10 @@ export class EcoFlowMqtt {
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       client.once('connect', () => {
+        if (settled || this.ended || this.client !== client) {
+          reject(new Error('MQTT connection superseded'));
+          return;
+        }
         settled = true;
         this.backoffMs = 0;
         if (this.reconnectTimer) {
@@ -148,15 +175,20 @@ export class EcoFlowMqtt {
         for (const sn of new Set([...this.quotaHandlers.keys(), ...this.statusHandlers.keys()])) this.subscribeTopics(sn);
         resolve();
       });
-      client.once('close', () => {
+      const interrupted = () => {
         if (!settled) reject(new Error('MQTT connection closed before it was ready'));
-      });
+      };
+      client.once('close', interrupted);
+      client.once('offline', interrupted);
       client.on('error', (e) => {
         this.log('error', e?.message || e);
         if (!settled) reject(e);
       });
     }).catch((e) => {
-      if (this.client === client) this.client = null;
+      if (this.client === client) {
+        this.clearSubscriptions();
+        this.client = null;
+      }
       client.removeAllListeners('close');
       client.removeAllListeners('offline');
       client.removeAllListeners('message');
@@ -168,6 +200,7 @@ export class EcoFlowMqtt {
   private onDisconnect(reason: string): void {
     if (this.ended) return;
     this.log('disconnected', reason);
+    this.clearSubscriptions();
     if (this.client) {
       this.client.removeAllListeners('close');
       this.client.removeAllListeners('offline');
@@ -233,8 +266,13 @@ export class EcoFlowMqtt {
       if (sh.size === 0) this.statusHandlers.delete(sn);
     }
     if (!this.quotaHandlers.has(sn) && !this.statusHandlers.has(sn) && this.client) {
-      this.client.unsubscribe(this.topic(sn, 'quota'));
-      this.client.unsubscribe(this.topic(sn, 'status'));
+      for (const kind of ['quota', 'status'] as const) {
+        const topic = this.topic(sn, kind);
+        if (this.subscriptions.has(topic)) {
+          this.removeSubscription(topic);
+          this.transport?.unsubscribe(topic);
+        }
+      }
     }
   }
 
@@ -242,10 +280,101 @@ export class EcoFlowMqtt {
     return `/open/${this.account}/${sn}/${kind}`;
   }
 
+  private removeSubscription(topic: string): void {
+    const item = this.subscriptions.get(topic);
+    if (item?.timer) clearTimeout(item.timer);
+    this.subscriptions.delete(topic);
+    this.transport?.release(topic);
+  }
+
+  private clearSubscriptions(): void {
+    for (const topic of this.subscriptions.keys()) this.removeSubscription(topic);
+    this.transport?.detach();
+    this.transport = null;
+  }
+
   private subscribeTopics(sn: string): void {
-    if (!this.client?.connected) return;
-    this.client.subscribe(this.topic(sn, 'quota'), (e) => e && this.log('subscribe quota', e.message));
-    this.client.subscribe(this.topic(sn, 'status'), (e) => e && this.log('subscribe status', e.message));
+    if (!this.client?.connected || this.ended) return;
+    for (const kind of ['quota', 'status'] as const) {
+      const topic = this.topic(sn, kind);
+      if (!this.subscriptions.has(topic)) this.subscribeTopic(topic, kind, 0);
+    }
+  }
+
+  private subscribeTopic(topic: string, kind: Route, failures: number, waitMs = 100): void {
+    const { transport, client } = this;
+    if (!transport || !client?.connected || this.ended) return;
+    const item: Subscription = {
+      state: 'waiting', failures, lastReceipt: this.subscriptions.get(topic)?.lastReceipt,
+    };
+    this.subscriptions.set(topic, item);
+    const current = () => this.client === client && !this.ended && this.subscriptions.get(topic) === item;
+    const schedule = (delay: number, action: () => void) => {
+      if (item.timer) clearTimeout(item.timer);
+      // eslint-disable-next-line homey-app/global-timers -- cancelled on acknowledgement, detach, disconnect and shutdown.
+      item.timer = setTimeout(() => {
+        if (current()) action();
+      }, delay);
+    };
+    if (!transport.ready()) {
+      schedule(waitMs, () => this.subscribeTopic(topic, kind, failures, Math.min(waitMs * 2, 5000)));
+      return;
+    }
+    const owner = transport.owner(topic);
+    if (!owner) {
+      item.state = 'exhausted';
+      this.log('subscription', kind, item.state);
+      return;
+    }
+    const fail = (reason: 'timed_out' | 'rejected' | 'denied') => {
+      if (!current() || item.state !== 'pending') return;
+      item.state = reason;
+      item.failures = Math.min(failures + 1, 65535);
+      this.log('subscription', kind, reason);
+      // Retry a transient refusal once. Repeated explicit permission failures
+      // wait for a new connection or a new subscription owner.
+      if (reason === 'denied' && failures > 0) {
+        clearTimeout(item.timer);
+        item.timer = undefined;
+        return;
+      }
+      const delay = Math.min(5000 * 2 ** Math.min(failures, 6), MAX_RETRY_MS);
+      schedule(delay, () => this.subscribeTopic(topic, kind, item.failures));
+    };
+    item.state = 'pending';
+    schedule(ACK_TIMEOUT_MS, () => fail('timed_out'));
+    try {
+      transport.subscribe(topic, owner, (error, granted, ack) => {
+        if (!current() || item.state !== 'pending') return;
+        const code = ack?.granted?.[0] ?? granted?.[0]?.qos;
+        if (Number(code) === 0x87) {
+          fail('denied');
+          return;
+        }
+        if (error || granted?.length !== 1 || granted[0]?.topic !== topic || granted[0].qos !== 0
+          || (ack && (ack.granted?.length !== 1 || code !== 0))) {
+          fail('rejected');
+          return;
+        }
+        clearTimeout(item.timer);
+        item.timer = undefined;
+        item.state = 'active';
+      });
+    } catch {
+      fail('rejected');
+    }
+  }
+
+  getDeliveryDiagnostics(sn: string) {
+    const describe = (kind: Route) => {
+      const route = this.subscriptions.get(this.topic(sn, kind));
+      if (!route) return null;
+      const age = route.lastReceipt === undefined ? null : Date.now() - route.lastReceipt;
+      return {
+        state: route.state, failures: route.failures, receiptAgeSec: age !== null && age >= 0 ? Math.floor(age / 1000) : null,
+      };
+    };
+    return { connected: this.client?.connected === true, quota: describe('quota'), status: describe('status') };
   }
 
   private onMessage(topic: string, payload: Buffer, delivery?: MqttDelivery): void {
@@ -258,6 +387,14 @@ export class EcoFlowMqtt {
     const parts = topic.split('/'); // ['', 'open', account, sn, kind]
     const sn = parts[3];
     const kind = parts[4];
+    const status = data?.params?.status ?? data?.status;
+    // A partial status frame has no bearing on availability. In particular,
+    // never manufacture an offline transition from a missing field.
+    if (kind === 'status' && status == null) return;
+    const route = this.subscriptions.get(topic);
+    if (route && delivery?.isCurrent?.() && !delivery.retained && !delivery.duplicate) {
+      route.lastReceipt = delivery.receivedAt;
+    }
     if (kind === 'quota') {
       const quota = this.extractQuota(data);
       this.quotaHandlers.get(sn)?.forEach((h) => {
@@ -268,7 +405,7 @@ export class EcoFlowMqtt {
         }
       });
     } else if (kind === 'status') {
-      const online = (data?.params?.status ?? data?.status) === 1;
+      const online = status === 1;
       this.statusHandlers.get(sn)?.forEach((h) => {
         try {
           h(online);
@@ -291,6 +428,7 @@ export class EcoFlowMqtt {
 
   async end(): Promise<void> {
     this.ended = true;
+    this.clearSubscriptions();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

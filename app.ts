@@ -337,44 +337,38 @@ module.exports = class EcoFlowApp extends Homey.App {
     return sample;
   }
 
-  /** Lazily create and connect the shared MQTT client. Returns null if unconfigured/unavailable. */
+  /** Get the shared listener registry, including during automatic connection recovery. */
   async getMqtt(): Promise<EcoFlowMqtt | null> {
     if (this.stopping) return null;
     const { accessKey, secretKey, host } = this.getCredentials();
-    if (!accessKey || !secretKey) return null;
-    if (this.homey.settings.get('mqtt_enabled') === false) return null;
+    if (!accessKey || !secretKey || this.homey.settings.get('mqtt_enabled') === false) return null;
 
-    // Update credentials/region in place if they changed (keeps subscriptions).
     const credsKey = `${accessKey}:${secretKey}:${host || ''}`;
-    if (this.mqtt && credsKey !== this.mqttCredsKey) {
-      this.mqtt.updateOptions({
-        accessKey, secretKey, host, log: (...a) => this.log('[mqtt]', ...a),
-      });
-      this.mqttCredsKey = credsKey;
-      try {
-        await this.mqtt.reconnect();
-        return this.mqtt;
-      } catch (e: any) {
-        this.error('MQTT reconnect failed; falling back to polling', e?.message || e);
-        return null;
-      }
-    }
-    if (!this.mqtt) {
-      this.mqtt = new EcoFlowMqtt({
-        accessKey, secretKey, host, log: (...a) => this.log('[mqtt]', ...a),
-      });
-      this.mqttCredsKey = credsKey;
-    }
+    const options = {
+      accessKey, secretKey, host, log: (...a: any[]) => this.log('[mqtt]', ...a),
+    };
+    const rotate = !!this.mqtt && credsKey !== this.mqttCredsKey;
+    if (!this.mqtt) this.mqtt = new EcoFlowMqtt(options);
+    const registry = this.mqtt;
+    if (rotate) registry.updateOptions(options);
+    this.mqttCredsKey = credsKey;
     try {
-      await this.mqtt.connect();
-      return this.mqtt;
-    } catch (e: any) {
-      this.error('MQTT connect failed; falling back to polling', e?.message || e);
-      return null;
+      if (rotate) await registry.reconnect();
+      else if (!registry.recovering) await registry.connect();
+    } catch {
+      // Devices register only once at startup. A failed handshake schedules a
+      // retry on this registry, so dropping its listeners would strand them.
+      if (!registry.recovering) return null;
+      this.error('Developer MQTT unavailable, waiting for automatic recovery');
     }
+    const current = this.getCredentials();
+    if (this.stopping || this.mqtt !== registry || this.mqttCredsKey !== credsKey
+      || this.homey.settings.get('mqtt_enabled') === false || current.accessKey !== accessKey
+      || current.secretKey !== secretKey || current.host !== host) return null;
+    return registry;
   }
 
-  /** Subscribe a device SN to realtime updates. Safe no-op if MQTT is unavailable. */
+  /** True means registered. Only the broker acknowledgement establishes a grant. */
   async subscribeRealtime(sn: string, onQuota: QuotaHandler, onStatus?: StatusHandler, active: () => boolean = () => true): Promise<boolean> {
     if (this.stopping || !active()) return false;
     this.pendingRealtime += 1;
@@ -1164,6 +1158,10 @@ module.exports = class EcoFlowApp extends Homey.App {
       this.pendingAppRealtime -= 1;
       this.releaseAppMqttIfIdle();
     }
+  }
+
+  getDeveloperDelivery(sn: string) {
+    return this.mqtt?.getDeliveryDiagnostics(sn) ?? null;
   }
 
   getAppRealtimeDiagnostics(sn: string) {

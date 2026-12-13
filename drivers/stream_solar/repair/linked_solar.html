@@ -1,0 +1,35 @@
+<p data-i18n="original_solar.help"></p>
+<button type="button" id="review" data-i18n="original_solar.review"></button>
+<p id="status" role="status"></p>
+<button type="button" id="confirm" hidden data-i18n="solar5000.upgrade"></button>
+<script>
+  const review = document.getElementById('review');
+  const confirm = document.getElementById('confirm');
+  const status = document.getElementById('status');
+  review.onclick = async () => {
+    review.disabled = true;
+    confirm.hidden = true;
+    try {
+      const result = await Homey.emit('review_solar_source');
+      if (result.selected) {
+        status.textContent = Homey.__('original_solar.selected');
+        return;
+      }
+      status.textContent = Homey.__('original_solar.main') + ' ' + result.suffix;
+      confirm.hidden = false;
+    } catch {
+      status.textContent = Homey.__('original_solar.unavailable');
+      review.disabled = false;
+    }
+  };
+  confirm.onclick = async () => {
+    confirm.hidden = true;
+    try {
+      await Homey.emit('confirm_solar_source');
+      status.textContent = Homey.__('solar5000.upgraded');
+    } catch {
+      status.textContent = Homey.__('original_solar.unavailable');
+      review.disabled = false;
+    }
+  };
+</script>

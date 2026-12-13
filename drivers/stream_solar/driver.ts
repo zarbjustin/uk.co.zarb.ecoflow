@@ -1,8 +1,8 @@
 'use strict';
 
 import Homey from 'homey';
-import { registerCredentialHandlers, clientFromSettings } from '../../lib/pairing';
-import { collectStreamUnits, groupByMainSn, systemName } from '../../lib/streamPairing';
+import { registerCredentialHandlers } from '../../lib/pairing';
+import { solarSelection } from '../../lib/solarPairing';
 
 /**
  * Per Homey's Energy rules, a STREAM system's solar generation must be its own
@@ -15,17 +15,27 @@ module.exports = class StreamSolarDriver extends Homey.Driver {
 
   async onPair(session: any): Promise<void> {
     registerCredentialHandlers(this, session);
+    const selection = solarSelection(this, 'original');
+    session.setHandler('list_devices', selection.list);
+    session.setHandler('add_device', selection.add);
+    session.setHandler('disconnect', selection.cancel);
+  }
 
-    session.setHandler('list_devices', async () => {
-      const client = clientFromSettings(this);
-      const units = await collectStreamUnits(client);
-      const results: any[] = [];
-      const groups = Array.from(groupByMainSn(units));
-      for (const [mainSn, groupUnits] of groups) {
-        const suffix = groups.length > 1 ? ` (${systemName(groupUnits, mainSn)})` : '';
-        results.push({ name: `STREAM Solar System${suffix}`, data: { sn: mainSn }, store: { mainSn } });
-      }
-      return results;
+  async onRepair(session: any, device: any): Promise<void> {
+    let preview: { main: string; account: string } | undefined;
+    session.setHandler('review_solar_source', async () => {
+      preview = undefined;
+      if (device.getStoreValue('originalSolarBinding')) return { selected: true };
+      const source = await device.reviewLinkedSource();
+      preview = source;
+      return { suffix: source.main.slice(-4) };
+    });
+    session.setHandler('confirm_solar_source', async () => {
+      const expected = preview;
+      preview = undefined;
+      if (!expected) throw Error(this.homey.__('solar5000.selection'));
+      await device.confirmLinkedSource(expected);
+      return true;
     });
   }
 };

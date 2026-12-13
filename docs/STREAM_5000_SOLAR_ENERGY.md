@@ -1,5 +1,14 @@
 # STREAM 5000 Solar review candidate
 
+## 5 December 2026 — system solar source candidate
+
+Pair once per verified linked installation for the PV generation EcoFlow reports for that installation. An ES21 or ES22 can anchor the selection. The app-account inventory establishes ownership and fresh Developer API main lookups establish membership. A 5000-series main supplies the documented quota field `sysEnergyStreamReport-pvPwr` or nested `sysEnergyStreamReport.pvPwr`. An original STREAM main supplies `powGetPvSum`. Only live quota deliveries from the bound main enter the counter. Missing PV, a relay's per-unit reading, grid export and battery discharge cannot supply a system total. An explicit zero is valid. Hardware comparisons must determine which linked Gen 1 and microinverter sources the EcoFlow system total actually covers.
+
+A legacy single tile can adopt this source with **Repair → Use whole-system solar**, preserving its immutable device and capability IDs and previous kWh as the opening balance. Existing tiles retain their per-unit operation until selected. If multiple existing contributors overlap, automatic consolidation is blocked to preserve their histories and Flow references. Other apps' contributors require owner review. Loss of verified membership, MQTT connectivity or recent PV clears live W and pauses integration. A main change requires review and never silently moves historical energy to a different system.
+
+In addition to the original daylight and soak checks below, validate a mixed-generation installation with independently observed production on each source, compare the system watts/kWh with EcoFlow and verify existing Homey Energy contributions are counted once. Exercise the in-place source change with a real saved Flow, Insights history and counter baseline. These are open gates.
+
+
 Development candidate 1.11.29 is scoped to the ES21 solar changes on the diagnostic branch. Its runtime-source fingerprint is `6f9810d575b3644cb9325aed7ddc863663d06d9af720ebbd912063df11b66cb4`. The separate ES22 task-comparison changes in the shared checkout are outside this candidate. Installation, pairing and daylight measurements require a separate session.
 
 ## Sprint 1 member-only solar correction, 22 November
@@ -12,7 +21,7 @@ The shared broker keeps one subscription per serial across consumers. The Solar 
 
 Offline tests exercise the driver and the MQTT router with one Solar tile, including delayed duplicate reports, reconnect, relinking to a third ES21, lookup failure, account change and shared-topic cleanup. The daylight hardware gates below remain open.
 
-## What the owner sees
+## Historical per-unit pairing and existing tiles
 
 Add **STREAM 5000 Solar** once for each owned ES21 with panels wired to its PV inputs. If only one unit has panels, choose that one. Two panel-equipped ES21s can contribute separately to Homey Energy. Keep the existing STREAM Home Battery for charging and discharging. Original STREAM Solar and the microinverter remain separate sources. Check that another integration is not already counting the same panels.
 
@@ -32,7 +41,7 @@ The linked-pair fixture reports approximately 216 W and 201.97 W. Replaying both
 
 ## Full-release hardware requirements
 
-All six entries in [the solar acceptance ledger](STREAM_5000_SOLAR_ACCEPTANCE.json) must pass on the candidate fingerprint. Record sanitised comparison results and retain any detailed evidence privately. The following is a proposed validation sequence for separately approved installation and pairing.
+All entries in [the solar acceptance ledger](STREAM_5000_SOLAR_ACCEPTANCE.json) must pass on the candidate fingerprint. Record sanitised comparison results and retain any detailed evidence privately. The following is a proposed validation sequence for separately approved installation and pairing.
 
 | Gate | Evidence required |
 | --- | --- |

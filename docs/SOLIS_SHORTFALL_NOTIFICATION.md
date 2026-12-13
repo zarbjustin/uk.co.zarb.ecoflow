@@ -1,0 +1,10 @@
+# Notify when a second battery could cover a shortfall
+
+This optional Homey Pro Flow sends a phone notification. Tibber continues to manage Solis. It uses equipment already reporting to Homey and needs no EcoFlow Dual CT or additional Homey Energy contributor.
+
+1. In Homey, identify the device and capability for **whole-property grid import in watts**, positive on import, and the Solis **battery state of charge in percent**. Check units, direction and update times during normal operation. A consumption estimate, inverter output or a price reading cannot substitute for the grid meter. If either integration exposes only an old value without meaningful update timestamps, stop here.
+2. In HomeyScript, create a named script from [the example](examples/solis-shortfall.homeyscript). Replace the two device IDs and adjust the capability names to match your devices. The example uses 300 W import for two minutes, Solis at or below 20%, and a maximum age of 90 seconds for each reading. Choose limits appropriate to your meters’ normal reporting cadence. Advancing Homey timestamps are only evidence of a new measurement if the source integration stamps genuine readings.
+3. In Advanced Flow, connect a one-minute clock trigger to HomeyScript’s **Run a script** condition. Select the named script. Connect the true output to one push notification, e.g. “The house is importing power and the Solis battery is low.” Use a single schedule for this script.
+4. On each tick the script reads both devices. Either condition can happen first. The timer uses grid observation timestamps, so rereading a cached wattage cannot complete the dwell. An outage interrupts the dwell. After a notification, a fresh reading outside the combined condition rearms it. Its memory is scoped to the script and configured sources in HomeyScript settings.
+
+For a first check, compare any notification with the two device tiles and their observation times. Keep battery commands out of this Flow. A notification identifies a shortfall; it does not measure how much the AC5000 could deliver.

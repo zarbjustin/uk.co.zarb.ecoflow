@@ -99,7 +99,7 @@ export interface AppAuthPairingSession {
 
 export interface RegisterAppAuthOptions {
   /** Role-specific admission check before committing credentials for a new device. */
-  beforeAdd?: (candidate?: any) => void;
+  beforeAdd?: (candidate?: any) => void | Promise<void>;
   /** Injectable transport, so the pairing flow can be tested without a network. */
   transport?: AppAuthTransport;
   /** Delay before the orphaned-account safety net runs. */
@@ -217,7 +217,11 @@ export function registerAppAuthHandlers(
   });
 
   session.setHandler('add_device', async (candidate: any) => {
-    options.beforeAdd?.(candidate);
+    if (options.beforeAdd) {
+      const operation = loginGeneration;
+      await options.beforeAdd(candidate);
+      if (disposed || operation !== loginGeneration) throw new Error('Sign-in session changed.');
+    }
     controller.commit();
   });
 

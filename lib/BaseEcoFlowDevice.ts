@@ -377,10 +377,20 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
     if (!active()) return;
     this.startPollTimer();
 
+    await this.connectRealtime();
+    this.log(`${this.constructor.name} initialised`);
+  }
+
+  /** Rebind this device's own handlers after an explicitly selected source change. */
+  protected async connectRealtime(): Promise<boolean> {
+    const generation = this.lifecycleGeneration;
+    if (this.stopping) return false;
+    this.unsubscribeSupportedRealtime();
     const sn = this.getRealtimeSn();
+    const active = () => !this.stopping && generation === this.lifecycleGeneration && this.subscribedSn === sn;
     this.subscribedSn = sn;
-    this.quotaHandler = (q, delivery) => {
-      if (!active()) return;
+    const handler: QuotaHandler = (q, delivery) => {
+      if (!active() || this.quotaHandler !== handler) return;
       this.lastRealtimeAt = Date.now();
       this.realtimeRevision += 1;
       if (q && typeof q === 'object') {
@@ -388,9 +398,10 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
       }
       this.queueQuota(q, 'mqtt', undefined, new Set(), sn, generation, delivery).catch((e) => this.error('mqtt apply', e));
     };
+    this.quotaHandler = handler;
     if (this.handlesStatus()) {
       this.statusHandler = (online) => {
-        if (!active() || sn !== this.getRealtimeSn() || this.developerApiQuarantineReason) return;
+        if (!active() || this.quotaHandler !== handler || sn !== this.getRealtimeSn() || this.developerApiQuarantineReason) return;
         this.mqttOffline = !online;
         if (!online) this.onRealtimeOffline();
         this.queueRealtimeStatus(online, generation, sn);
@@ -400,18 +411,18 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
       const app = getApp(this.homey);
       this.realtimeApp = app;
       const { quotaHandler, statusHandler } = this;
-      await app.subscribeRealtime(sn, quotaHandler, statusHandler);
-      if (!active()) {
+      const attached = await app.subscribeRealtime(sn, quotaHandler, statusHandler);
+      if (!active() || this.quotaHandler !== quotaHandler) {
         // Teardown can precede the connection completing. Use the captured app
         // and handlers: Homey's app accessor may already have been destroyed.
         app.unsubscribeRealtime(sn, quotaHandler, statusHandler);
-        return;
+        return false;
       }
+      return attached;
     } catch (e) {
-      if (!active()) return;
-      this.error('mqtt subscribe failed', e);
+      if (active()) this.error('mqtt subscribe failed', e);
+      return false;
     }
-    this.log(`${this.constructor.name} ${sn} initialised`);
   }
 
   private queueRealtimeStatus(online: boolean, generation: number, sourceSn: string): void {

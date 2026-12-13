@@ -18,9 +18,9 @@
   "capabilitiesOptions": {
     "measure_power": {
       "title": {
-        "en": "Direct solar power",
-        "de": "Direkte Solarleistung",
-        "nl": "Direct zonnevermogen"
+        "en": "Solar power",
+        "de": "Solarleistung",
+        "nl": "Zonnevermogen"
       }
     },
     "meter_power": {
