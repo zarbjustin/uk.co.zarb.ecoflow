@@ -159,6 +159,7 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
   assert.deepEqual(Object.keys(gridProfiles).sort(), ['profiles', 'qualification', 'reference', 'schemaVersion']);
   assert.equal(gridProfiles.reference, 'docs/CT1_ENERGY_CANDIDATE_VALIDATION.md');
   assert.deepEqual(gridProfiles.profiles, [{ id: 'dual_ct_421_10041_ct1_receipt_v1', productType: 421, firmware: '1.0.0.41',
+    compatibleFirmware: ['1.0.0.52'],
     channel: 'ct1', bank: 'A', unit: 'W', importSign: 'positive', timing: 'verified_live_receipt_estimate',
     encoding: 'omitted_zero_candidate', liveFreshnessValidated: true, singlePhaseOnly: true, freshnessMs: 5000 }]);
   assert.match(timeObserver, /^export const STREAM_5000_TIME_OBSERVER_RUNTIME_ENABLED = false;/m);

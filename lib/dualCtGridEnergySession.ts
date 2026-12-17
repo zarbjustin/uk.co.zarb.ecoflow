@@ -1,6 +1,6 @@
 /** Preparation session with real storage ordering, but NO runtime Homey capability/Energy writes. */
 import {
-  adaptDualCtGridEnergyPacket, dualCtGridBinding, dualCtGridContractValid, dualCtGridScopeValid,
+  dualCtRelayCheckpointProfile, adaptDualCtGridEnergyPacket, dualCtGridBinding, dualCtGridContractValid, dualCtGridScopeValid,
   resolveDualCtGridEnergyContract, DualCtGridContractResolver, DualCtGridEnergyContract,
   DualCtGridEnergyObservation, DualCtGridIdentity, DualCtGridScope,
 } from './dualCtGridEnergySource';
@@ -22,6 +22,8 @@ interface Options {
   /** Fresh app-inventory/consent readback, not historical report flags. Binding/contract are recomputed. */
   review: () => DualCtEnergyAdoptionRequest;
   /** Code-owned dependency injection for tests/future validated contracts, never a customer setting. */
+  /** Existing single-phase checkpoint only. No creation, packet admission or accrual. */
+  relayOnly?: boolean;
   resolveContract?: DualCtGridContractResolver;
   now?: () => number;
   observeEvidence?: (status: string, durationMs: number, receivedAt: number) => void;
@@ -64,8 +66,9 @@ export class DualCtGridEnergySession {
       if (identity?.productType !== this.options.identity.productType || identity?.firmware !== this.options.identity.firmware) {
         this.status = 'model_firmware_changed'; return null;
       }
-      const contract = (this.options.resolveContract || resolveDualCtGridEnergyContract)(this.options.identity);
-      if (!dualCtGridContractValid(contract, this.options.identity)) {
+      const contract = this.options.relayOnly ? dualCtRelayCheckpointProfile(identity)
+        : (this.options.resolveContract || resolveDualCtGridEnergyContract)(this.options.identity);
+      if (!contract || (!this.options.relayOnly && !dualCtGridContractValid(contract, this.options.identity))) {
         this.status = 'contract_blocked'; return null;
       }
       const binding = dualCtGridBinding(this.options.scope, contract)!;
@@ -142,7 +145,7 @@ export class DualCtGridEnergySession {
         }
         let state = readDualCtEnergyCheckpoint(stored, qualified.binding, qualified.contract.timing);
         if (stored === undefined || stored === null) {
-          if (this.checkpoint) {
+          if (this.options.relayOnly || this.checkpoint) {
             this.deactivate('checkpoint_missing'); return;
           }
           state = makeDualCtEnergyCheckpoint(qualified.binding, qualified.contract.timing)!;
@@ -173,6 +176,7 @@ export class DualCtGridEnergySession {
 
   /** Recheck source authority for EVERY packet and after async storage before exposing a committed projection. */
   observe(payload: Buffer, topic: string, receivedAt: number, measuredAt: number | null = null): Promise<void> {
+    if (this.options.relayOnly) return Promise.resolve();
     const record = (status: string, durationMs = 0) => {
       try {
         this.options.observeEvidence?.(status, durationMs, receivedAt);

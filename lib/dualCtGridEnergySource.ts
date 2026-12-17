@@ -1,5 +1,5 @@
-/** Future grid-path plumbing. No registered contract, driver writes or customer-controlled verification. */
 import { createHash } from 'crypto';
+import { isDualCtVersion } from './dualCtFirmware';
 import { decodeFrameHeaders } from './streamAc5000Protocol';
 import { dualCtEncodingPolicy, DualCtEncodingBasis } from './dualCtEncoding';
 import { decodeDualCtCandidates } from './dualCtDecoder';
@@ -57,12 +57,28 @@ export function dualCtGridContractValid(contract: DualCtGridEnergyContract | nul
     && (contract.freshnessMs === undefined || (Number.isSafeInteger(contract.freshnessMs) && contract.freshnessMs > 0 && contract.freshnessMs <= 90000));
 }
 
+// Firmware is still an exact runtime identity. Only explicitly reviewed versions share
+// the original accounting profile, including its persisted pre-2.0.6 hash.
+function profileFor(identity: DualCtGridIdentity) {
+  return registry.profiles.find((entry) => entry.productType === identity?.productType
+    && (entry.firmware === identity.firmware || entry.compatibleFirmware.includes(identity.firmware)));
+}
+
 /** Candidate admission only. Full installed acceptance remains in the separate release ledger. */
 export const resolveDualCtGridEnergyContract: DualCtGridContractResolver = (identity) => {
-  const row = registry.profiles.find((entry) => entry.productType === identity?.productType && entry.firmware === identity?.firmware);
-  const contract = row ? { ...row } as DualCtGridEnergyContract : null;
+  const row = profileFor(identity);
+  if (!row) return null;
+  const { compatibleFirmware: _aliases, ...profile } = row;
+  const contract = { ...profile, firmware: identity.firmware } as DualCtGridEnergyContract;
   return dualCtGridContractValid(contract, identity) ? contract : null;
 };
+
+/** Storage lookup only. Never use this profile for pairing or decoding an unknown meter. */
+export function dualCtRelayCheckpointProfile(identity: DualCtGridIdentity): DualCtGridEnergyContract | null {
+  if (identity?.productType !== 421 || !isDualCtVersion(identity.firmware) || profileFor(identity)) return null;
+  return resolveDualCtGridEnergyContract({ productType: 421, firmware: '1.0.0.41' });
+}
+
 // Pairing is available, never automatic adoption or writes to an existing monitor.
 export const DUAL_CT_ENERGY_RUNTIME_ENABLED = true;
 
@@ -73,8 +89,10 @@ export function dualCtGridBinding(scope: DualCtGridScope, contract: DualCtGridEn
     return contract.communityTrial === true
       ? dualCtCommunityBinding(scope, contract) : qualifiedDualCtThreePhaseBinding(scope, contract);
   }
+  const profile = profileFor(contract);
+  const storageFirmware = profile?.id === contract.id ? profile.firmware : contract.firmware;
   return createHash('sha256').update(JSON.stringify([scope.account, scope.device, scope.grid, contract.id,
-    contract.firmware, contract.channel, contract.bank, contract.unit, contract.importSign, contract.timing, contract.encoding,
+    storageFirmware, contract.channel, contract.bank, contract.unit, contract.importSign, contract.timing, contract.encoding,
     contract.singlePhaseOnly ?? false, contract.freshnessMs ?? 90000])).digest('hex');
 }
 

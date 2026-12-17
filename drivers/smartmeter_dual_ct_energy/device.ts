@@ -14,7 +14,9 @@ import { DualCtGridEnergySession } from '../../lib/dualCtGridEnergySession';
 import { DualCtGridEnergyDeviceAdapter } from '../../lib/dualCtGridEnergyDeviceAdapter';
 import { DualCtEnergyAuthority } from '../../lib/dualCtEnergyAdoption';
 import { dualCtEnergyHomeyStorage, readDualCtEnergyCheckpoint, dualCtHomeyEnergyKwh } from '../../lib/dualCtEnergyCheckpoint';
-import { DUAL_CT_ENERGY_RUNTIME_ENABLED, dualCtGridBinding, resolveDualCtGridEnergyContract } from '../../lib/dualCtGridEnergySource';
+import {
+  DUAL_CT_ENERGY_RUNTIME_ENABLED, dualCtGridBinding, dualCtRelayCheckpointProfile, resolveDualCtGridEnergyContract,
+} from '../../lib/dualCtGridEnergySource';
 import { AppFrameDelivery } from '../../lib/EcoFlowAppMqtt';
 import {
   DualCtLinkedEs21, LINKED_GRID_CAPABILITY, type LinkedPowerStatus, resolveLinkedEs21,
@@ -303,8 +305,12 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       const { source } = snapshot;
       const resolve = (identity: typeof source.identity) => (context.isCommunityTrial?.() === true ? context.resolveContract(identity) : dependencies.resolve(identity));
       startupStage = 'contract';
-      const contract = resolve(source.identity);
-      if (!contract) throw new Error('contract');
+      const community = this.getStoreValue('dualCtEnergyMode') === 'three_phase_community';
+      if (community !== (context.isCommunityTrial?.() === true)) throw new Error('mode');
+      const direct = resolve(source.identity);
+      const relayOnly = !direct && !community;
+      const contract = direct || (relayOnly ? dualCtRelayCheckpointProfile(source.identity) : null);
+      if (!contract || community !== (contract.communityTrial === true)) throw new Error('contract');
       const scope = {
         account: source.account, device: source.device, grid: source.grid, session: randomUUID(),
       };
@@ -325,7 +331,6 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         }
         return saved;
       };
-      const community = this.getStoreValue('dualCtEnergyMode') === 'three_phase_community';
       const session = new DualCtGridEnergySession({
         scope,
         identity: source.identity,
@@ -333,6 +338,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         storage,
         authority,
         resolveContract: resolve,
+        relayOnly,
         observeEvidence: (status, ms, receivedAt) => {
           if (generation !== this.generation) return;
           if (community) this.communityFeedback.record(status, ms);
@@ -357,16 +363,23 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         this.tickGridNotifications(observation && gridNotificationObservationMatches(
           observation, this.currentGridNotificationObservation(now), now,
         ) ? observation : null, now);
-      }, community ? undefined : (now) => this.readLinkedGrid(now));
+      }, community ? undefined : (now) => {
+        const sample = this.readLinkedGrid(now);
+        if (relayOnly && sample?.phaseOne?.meter !== source.device) return null;
+        return sample;
+      }, relayOnly ? this.homey.__('dual_ct_energy.firmwarePending') : undefined);
       this.adapter = adapter;
       await adapter.start();
       if (generation !== this.generation) {
         await adapter.close(); return;
       }
       if (!adapter.diagnostics().active) throw new Error('blocked');
+      if (relayOnly) await this.setWarning(this.homey.__('dual_ct_energy.firmwarePending'));
+      else await this.unsetWarning?.();
+      if (generation !== this.generation) return;
       this.details.start(scope);
       this.meterSourceCurrent = () => {
-        if (generation !== this.generation || !this.handler || !dependencies.enabled() || !adapter.diagnostics().active
+        if (generation !== this.generation || (!relayOnly && !this.handler) || !dependencies.enabled() || !adapter.diagnostics().active
           || this.getStoreValue('dualCtEnergyConsent') !== 1
           || this.getStoreValue('dualCtEnergySourceBinding') !== binding
           || this.credentialRevision !== dualCtCredentialsRevision(this.homey)) return false;
@@ -422,14 +435,16 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
           adapter.observe(payload, topic, delivery.receivedAt).catch(() => this.recover(generation, dependencies.enabled).catch(() => {}));
         }
       };
-      this.handler = handler;
-      const app = this.homey.app as any;
-      startupStage = 'subscription';
-      const subscribed = await app.subscribeAppRealtime(source.device, handler, () => generation === this.generation && dependencies.enabled());
-      if (generation !== this.generation) {
-        app.unsubscribeAppRealtime(source.device, handler); return;
+      if (!relayOnly) {
+        this.handler = handler;
+        const app = this.homey.app as any;
+        startupStage = 'subscription';
+        const subscribed = await app.subscribeAppRealtime(source.device, handler, () => generation === this.generation && dependencies.enabled());
+        if (generation !== this.generation) {
+          app.unsubscribeAppRealtime(source.device, handler); return;
+        }
+        if (!subscribed) throw new Error('subscription');
       }
-      if (!subscribed) throw new Error('subscription');
       this.retryDelay = 30000;
       let nextLinkCheck = 0;
       const checkLinkedHost = () => {

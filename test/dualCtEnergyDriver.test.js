@@ -56,12 +56,12 @@ try { Module._load = function (name, ...args) { return name === 'homey' ? { Devi
   Driver = require('../.homeybuild/drivers/smartmeter_dual_ct_energy/device');
 } finally { Module._load = originalLoad; }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
-function enabled(device, selectedContract = contract) {
+function enabled(device, selectedContract = contract, readFirmware = async () => identity.firmware) {
   const { sn } = device.getData();
-  device.energyDependencies = () => ({ enabled: () => true, resolve: () => selectedContract,
+  device.energyDependencies = () => ({ enabled: () => true, resolve: selectedContract === null ? require('../.homeybuild/lib/dualCtGridEnergySource').resolveDualCtGridEnergyContract : () => selectedContract,
     context: () => new DualCtHomeyEnergyContext({ homey: device.homey, sn, now: Date.now,
       client: () => ({ getSession: async () => account, getDeviceList: async () => [{ sn, shared: false, modelCodes: [{ field: 'productType', code: 421 }] }] }),
-      readFirmware: async () => identity.firmware, reader: async () => ({ list: async () => ({}), close() {} }) }) });
+      readFirmware, reader: async () => ({ list: async () => ({}), close() {} }) }) });
 }
 function enabledCommunity(device) {
   const { DualCtCommunityTrial } = require('../.homeybuild/lib/dualCtCommunityTrial');
@@ -917,15 +917,17 @@ test('paired mode summary follows stored consent, never display settings; summar
 test('startup diagnostics distinguish source, contract, binding and subscription failures without resetting counters', async t => {
  t.mock.method(Date,'now',()=>1000);
  for(const stage of ['source','contract','binding','subscription']) {
-  const d=new Driver();enabled(d);d.store.set('dualCtEnergyMode','three_phase_community');
-  const deps=d.energyDependencies();
-  if(stage==='source') {const context=deps.context();context.refresh=async()=>{throw Error('PRIVATE account');};deps.context=()=>context;}
-  if(stage==='contract') deps.resolve=()=>null;
+  const d = new Driver(); enabledCommunity(d);
+  const deps = d.energyDependencies(), context = deps.context();
+  deps.context = () => context;
+  const trialBinding = d.getStoreValue('dualCtEnergySourceBinding');
+  if (stage === 'source') context.refresh = async () => { throw Error('PRIVATE account'); };
+  if (stage === 'contract') context.resolveContract = () => null;
   if(stage==='binding') d.store.set('dualCtEnergySourceBinding','synthetic-other');
   if(stage==='subscription') d.homey.app.subscribeAppRealtime=async()=>{throw Error('PRIVATE broker');};
   d.energyDependencies=()=>deps;
   d.values.set('meter_power.imported',2);d.values.set('meter_power.exported',1);
-  d.store.set(DUAL_CT_ENERGY_CHECKPOINT_KEY,makeDualCtEnergyCheckpoint(binding,contract.timing,1,2000,1000));
+  d.store.set(DUAL_CT_ENERGY_CHECKPOINT_KEY,makeDualCtEnergyCheckpoint(trialBinding,contract.timing,1,2000,1000));
   const before=structuredClone([...d.store]);
   try {await d.onInit();const evidence=d.getDualCtCommunityFeedback();
    assert.equal(evidence.counts[`startup_${stage}_failed`],1);
@@ -1379,4 +1381,118 @@ test('cold House relay crosses the shared router, physical monitor and paired En
   await settle(); await d.adapter.refresh();
   assert.equal(d.getCapabilityValue('measure_power'), 50);
   assert.equal(d.getDualCtEnergyDiagnostics().linkedPowerStatus, 'direct_ct1_active');
+});
+
+function paired421(readFirmware) {
+  const d = new Driver();
+  enabled(d, null, readFirmware);
+  d.setWarning = async message => { d.warning = message; };
+  d.unsetWarning = async () => { d.warning = null; };
+  d.homey.__ = key => key;
+  // Frozen 2.0.5 hash inputs, independent of the current contract resolver.
+  const oldBinding = require('node:crypto').createHash('sha256').update(JSON.stringify([
+    dualCtAccountBinding(account), sn, 'homey_property_grid', 'dual_ct_421_10041_ct1_receipt_v1',
+    '1.0.0.41', 'ct1', 'A', 'W', 'positive', 'verified_live_receipt_estimate', 'omitted_zero_candidate', true, 5000,
+  ])).digest('hex');
+  d.store.set('dualCtEnergySourceBinding', oldBinding);
+  d.store.set(DUAL_CT_ENERGY_CHECKPOINT_KEY, makeDualCtEnergyCheckpoint(oldBinding, 'verified_live_receipt_estimate', 17, 1255.8, 190.2));
+  d.values.set('meter_power.imported', 1.256); d.values.set('meter_power.exported', 0.190);
+  return d;
+}
+
+test('421 .52 resumes the precise .41 checkpoint, never bills the outage, and can return to .41', async t => {
+  let now = 100000, version = '1.0.0.52';
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => version);
+  const checkpoint = () => d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+  const original = structuredClone(checkpoint());
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  assert.equal(d.subscriptions.length, 1);
+  const send = async (watts, ms) => {
+    now += ms; d.subscriptions.at(-1)(payload(watts, false), '/app/device/property/' + sn); await settle();
+  };
+  await send(3600, 1000);
+  assert.equal(d.available, true); assert.equal(d.getCapabilityValue('measure_power'), 3600);
+  assert.deepEqual(checkpoint(), original);
+  await send(3600, 2000);
+  assert.equal(checkpoint().importedWh, 1257.8); assert.equal(checkpoint().exportedWh, 190.2);
+  now += 5000; await d.adapter.refresh(); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), null);
+  await send(-3600, 1); // Delivery gap clears the former anchor.
+  await send(-3600, 1000); await send(-3600, 1000);
+  assert.equal(checkpoint().exportedWh, 191.2); assert.equal(checkpoint().revision, 19);
+  assert.equal(checkpoint().binding, original.binding);
+  const last = structuredClone(checkpoint());
+  version = '1.0.0.41'; now += 600000;
+  await d.connect(); await settle(); await send(1000, 1);
+  assert.deepEqual(checkpoint(), last); assert.equal(d.getCapabilityValue('measure_power'), 1000);
+});
+
+test('future firmware only displays fresh labelled House relay watts with unchanged checkpoint and no direct alerts', async t => {
+  let now = 10000, sample, version = '1.0.0.53';
+  t.mock.method(Date, 'now', () => now);
+  const host = 'ES21HOUSE0001', d = paired421(async () => version);
+  const original = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  d.resolveLinkedHost = async () => host;
+  d.homey.drivers = { getDriver: () => ({ getDevices: () => [{ getData: () => ({ sn: host }), getLinkedGridObservation: () => sample }] }) };
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  assert.equal(d.warning, 'dual_ct_energy.firmwarePending');
+  assert.equal(d.subscriptions.length, 0); assert.equal(d.available, false);
+  const render = async () => { await d.adapter.refresh(); await settle(); };
+  for (const meter of [null, 'OFFICEMETER01', sn]) {
+    now++;
+    sample = { host, watts: -250, receivedAt: now, until: now + 5000,
+      phaseOne: meter ? { meter, power: -250, voltage: 240, current: -1 } : undefined };
+    await render();
+    assert.equal(d.getCapabilityValue('measure_power'), meter === sn ? -250 : null);
+    assert.equal(d.available, meter === sn);
+  }
+  assert.throws(() => d.gridPowerAbove('export', 1));
+  for (const channel of ['ct1', 'ct2']) assert.equal(d.currentBelowObservation(channel, now), null);
+  for (let i = 0; i < 2; i++) await d.adapter.observe(payload(3600, false), '/app/device/property/' + sn, ++now);
+  now += 5000; await render(); assert.equal(d.getCapabilityValue('measure_power'), null); assert.equal(d.available, false);
+  assert.equal(d.writes.some(row => row[0] === 'store' && row[1] === DUAL_CT_ENERGY_CHECKPOINT_KEY), false);
+  version = '1.0.0.52'; await d.connect(); await settle();
+  assert.equal(d.warning, null); assert.equal(d.subscriptions.length, 1);
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), original);
+});
+
+test('a firmware update cannot bypass ownership, invalid checkpoint, counter rollback, mode or consent guards', async () => {
+  for (const fw of ['1.0.0.52', '1.0.0.53']) for (const key of ['binding', 'account', 'rollback', 'corrupt', 'missing', 'trial', 'consent']) {
+    const d = paired421(async () => fw);
+    if (key === 'binding') d.store.set('dualCtEnergySourceBinding', '1'.repeat(64));
+    if (key === 'account') d.store.set('dualCtEnergyAccountBinding', '2'.repeat(64));
+    if (key === 'rollback') d.values.set('meter_power.exported', 0.191);
+    if (key === 'corrupt') d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY).revision++;
+    if (key === 'missing') d.store.delete(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+    if (key === 'trial') d.store.set('dualCtEnergyMode', 'three_phase_community');
+    if (key === 'consent') d.store.delete('dualCtEnergyConsent');
+    const previous = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+    await d.onInit(); await settle();
+    assert.equal(d.subscriptions.length, 0, fw + key); assert.notEqual(d.available, true);
+    assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), previous);
+    await d.onUninit();
+  }
+});
+
+test('a live .41 to .52 identity change retires the old subscription and starts a new integration interval', async t => {
+  let version = '1.0.0.41', now = 20000;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => version);
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const original = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  const first = d.subscriptions[0], topic = '/app/device/property/' + sn;
+  first(payload(3600, false), topic); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), 3600);
+  now += 1000; version = '1.0.0.52';
+  await d.context.refresh(); await d.adapter.refresh(); await settle();
+  assert.equal(d.adapter.diagnostics().active, false);
+  assert.equal(d.getCapabilityValue('measure_power'), null);
+  await d.connect(); await settle();
+  assert.ok(d.detached.includes(first));
+  now += 1000; first(payload(5000, false), topic); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), null);
+  now += 1000; d.subscriptions[1](payload(-500, false), topic); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), -500);
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), original);
 });

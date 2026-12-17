@@ -30,6 +30,8 @@ test('release check rejects accidental Energy, actions, public routes, permissio
     value => { value.app.flow.triggers.find(card => card.id === 'smartmeter_grid_power_sustained').tokens[1].type = 'string'; },
     value => { value.gridGate = value.gridGate.replace('RUNTIME_ENABLED = true', 'RUNTIME_ENABLED = false'); },
     value => { value.gridProfiles.profiles[0].firmware = '*'; },
+    value => { value.gridProfiles.profiles[0].compatibleFirmware.push('*'); },
+    value => { value.gridProfiles.profiles[0].compatibleFirmware = ['1.0.0.53']; },
     value => { value.communityGridProfiles.profiles[0].firmware = '*'; },
     value => { value.communityGridProfiles.profiles[0].communityTrial = false; },
     value => { value.threePhaseGridProfiles.profiles.push({ wiring: 'three_phase' }); },

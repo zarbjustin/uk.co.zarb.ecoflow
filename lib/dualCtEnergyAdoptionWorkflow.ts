@@ -34,6 +34,7 @@ interface Review {
   at: number;
   binding: string;
   account: string;
+  firmware: string;
   inventoryHash: string;
 }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -134,6 +135,7 @@ export class DualCtEnergyAdoptionWorkflow {
       at: source.now,
       binding: source.binding,
       account: source.selected.account,
+      firmware: source.selected.identity.firmware,
       inventoryHash: source.inventoryHash,
     };
     this.review = review;
@@ -164,7 +166,8 @@ export class DualCtEnergyAdoptionWorkflow {
     const source = await this.read();
     if (generation !== this.generation) throw new Error('review_cancelled');
     if (!fresh(review.at, source.now)) throw new Error('review_expired');
-    if (source.binding !== review.binding || source.selected.account !== review.account
+    if (source.selected.identity.firmware !== review.firmware
+      || source.binding !== review.binding || source.selected.account !== review.account
       || source.inventoryHash !== review.inventoryHash) throw new Error('review_changed');
     // Recheck after asynchronous discovery; withdrawing activation cannot admit a late device.
     if (!(this.options.runtimeEnabled || (() => DUAL_CT_ENERGY_RUNTIME_ENABLED))()) throw new Error('runtime_blocked');

@@ -1,4 +1,9 @@
 {
+  "2.0.6": {
+    "en": "Restores single-phase Dual CT readings on firmware 1.0.0.52 without re-pairing. On unverified firmware, existing meters can show fresh linked STREAM 5000 power while totals and alerts pause.",
+    "de": "Einphasige Dual-CT-Zähler mit Firmware 1.0.0.52 liefern wieder Werte ohne erneute Kopplung. Bei ungeprüfter Firmware kann ein verknüpfter STREAM 5000 aktuelle Leistung anzeigen. Zähler und Alarme pausieren dann.",
+    "nl": "Herstelt eenfasige Dual CT-metingen met firmware 1.0.0.52 zonder opnieuw koppelen. Bij onbekende firmware kan een gekoppelde STREAM 5000 actueel vermogen tonen. Tellers en meldingen pauzeren dan."
+  },
   "2.0.5": {
     "en": "Solar pairing checks the linked system again before adding a device and helps you keep existing history. Improves recovery when live subscriptions fail.",
     "de": "Bei der Solarkopplung wird das verbundene System vor dem Hinzufügen erneut geprüft. Bestehende Verläufe bleiben erhalten. Verbesserte Wiederherstellung bei Verbindungsproblemen.",

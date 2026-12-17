@@ -17,7 +17,7 @@ function harness(t, production = false, community = false) {
     return { getClient: () => client, commit() { committed++; }, dispose() { disposed++; } };
   });
   const driver = { homey: { __: () => 'Source unavailable' }, getDevices: () => [] };
-  const dependencies = { enabled: () => enabled, resolve: () => contract, now: () => now,
+  const dependencies = { enabled: () => enabled, resolve: id => id.firmware === 'synthetic.1' ? contract : require('../.homeybuild/lib/dualCtGridEnergySource').resolveDualCtGridEnergyContract(id), now: () => now,
     context: (selected, getClient, communityThreePhase) => new DualCtHomeyEnergyContext({ homey: {}, sn: selected, client: getClient, communityThreePhase, now: () => now,
       readFirmware: async () => firmware, reader: async () => ({ list: async () => devices, close() {} }) }) };
   if (production) registerDualCtEnergyPairing(driver, session); else registerDualCtEnergyPairing(driver, session, dependencies);
@@ -100,4 +100,18 @@ test('native Add retains authority across presentation-only name changes',async 
  h.devices(meter('Before'));const row=await h.prepared();h.devices(meter('After'));
  await h.call('add_device',row);assert.equal(h.counters().committed,1);
  assert.doesNotMatch(JSON.stringify(row),/Before|After/);
+});
+
+test('single-phase .52 pairs normally but firmware changes during review or Add require fresh consent', async t => {
+  const h = harness(t);
+  h.firmware('1.0.0.41'); const review = await h.review();
+  h.firmware('1.0.0.52');
+  await h.call('dual_ct_energy_approve', { token: review.token, consent: true, externalOverlapReviewed: true });
+  await assert.rejects(h.call('list_devices'));
+  const row = await h.prepared();
+  h.firmware('1.0.0.41'); await assert.rejects(h.call('add_device', row));
+  h.firmware('1.0.0.53'); await assert.rejects(h.review(), /contract_blocked/);
+  assert.equal(h.counters().committed, 0);
+  h.firmware('1.0.0.52'); await h.call('add_device', await h.prepared());
+  assert.equal(h.counters().committed, 1);
 });

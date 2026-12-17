@@ -25,6 +25,7 @@ export function registerDualCtEnergyPairing(driver: any, session: any, dependenc
   let admitted: any = null;
   let admittedAt = 0;
   let inventory = '';
+  let admittedFirmware: string | undefined;
   const text = () => driver.homey.__('dual_ct_energy.unavailable');
   const guard = () => {
     if (!dependencies.enabled()) throw new Error(text());
@@ -111,6 +112,7 @@ export function registerDualCtEnergyPairing(driver: any, session: any, dependenc
         (row.store as any).dualCtEnergyMode = 'three_phase_community';
         row.name = `Dual CT three-phase trial · ${row.data.sn.slice(-4)}`;
       }
+      admittedFirmware = context.snapshot()?.source.identity.firmware;
       admitted = row; admittedAt = dependencies.now(); inventory = inventoryKey(context);
       return [{ ...row, data: { ...row.data }, store: { ...row.store } }];
     } catch {
@@ -130,6 +132,7 @@ export function registerDualCtEnergyPairing(driver: any, session: any, dependenc
     try {
       await selectedContext.refresh();
       const snapshot = selectedContext.snapshot();
+      if (!admittedFirmware || snapshot?.source.identity.firmware !== admittedFirmware) throw new Error('changed');
       const contract = snapshot && (selectedContext.isCommunityTrial?.() === true ? selectedContext.resolveContract(snapshot.source.identity) : dependencies.resolve(snapshot.source.identity));
       const review = new DualCtEnergyAdoptionWorkflow({
         readSelection: () => selectedContext.readSelection(),
@@ -141,7 +144,8 @@ export function registerDualCtEnergyPairing(driver: any, session: any, dependenc
       const token = await review.prepare();
       const row = await review.confirm({ token: token.token, consent: true, externalOverlapReviewed: true });
       if (contract?.communityTrial === true) (row.store as any).dualCtEnergyMode = 'three_phase_community';
-      if (!snapshot || !contract || inventoryKey(selectedContext) !== inventory || operation !== generation || !fresh()
+      if (selectedContext.snapshot()?.source.identity.firmware !== admittedFirmware
+        || !contract || inventoryKey(selectedContext) !== inventory || operation !== generation || !fresh()
         || Object.keys(expected.store).some((key) => row.store[key as keyof typeof row.store] !== expected.store[key])) throw new Error('changed');
       guard(); auth.commit();
     } catch {

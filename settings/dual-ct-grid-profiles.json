@@ -7,6 +7,7 @@
       "id": "dual_ct_421_10041_ct1_receipt_v1",
       "productType": 421,
       "firmware": "1.0.0.41",
+      "compatibleFirmware": ["1.0.0.52"],
       "channel": "ct1",
       "bank": "A",
       "unit": "W",

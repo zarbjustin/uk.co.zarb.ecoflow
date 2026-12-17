@@ -1,5 +1,30 @@
 # CT1 Energy candidate admission and validation — 30 October 2026
 
+## 17 December 2026 — 2.0.6 single-phase compatibility review
+
+Model 421 single-phase CT1 on current-package 1.0.0.52 uses the same reviewed
+measurement contract and storage identity as 1.0.0.41. Both versions must
+match exactly at runtime. An identity change invalidates any pending pairing
+approval and retires the current integration interval. Existing devices keep
+the same binding and checkpoint. Never import historical gaps or CT2 totals.
+
+In a two-minute passive .52 observation the delivery guard admitted 54 CT1
+samples. All matched the phase-one power and the session advanced 53 intervals
+in memory. Two unrelated frames were excluded. A same-meter relay comparison
+supports continuity but cannot independently verify calibration. No native
+measurement timestamp was available. Installed acceptance, an independent
+direction and kWh check under meaningful load, and sustained recovery remain open.
+This does not qualify .52 for the three-phase trial.
+
+An existing single-phase device on other well-formed current versions can
+retain a display from a fresh, verified, same-meter ES21 relay. This requires
+an existing valid .41-family checkpoint and the usual ownership, consent,
+scope, topology, freshness and overlap checks. No direct subscription, new
+pairing, estimated counter advancement or Dual CT alerts in this mode.
+Missing or invalid identity or missing relay power remains unavailable.
+
+## Original 1.11.0 scope
+
 ## Candidate admission is separate from release acceptance
 
 1.11.0 prepares normal, explicitly adopted CT1 property Energy pairing for model

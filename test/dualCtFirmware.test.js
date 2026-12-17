@@ -71,3 +71,27 @@ test('invalid selectors cause no authentication/network; metadata errors and mis
     ? ok({ token: 'synthetic-token', user: { userId: 'synthetic-user' } }) : { status: 503, body: { code: '503', message: 'unavailable' } });
   await assert.rejects(client.getDualCtCurrentFirmware(sn));
 });
+
+test('only known versions share the original single-phase binding, with no wildcard or unknown pairing', () => {
+  const { dualCtGridBinding, dualCtRelayCheckpointProfile, resolveDualCtGridEnergyContract: resolve } =
+    require('../.homeybuild/lib/dualCtGridEnergySource');
+  const scope = { account: 'acct', device: 'meter', grid: 'property', session: 'run' };
+  const id = firmware => ({ firmware, productType: 421 });
+  const legacy = resolve(id('1.0.0.41')), current = resolve(id('1.0.0.52'));
+  assert.deepEqual(current, { ...legacy, firmware: '1.0.0.52' });
+  const binding = dualCtGridBinding(scope, legacy);
+  assert.equal(dualCtGridBinding(scope, current), binding);
+  for (const change of [{ account: 'new' }, { grid: 'new' }, { device: 'new' }]) {
+    assert.notEqual(dualCtGridBinding({ ...scope, ...change }, current), binding);
+  }
+  for (const change of [{ importSign: 'negative' }, { timing: 'device_measurement' }, { freshnessMs: 90000 },
+    { id: 'new' }, { encoding: 'explicit_zero' }, { firmware: '1.0.0.53' }]) {
+    assert.notEqual(dualCtGridBinding(scope, { ...current, ...change }), binding);
+  }
+  for (const bad of [id('1.0.0.052'), id('1.0.0.256'), id('*'), id(''), { productType: 420, firmware: '1.0.0.52' }]) {
+    assert.equal(resolve(bad), null); assert.equal(dualCtRelayCheckpointProfile(bad), null);
+  }
+  assert.equal(resolve(id('2.1.0.0')), null);
+  assert.deepEqual(dualCtRelayCheckpointProfile(id('2.1.0.0')), legacy);
+  assert.equal(dualCtRelayCheckpointProfile(id('1.0.0.52')), null);
+});

@@ -47,7 +47,8 @@ export class DualCtGridEnergyDeviceAdapter {
     /** Code-owned injection for synthetic lifecycle verification; never a setting/request parameter. */
     runtimeEnabled: () => boolean = () => DUAL_CT_ENERGY_RUNTIME_ENABLED,
     onPowerObservation: (observation: QualifiedCt1PowerObservation | null) => void = () => {},
-    readLinked?: (now: number) => LinkedGridSample | null) {
+    readLinked?: (now: number) => LinkedGridSample | null,
+    private readonly waitingReason = 'Waiting for fresh CT1 power') {
     this.session = session; this.port = port; this.runtimeEnabled = runtimeEnabled;
     this.onPowerObservation = onPowerObservation;
     this.readLinked = readLinked;
@@ -135,7 +136,7 @@ export class DualCtGridEnergyDeviceAdapter {
     }
   }
 
-  private requestPowerClear(generation: number, reason = 'Waiting for fresh CT1 power'): Promise<void> {
+  private requestPowerClear(generation: number, reason = this.waitingReason): Promise<void> {
     if (generation !== this.generation) return Promise.resolve();
     if (this.active) this.status = 'waiting_for_fresh_power';
     this.publishedPower = null;
@@ -215,7 +216,7 @@ export class DualCtGridEnergyDeviceAdapter {
         }
         this.active = true;
         // Fail unavailable through configuration/partial SDK writes. Never publish an old persisted watt value.
-        await this.port.setUnavailable('Waiting for fresh CT1 power');
+        await this.port.setUnavailable(this.waitingReason);
         if (!await this.guard(generation)) return;
         await this.port.setCapabilityValue('measure_power', null); this.clearPending = false;
         if (!await this.guard(generation)) return;
@@ -319,7 +320,7 @@ export class DualCtGridEnergyDeviceAdapter {
         } finally {
           if (id === 'measure_power' && !this.powerSourceStillCurrent(generation, view)) {
             if (this.clearGoal) this.clearGoal.power = false;
-            this.requestPowerClear(this.generation, this.active ? 'Waiting for fresh CT1 power' : this.status).catch(() => {});
+            this.requestPowerClear(this.generation, this.active ? this.waitingReason : this.status).catch(() => {});
           }
         }
       }
@@ -349,7 +350,7 @@ export class DualCtGridEnergyDeviceAdapter {
       } finally {
         if (!this.powerSourceStillCurrent(generation, view)) {
           if (this.clearGoal) this.clearGoal.unavailable = false;
-          this.requestPowerClear(this.generation, this.active ? 'Waiting for fresh CT1 power' : this.status).catch(() => {});
+          this.requestPowerClear(this.generation, this.active ? this.waitingReason : this.status).catch(() => {});
         }
       }
       if (!await this.guard(generation)) return;
