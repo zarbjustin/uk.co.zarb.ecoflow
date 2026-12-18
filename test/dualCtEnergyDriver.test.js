@@ -1565,6 +1565,101 @@ test('short direct gap after a long healthy run uses the already verified labell
   assert.equal(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY).importedWh, checkpoint.importedWh + 1);
 });
 
+async function renewalHarness(t, resolve) {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const host = 'ES21HOUSE0001';
+  const d = paired421(async () => '1.0.0.52');
+  const checks = [];
+  let sample = null;
+  const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => sample };
+  const units = [unit];
+  d.homey.drivers = { getDriver: () => ({ getDevices: () => units }) };
+  d.resolveLinkedHost = async () => {
+    checks.push((now - 100000) / 1000);
+    return resolve(checks.length, host);
+  };
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const tick = [...d.timers.values()].find(x => x.interval).fn;
+  async function step(ms, direct = false, meter = sn) {
+    now += ms;
+    if (meter) sample = { host, watts: -220, receivedAt: now, until: now + 5000, phaseOne: { meter, power: -220 } };
+    if (direct) { d.subscriptions[0](payload(3600, false), '/app/device/property/' + sn); await settle(); }
+    tick(); await settle();
+  }
+  return { d, checks, step, units, power: () => d.getCapabilityValue('measure_power'),
+    checkpoint: () => structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY)) };
+}
+
+test('one failed renewal recovers during five minutes of healthy CT1, before the first gap', async t => {
+  const { d, checks, step, power, checkpoint } = await renewalHarness(t, (count, host) => count === 2 ? null : host);
+  for (let i = 1; i <= 100; i++) await step(3000, true);
+  assert.deepEqual(checks, [0, 60, 120, 180, 240, 300]);
+  const before = checkpoint();
+  await step(4000);
+  assert.equal(power(), 3600);
+  await step(1000, false, null);
+  assert.equal(power(), -220);
+  assert.equal(d.available, true);
+  assert.throws(() => d.gridPowerAbove('export', 0));
+  await step(1000, true);
+  await step(1000, true);
+  assert.equal(power(), 3600);
+  assert.deepEqual(checkpoint(), before);
+  await step(1000, true);
+  assert.equal(checkpoint().importedWh, before.importedWh + 1);
+  assert.equal(checkpoint().exportedWh, before.exportedWh);
+});
+
+test('a recovered link needs a new same-meter sample and cannot bridge the failed proof', async t => {
+  const { d, checks, step, power, checkpoint } = await renewalHarness(t, (count, host) => {
+    if (count === 2) throw Object.assign(Error('rate limited'), { code: 429 });
+    return host;
+  });
+  for (let i = 0; i < 40; i++) await step(3000, true);
+  assert.deepEqual(checks, [0, 60, 120]);
+  const before = checkpoint();
+  // The sample received at the instant of re-verification is ineligible.
+  assert.equal(d.readLinkedGrid(Date.now()), null);
+  await step(5000, false, 'ES81OFFICE001');
+  assert.equal(power(), null);
+  await step(100);
+  assert.equal(power(), -220);
+  await step(5000, false, null);
+  assert.equal(power(), null);
+  assert.deepEqual(checkpoint(), before);
+});
+
+test('healthy CT1 backs off failed rechecks, stops after three retries, and still checks on demand', async t => {
+  const { checks, step, power } = await renewalHarness(t, (count, host) => {
+    if (count > 1 && count <= 5) throw Error('timeout');
+    return host;
+  });
+  for (let i = 0; i < 200; i++) await step(3000, true);
+  assert.deepEqual(checks, [0, 60, 120, 240, 480]);
+  assert.equal(power(), 3600);
+  await step(5000);
+  assert.equal(checks.length, 6);
+  assert.equal(power(), null);
+  await step(1000);
+  assert.equal(power(), -220);
+});
+
+test('account reset, missing or ambiguous monitor and unprotected tile block proactive retries', async t => {
+  for (const change of ['reset', 'missing', 'duplicate', 'unprotected']) {
+    await t.test(change, async t => {
+      const { d, checks, step, units } = await renewalHarness(t, (count, host) => count === 2 ? null : host);
+      for (let i = 0; i < 20; i++) await step(3000, true);
+      if (change === 'reset') d.homey.settings.emit('unset', 'accessKey');
+      if (change === 'missing') units.length = 0;
+      if (change === 'duplicate') units.push(units[0]);
+      if (change === 'unprotected') d.capOptions.set('dual_ct_linked_grid_power', { preventTag: false });
+      for (let i = 0; i < 20; i++) await step(3000, true);
+      assert.deepEqual(checks, [0, 60]);
+    });
+  }
+});
+
 test('support distinguishes the published linked tile from a new unprojected same-meter frame', async t => {
   let now = 100000;
   t.mock.method(Date, 'now', () => now);

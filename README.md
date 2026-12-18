@@ -20,7 +20,7 @@ installed Homey candidate and store releases are separate states.
 - **Control:** settable charge/discharge limits, backup-reserve level (3–100%), operating mode (Self-powered or AI), grid feed-in on/off, per-socket on/off.
 - Original battery units use the explicit BK11/BK12/BK31/BK41/BK51/BK61 registry. The BK01 microinverter has its own monitoring driver; it is not a Home Battery. Unknown/new models are not admitted by marketing name.
 
-Homey can display all four original STREAM modes. Set **Scheduled** and **Time-of-use** in the EcoFlow app. Saved Flows that request either mode stop at the action card without sending a command. They never switch to AI automatically. A rejection (8524) means you should check the mode in EcoFlow before trying again.
+Homey can display all four original STREAM modes. The **Set operating mode** action for new Flows offers **Self-powered** and **AI**. Set **Scheduled** and **Time-of-use** in the EcoFlow app. Saved Flows keep their original card. A request for either of those two modes returns an error at that card without sending a command. Check any dependent steps and Advanced Flow error paths. Homey never switches to AI automatically. A rejection (8524) means you should check the mode in EcoFlow before trying again.
 
 ### Which device should I add?
 

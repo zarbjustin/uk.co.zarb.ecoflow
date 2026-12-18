@@ -199,6 +199,58 @@ async function harness() {
   return { device, reads, writes, state };
 }
 
+test('new STREAM mode actions expose only supported writes while saved cards and reported modes keep all IDs', () => {
+  const { flow } = require('../app.json');
+  const actions = flow.actions.filter(c => c.args?.some(a => a.name === 'mode' && a.type === 'dropdown'));
+  const legacy = actions.find(c => c.id === 'set_operating_mode');
+  const current = actions.find(c => c.id === 'set_stream_operating_mode');
+  assert.deepEqual(actions.filter(c => !c.deprecated).map(c => c.id), ['set_stream_operating_mode']);
+  assert.equal(legacy.deprecated, true);
+  assert.deepEqual(current.args[0], legacy.args[0]);
+  assert.equal(current.args[0].filter, 'driver_id=stream');
+  assert.equal(current.advanced, undefined);
+  assert.equal(current.tokens, undefined);
+  const modes = card => card.args.find(arg => arg.name === 'mode').values.map(v => v.id);
+  assert.deepEqual(modes(current), ['self_powered', 'ai']);
+  assert.deepEqual(modes(legacy), ['self_powered', 'ai', 'scheduled', 'tou']);
+  assert.deepEqual(modes(flow.conditions.find(c => c.id === 'operating_mode_is')), modes(legacy));
+  assert.ok(flow.triggers.some(c => c.id === 'operating_mode_changed' && !c.deprecated));
+  for (const lang of ['en', 'de', 'nl']) {
+    assert.match(current.hint[lang], /EcoFlow/);
+    assert.match(current.titleFormatted[lang], /\[\[mode\]\]/);
+    for (const value of legacy.args[1].values.slice(2)) assert.match(value.title[lang], /EcoFlow/);
+  }
+});
+
+test('saved and replacement mode actions share guarded main readback and reject unsupported inputs before any API call', async t => {
+  const actions = {};
+  const driver = new StreamDriver();
+  const ignore = () => ({ registerRunListener() {} });
+  driver.homey = { flow: { getConditionCard: ignore, getDeviceTriggerCard: ignore,
+    getActionCard: id => ({ registerRunListener: callback => { actions[id] = callback; } }) } };
+  await driver.onInit();
+  for (const id of ['set_operating_mode', 'set_stream_operating_mode']) {
+    const { device, writes, reads } = await harness();
+    t.after(() => device.onTeardown());
+    const run = mode => actions[id]({ device, mode });
+    const resolveMain = t.mock.method(device.client, 'getMainSn');
+    for (const mode of ['scheduled', 'tou']) await assert.rejects(run(mode), /EcoFlow app/);
+    for (const mode of [undefined, 'unknown', { id: 'ai' }]) await assert.rejects(run(mode), /Unsupported/);
+    assert.equal(resolveMain.mock.callCount(), 0);
+    assert.equal(reads.length, 0);
+    assert.equal(writes.length, 0);
+    for (const mode of ['ai', 'self_powered']) {
+      await run(mode);
+      assert.equal(device.values.operating_mode, mode);
+      assert.equal(writes.at(-1).sn, MAIN);
+      assert.equal(reads.at(-1).options.fresh, true);
+    }
+    device.monitoringEnabled = true;
+    await assert.rejects(run('ai'));
+    assert.equal(writes.length, 2);
+  }
+});
+
 test('all BK Flow controls and capability listeners use fresh main-target readback and normalized values', async () => {
   const h = await harness();
   for (const mode of ['scheduled', 'tou']) {

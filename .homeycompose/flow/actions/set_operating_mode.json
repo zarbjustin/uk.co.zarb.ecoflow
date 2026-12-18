@@ -1,9 +1,10 @@
 {
   "id": "set_operating_mode",
+  "deprecated": true,
   "hint": {
-    "en": "Choose Self-powered or AI. Set Scheduled and Time-of-use in the EcoFlow app. Saved Flows using those modes will stop at this card.",
-    "de": "Eigenversorgung oder KI wählen. Geplant und zeitabhängiger Tarif werden in der EcoFlow-App eingestellt. Gespeicherte Flows mit diesen Modi stoppen an dieser Karte.",
-    "nl": "Kies Zelfvoorzienend of AI. Stel Gepland en Tijdafhankelijk tarief in de EcoFlow-app in. Opgeslagen Flows met die modi stoppen bij deze kaart."
+    "en": "Self-powered and AI still work. Scheduled and Time-of-use return an error here. Set them in the EcoFlow app.",
+    "de": "Eigenversorgung und KI funktionieren weiterhin. Geplant und zeitabhängiger Tarif führen hier zu einem Fehler. Stelle sie in der EcoFlow-App ein.",
+    "nl": "Zelfvoorzienend en AI blijven werken. Gepland en Tijdafhankelijk tarief geven hier een fout. Stel ze in de EcoFlow-app in."
   },
   "title": {
     "en": "Set operating mode",
@@ -49,17 +50,17 @@
         {
           "id": "scheduled",
           "title": {
-            "en": "Scheduled",
-            "de": "Geplant",
-            "nl": "Gepland"
+            "en": "Scheduled (EcoFlow app only)",
+            "de": "Geplant (nur EcoFlow-App)",
+            "nl": "Gepland (alleen EcoFlow-app)"
           }
         },
         {
           "id": "tou",
           "title": {
-            "en": "Time-of-use",
-            "de": "Zeitabhängiger Tarif",
-            "nl": "Tijdafhankelijk tarief"
+            "en": "Time-of-use (EcoFlow app only)",
+            "de": "Zeitabhängiger Tarif (nur EcoFlow-App)",
+            "nl": "Tijdafhankelijk tarief (alleen EcoFlow-app)"
           }
         }
       ]

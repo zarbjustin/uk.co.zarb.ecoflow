@@ -744,13 +744,16 @@
       "select_device": "Kies je thuisbatterij in de widgetinstellingen",
       "original_required": "Kies een oorspronkelijke STREAM Thuisbatterij voor deze widget",
       "waiting": "Wachten op nieuwe batterijgegevens",
-      "power_age": "Leeftijd vermogensmeting",
+      "power_age": "Meetleeftijd",
       "pair_home_battery": "Kies een thuisbatterij voor deze widget",
       "aggregate_required": "Widgets gebruiken de volledige installatie, niet een fysieke unit.",
       "data_unavailable": "Gegevens van STREAM-thuisbatterij niet beschikbaar",
       "combined_trial": "Gecombineerde proef",
       "trial_scope": "Geselecteerde systeemmetingen · alleen monitoring",
-      "original_history": "Historie oorspronkelijke bron · gecombineerd bereik onbevestigd"
+      "original_history": "Historie oorspronkelijke bron · gecombineerd bereik onbevestigd",
+      "charging": "Laden",
+      "discharging": "Ontladen",
+      "idle": "In rust"
     },
     "battery_plan": {
       "title": "Batterijplan",
@@ -758,14 +761,30 @@
       "usable": "Bruikbaar",
       "set_capacity": "Stel bij de thuisbatterij de totale systeemcapaciteit in",
       "reserve": "Reserve",
-      "usable_floor": "Bruikbare ondergrens",
+      "usable_floor": "Ondergrens",
       "state": "Status",
       "charge_limit": "Laadlimiet",
       "full_in": "Vol over",
       "empty_in": "Leeg over",
       "calculated_estimate": "Berekende schatting",
       "device_reported": "Gemeld door EcoFlow",
-      "unavailable": "Niet beschikbaar"
+      "unavailable": "Niet beschikbaar",
+      "no_estimate": "Geen schatting",
+      "self_powered": "Zelfvoorzienend",
+      "ai": "AI",
+      "scheduled": "Gepland",
+      "tou": "Tijdafhankelijk tarief",
+      "intelligent_plus": "Intelligente modus+",
+      "custom": "Aangepast"
+    },
+    "flow": {
+      "solar": "Zon",
+      "home": "Thuis",
+      "grid": "Net",
+      "battery": "Batterij",
+      "importing": "Afname",
+      "exporting": "Teruglevering",
+      "solar_today": "Zon vandaag"
     }
   },
   "local_battery_comparison": {

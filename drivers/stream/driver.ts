@@ -73,9 +73,10 @@ module.exports = class StreamDriver extends Homey.Driver {
 
     // Actions
     flow.getActionCard('refresh_now').registerRunListener((args: any) => args.device.flowRefresh());
-    flow.getActionCard('set_operating_mode').registerRunListener(
-      (args: any) => args.device.flowSetOperatingMode(args.mode),
-    );
+    // Keep saved standard and Advanced Flows on the same guarded path as the replacement card.
+    const setMode = (args: any) => args.device.flowSetOperatingMode(args.mode);
+    flow.getActionCard('set_operating_mode').registerRunListener(setMode);
+    flow.getActionCard('set_stream_operating_mode').registerRunListener(setMode);
     flow.getActionCard('set_backup_reserve').registerRunListener(
       (args: any) => args.device.flowSetBackupReserve(args.level),
     );

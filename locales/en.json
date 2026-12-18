@@ -750,7 +750,10 @@
       "data_unavailable": "STREAM Home Battery data unavailable",
       "combined_trial": "Combined trial",
       "trial_scope": "Selected system readings · monitoring only",
-      "original_history": "Original-source history · combined scope unverified"
+      "original_history": "Original-source history · combined scope unverified",
+      "charging": "Charging",
+      "discharging": "Discharging",
+      "idle": "Idle"
     },
     "battery_plan": {
       "title": "Battery Plan",
@@ -765,7 +768,23 @@
       "empty_in": "Empty in",
       "calculated_estimate": "Calculated estimate",
       "device_reported": "Reported by EcoFlow",
-      "unavailable": "Unavailable"
+      "unavailable": "Unavailable",
+      "no_estimate": "No estimate",
+      "self_powered": "Self-powered",
+      "ai": "AI",
+      "scheduled": "Scheduled",
+      "tou": "Time-of-use",
+      "intelligent_plus": "Intelligent Mode+",
+      "custom": "Custom"
+    },
+    "flow": {
+      "solar": "Solar",
+      "home": "Home",
+      "grid": "Grid",
+      "battery": "Battery",
+      "importing": "Importing",
+      "exporting": "Exporting",
+      "solar_today": "Solar today"
     }
   },
   "local_battery_comparison": {

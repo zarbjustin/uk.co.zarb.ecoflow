@@ -1,5 +1,11 @@
 # Codex cross-machine handover
 
+## 18 December 2026 — local 2.0.8 review, Sprints 5 and 6
+
+Start with the separate local branch `candidate/2.0.8-dual-ct-flows` based on [4ab1325](https://github.com/zarbjustin/uk.co.zarb.ecoflow/commit/4ab13253f19ef31a1fb999a518053608eebd75cc). Changes are in the working tree pending review. The 2.0.7 archive, release branch and its separate validation plan remain unchanged. Do not substitute 2.0.8 into that plan. Read [status](STATUS.md) and [next checks](FEATURE_BACKLOG.md).
+
+A failed Dual CT lookup now withdraws both proofs and allows bounded rechecks of the previously paired monitor. The original STREAM mode action stays registered for saved Flows. Use the new action for Self-powered or AI. Scheduled and Time-of-use remain visible as observations and require EcoFlow for changes. Keep the warning when upgrading from earlier versions.
+
 ## 13 December 2026 — Sprint 2 · Solar admission and combined 2.0.5 review
 
 Local review only. Master `b638c2e` contains the 2.0.1 Dual CT recovery. Start from its descendant `a036403`, restore the reviewed 2.0.4 Solar Repair and local battery comparison changes, integrate diagnostic `c3645c9` pairing guidance and Sprint 1 MQTT recovery, then apply Sprint 2. The review archive SHA-256 is `99b8c052fe76608ce0b4cc14e70c966521fbff4688adadb48fed99096c8075e4`. The shared diagnostic checkout retains its existing version and other work. Do not package the whole dirty tree or mistake it for this candidate.

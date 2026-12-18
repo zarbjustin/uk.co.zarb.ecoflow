@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -2362,10 +2362,11 @@
       },
       {
         "id": "set_operating_mode",
+        "deprecated": true,
         "hint": {
-          "en": "Choose Self-powered or AI. Set Scheduled and Time-of-use in the EcoFlow app. Saved Flows using those modes will stop at this card.",
-          "de": "Eigenversorgung oder KI wählen. Geplant und zeitabhängiger Tarif werden in der EcoFlow-App eingestellt. Gespeicherte Flows mit diesen Modi stoppen an dieser Karte.",
-          "nl": "Kies Zelfvoorzienend of AI. Stel Gepland en Tijdafhankelijk tarief in de EcoFlow-app in. Opgeslagen Flows met die modi stoppen bij deze kaart."
+          "en": "Self-powered and AI still work. Scheduled and Time-of-use return an error here. Set them in the EcoFlow app.",
+          "de": "Eigenversorgung und KI funktionieren weiterhin. Geplant und zeitabhängiger Tarif führen hier zu einem Fehler. Stelle sie in der EcoFlow-App ein.",
+          "nl": "Zelfvoorzienend en AI blijven werken. Gepland en Tijdafhankelijk tarief geven hier een fout. Stel ze in de EcoFlow-app in."
         },
         "title": {
           "en": "Set operating mode",
@@ -2411,17 +2412,69 @@
               {
                 "id": "scheduled",
                 "title": {
-                  "en": "Scheduled",
-                  "de": "Geplant",
-                  "nl": "Gepland"
+                  "en": "Scheduled (EcoFlow app only)",
+                  "de": "Geplant (nur EcoFlow-App)",
+                  "nl": "Gepland (alleen EcoFlow-app)"
                 }
               },
               {
                 "id": "tou",
                 "title": {
-                  "en": "Time-of-use",
-                  "de": "Zeitabhängiger Tarif",
-                  "nl": "Tijdafhankelijk tarief"
+                  "en": "Time-of-use (EcoFlow app only)",
+                  "de": "Zeitabhängiger Tarif (nur EcoFlow-App)",
+                  "nl": "Tijdafhankelijk tarief (alleen EcoFlow-app)"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "set_stream_operating_mode",
+        "hint": {
+          "en": "Choose Self-powered or AI for your original STREAM system. Set Scheduled or Time-of-use in the EcoFlow app.",
+          "de": "Wähle Eigenversorgung oder KI für dein ursprüngliches STREAM-System. Geplant und zeitabhängigen Tarif stellst du in der EcoFlow-App ein.",
+          "nl": "Kies Zelfvoorzienend of AI voor je oorspronkelijke STREAM-systeem. Stel Gepland of Tijdafhankelijk tarief in de EcoFlow-app in."
+        },
+        "title": {
+          "en": "Set operating mode",
+          "de": "Betriebsmodus festlegen",
+          "nl": "Bedrijfsmodus instellen"
+        },
+        "titleFormatted": {
+          "en": "Set operating mode to [[mode]]",
+          "de": "Betriebsmodus auf [[mode]] setzen",
+          "nl": "Bedrijfsmodus instellen op [[mode]]"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream"
+          },
+          {
+            "type": "dropdown",
+            "name": "mode",
+            "title": {
+              "en": "Operating mode",
+              "de": "Betriebsmodus",
+              "nl": "Bedrijfsmodus"
+            },
+            "values": [
+              {
+                "id": "self_powered",
+                "title": {
+                  "en": "Self-powered",
+                  "de": "Eigenversorgung",
+                  "nl": "Zelfvoorzienend"
+                }
+              },
+              {
+                "id": "ai",
+                "title": {
+                  "en": "AI / Smart scheduling",
+                  "de": "KI / intelligente Planung",
+                  "nl": "AI / slimme planning"
                 }
               }
             ]

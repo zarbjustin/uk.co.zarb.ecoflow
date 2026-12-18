@@ -63,7 +63,7 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
   const additions = {
     triggers: ['coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers],
     conditions: ['coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current', 'stream_5000_reading_current'],
-    actions: ['stream_5000_request_backup_reserve'],
+    actions: ['stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
   };
   for (const [kind, oldCards] of Object.entries(legacy.flow)) {
     assert.deepEqual(app.flow[kind].map(card => card.id).sort(), [...oldCards.map(card => card.id), ...additions[kind]].sort(), 'unexpected Flow identities');
@@ -73,6 +73,16 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
       assert.deepEqual(contract(app.flow[kind].find(card => card.id === old.id).args || []), contract(expected), `legacy arguments: ${old.id}`);
     }
   }
+  const originalMode = app.flow.actions.find(card => card.id === 'set_operating_mode');
+  const currentMode = app.flow.actions.find(card => card.id === 'set_stream_operating_mode');
+  assert.equal(originalMode.deprecated, true, 'Keep the four-mode action for saved Flows only');
+  assert.equal(currentMode.deprecated, undefined);
+  assert.equal(currentMode.advanced, undefined);
+  assert.equal(currentMode.tokens, undefined);
+  assert.deepEqual(contract(currentMode.args), [
+    { type: 'device', name: 'device', filter: 'driver_id=stream' },
+    { type: 'dropdown', name: 'mode', values: [{ id: 'self_powered' }, { id: 'ai' }] },
+  ], 'New original STREAM actions must offer only writable modes');
   assert.deepEqual(contract(app.flow.actions.find(card => card.id === 'stream_5000_request_backup_reserve').args), [
     { type: 'device', name: 'device', filter: 'driver_id=stream_5000_unit|stream_ac5000|stream_5000_system' },
     { type: 'number', name: 'percent', min: 0, max: 100, step: 1 },

@@ -1,5 +1,11 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 18 December 2026 — 2.0.8 offline checks
+
+- Sprint 5 covered `lib/dualCtLinkedEs21.ts` and the paired Dual CT Energy driver. One failed renewal during five simulated minutes of direct readings left 2.0.7 without usable Power at the first gap. The same 2.0.8 replay showed the verified same-meter reading immediately. Both skipped gap energy. A fresh direct anchor and the next 1 s at 3,600 W added exactly 1 Wh. No relay threshold input. Rechecks back off by 1, 2 and 4 minutes and stop after three failed retries during healthy direct reception. Late inventory cannot start main-unit calls after the 15-second deadline. No new subscription.
+- Sprint 6 preserved the original four-value `set_operating_mode` action for saved Flows. For new Flows `set_stream_operating_mode` offers only Self-powered and AI through the same guarded listener. Conditions and triggers still report all four modes. Existing Scheduled and Time-of-use requests fail locally without a write. Review downstream error paths. Energy Flow and Battery Plan distinguish missing readings, zero and missing estimates in English, Dutch and German.
+- Node 22.23.4, lockfile install, 2,004 tests passed with none skipped. Lint reported five existing timer warnings and zero errors. Audit returned zero findings. Release consistency and Homey CLI 4.5.3 verified validation passed. Strict full-release acceptance remains pending. No candidate CI, installation, hardware sign-off, channel, Flow or battery changes. The 2.0.6 soak is separate.
+
 ## 13 December 2026 — Sprint 2 · Solar admission and combined 2.0.5 review
 
 Local review only. Master `b638c2e` contains the 2.0.1 Dual CT recovery. Start from its descendant `a036403`, restore the reviewed 2.0.4 Solar Repair and local battery comparison changes, integrate diagnostic `c3645c9` pairing guidance and Sprint 1 MQTT recovery, then apply Sprint 2. The review archive SHA-256 is `99b8c052fe76608ce0b4cc14e70c966521fbff4688adadb48fed99096c8075e4`. The shared diagnostic checkout retains its existing version and other work. Do not package the whole dirty tree or mistake it for this candidate.

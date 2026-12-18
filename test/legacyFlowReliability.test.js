@@ -455,7 +455,23 @@ test('forecast calendar arithmetic follows Homey timezone over DST and handles a
   assert.throws(() => fields.assert('solar_forecast_today', 0, 'Europe/London', 'other', now), /unavailable/);
 });
 
-test('legacy IDs, arguments and tokens are preserved, with only additive qualified CT1 eligibility', () => {
+test('Scheduled and Time-of-use reports still drive original STREAM conditions and change tokens until expiry', async t => {
+  const h = await harness(t);
+  t.after(() => h.device.onTeardown());
+  await h.apply(baseQuota);
+  for (const [field, mode] of [['operateScheduledOpen', 'scheduled'], ['operateTouModeOpen', 'tou']]) {
+    h.events.length = 0;
+    h.setTime(h.now() + 1000);
+    await h.apply({ ['energyStrategyOperateMode.' + field]: true });
+    assert.equal(h.evaluate('operating_mode_is', { mode }), true);
+    assert.equal(h.evaluate('operating_mode_is', { mode: 'ai' }), false);
+    assert.deepEqual(observationEvents(h).map(event => event.tokens), [{ mode }]);
+  }
+  h.setTime(h.now() + LEGACY_FLOW_TTL_MS + 1);
+  assert.throws(() => h.evaluate('operating_mode_is', { mode: 'tou' }), /readings/i);
+});
+
+test('legacy IDs, arguments and tokens survive CT1 eligibility and the saved-only operating mode card', () => {
   const root = path.join(__dirname, '..');
   const before = legacyContract;
   const strip = card => Object.fromEntries(Object.entries(card).filter(([key]) => !['title', 'titleFormatted', 'hint'].includes(key)));
@@ -465,6 +481,14 @@ test('legacy IDs, arguments and tokens are preserved, with only additive qualifi
     const current = JSON.parse(fs.readFileSync(filename));
     const expected = structuredClone(old);
     if (old.id === 'smartmeter_grid_power_above') expected.args[0].filter = 'driver_id=smartmeter|smartmeter_dual_ct_energy';
+    if (old.id === 'set_operating_mode') {
+      expected.deprecated = true;
+      for (const option of expected.args[1].values.filter(v => v.id === 'scheduled' || v.id === 'tou')) {
+        option.title.en += ' (EcoFlow app only)';
+        option.title.de += ' (nur EcoFlow-App)';
+        option.title.nl += ' (alleen EcoFlow-app)';
+      }
+    }
     assert.deepEqual(strip(current), strip(expected), old.id);
   }
 });

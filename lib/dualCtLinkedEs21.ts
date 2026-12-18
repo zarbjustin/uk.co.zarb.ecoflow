@@ -17,15 +17,21 @@ export type WithholdLinkedPower = (reason: LinkedPowerStatus) => null;
 
 type LinkClient = Pick<EcoFlowClient, 'getDeviceList' | 'getMainSn'>;
 export type LinkedGridSample = Es21MeterReading & { receivedAt: number; until: number; host: string };
+const LOOKUP_DEADLINE_MS = 15000;
 
 /** An owned meter-to-main relation from both inventories, never a zone/name or the first paired battery. */
 export async function resolveLinkedEs21(client: LinkClient, meter: string, appDevices: AppDevice[]): Promise<string | null> {
+  const started = Date.now();
   const devices = await client.getDeviceList();
   if (devices.length > 256 || appDevices.length > 256) return null;
   const owned = (sn: string) => appDevices.filter((d) => d.sn === sn).length === 1
     && appDevices.some((d) => d.sn === sn && d.shared === false) && devices.filter((d) => d.sn === sn).length === 1;
   if (!owned(meter) || !appDevices.some((d) => d.sn === meter && dualCtDiscoveryIdentity(d))) return null;
-  const signal = AbortSignal.timeout(10000);
+  // The inventory is a shared read. Don't cancel it for other callers, but only
+  // budget the remaining proof window for the meter, its peers and both rechecks.
+  const elapsed = Date.now() - started;
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= LOOKUP_DEADLINE_MS) return null;
+  const signal = AbortSignal.timeout(Math.min(10000, LOOKUP_DEADLINE_MS - elapsed));
   const main = (sn: string) => client.getMainSn(sn, { fresh: true, signal });
   const host = await main(meter);
   if (!/^ES21[A-Z0-9]{4,60}$/.test(host) || !owned(host)) return null;
@@ -39,17 +45,28 @@ export async function resolveLinkedEs21(client: LinkClient, meter: string, appDe
 }
 
 type LinkProof = { host: string; from: number; until: number };
+export const LINK_RENEWAL_MS = 60000;
+const RETRY_DELAYS = [LINK_RENEWAL_MS, 2 * LINK_RENEWAL_MS, 4 * LINK_RENEWAL_MS];
 
 /** A new proof requires a new field receipt. No persistence, integration or Flow inputs. */
 export class DualCtLinkedEs21 {
   private revision = 0;
   private binding: LinkProof | null = null;
   private previous: LinkProof | null = null;
+  // Scheduling only. This can never authorise a reading or supply an ownership lookup result.
+  private retry: { host: string; at: number; attempt: number } | null = null;
 
   reset(): void {
     ++this.revision;
     this.binding = null;
     this.previous = null;
+    this.retry = null;
+  }
+
+  /** Only used to check for a unique local monitor before a fresh, independent lookup. */
+  renewalTarget(now: number): string | null {
+    if (this.binding && now >= this.binding.from) return this.binding.host;
+    return this.retry && now >= this.retry.at ? this.retry.host : null;
   }
 
   async refresh(resolve: () => Promise<string | null>): Promise<void> {
@@ -63,10 +80,22 @@ export class DualCtLinkedEs21 {
     } catch { /* A failed check withdraws the display fallback below. */ }
     if (revision !== this.revision) return;
     const now = Date.now();
-    if (!host || !Number.isFinite(now) || !Number.isFinite(started) || now < started || now - started >= 15000) {
+    if (!Number.isFinite(now) || !Number.isFinite(started) || now < started) {
       this.reset();
       return;
     }
+    if (!host || now - started >= LOOKUP_DEADLINE_MS) {
+      const target = this.binding?.host ?? this.retry?.host;
+      const attempt = this.retry?.attempt ?? 0;
+      // Drop both proofs immediately. Retry only a previously verified monitor, at most
+      // three times during healthy CT1. A direct gap still has its own discovery path.
+      this.reset();
+      if (target && attempt < RETRY_DELAYS.length) {
+        this.retry = { host: target, at: started + RETRY_DELAYS[attempt], attempt: attempt + 1 };
+      }
+      return;
+    }
+    this.retry = null;
     this.previous = this.host(started) === host && this.host(now) === host ? this.binding : null;
     this.binding = { host, from: now, until: started + 75000 };
   }

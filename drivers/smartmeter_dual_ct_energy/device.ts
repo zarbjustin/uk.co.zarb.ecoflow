@@ -19,7 +19,7 @@ import {
 } from '../../lib/dualCtGridEnergySource';
 import { AppFrameDelivery } from '../../lib/EcoFlowAppMqtt';
 import {
-  DualCtLinkedEs21, LINKED_GRID_CAPABILITY, type LinkedPowerStatus, resolveLinkedEs21,
+  DualCtLinkedEs21, LINK_RENEWAL_MS, LINKED_GRID_CAPABILITY, type LinkedPowerStatus, resolveLinkedEs21,
 } from '../../lib/dualCtLinkedEs21';
 import { clientFromSettings, hasSavedCreds } from '../../lib/pairing';
 import { DualCtLiveDelivery } from '../../lib/dualCtLiveDelivery';
@@ -472,13 +472,12 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         if (community || generation !== this.generation || now < nextLinkCheck) return;
         const { status } = adapter.diagnostics();
         if (status === 'recent' && nextLinkCheck > 0) {
-          // Renew an existing paired fallback before the 75 s proof lapses.
-          // Do not probe unrelated systems every minute during healthy CT1.
-          const host = this.linkedGrid.host(now);
-          if (!host || !this.linkedProtection.ready || !this.linkedUnit(host)) return;
+          // A failed check invalidates the display proof but can still merit a bounded retry.
+          const host = this.linkedGrid.renewalTarget(now);
+          if (!host || !this.linkedProtection.ready || !this.linkedOptionsConfirmed() || !this.linkedUnit(host)) return;
         } else if (!['recent', 'waiting_for_fresh_power', 'linked_grid_display', 'linked_display_write_failed'].includes(status)) return;
         if (!this.meterSourceCurrent?.()) return;
-        nextLinkCheck = now + 60000;
+        nextLinkCheck = now + LINK_RENEWAL_MS;
         this.refreshLinkedHost(source.device, context, generation);
       };
       checkLinkedHost();

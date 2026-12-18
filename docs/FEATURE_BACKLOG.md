@@ -5,6 +5,10 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 2.0.8 local review · 18 December 2026
+
+Verify saved standard and Advanced Flows and new card visibility on a future approved device. Check the native mode picker separately. Review meter verification latency, rate limiting, natural source changes, preserved totals and direct-only thresholds. Compare widgets at zero and during telemetry gaps. Validate each model, photovoltaic source, connected CT2 and three-phase wiring independently. Run an exact-runtime soak before claiming hardware continuity.
+
 ## Live-data facts that shape this
 - Per-unit MQTT carries far more than REST: per-string PV power
   (`powGetPv`/`powGetPv2`/`powGetPv3`), `bmsChgRemTime`/`bmsDsgRemTime`,

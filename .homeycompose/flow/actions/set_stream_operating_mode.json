@@ -1,0 +1,52 @@
+{
+  "id": "set_stream_operating_mode",
+  "hint": {
+    "en": "Choose Self-powered or AI for your original STREAM system. Set Scheduled or Time-of-use in the EcoFlow app.",
+    "de": "Wähle Eigenversorgung oder KI für dein ursprüngliches STREAM-System. Geplant und zeitabhängigen Tarif stellst du in der EcoFlow-App ein.",
+    "nl": "Kies Zelfvoorzienend of AI voor je oorspronkelijke STREAM-systeem. Stel Gepland of Tijdafhankelijk tarief in de EcoFlow-app in."
+  },
+  "title": {
+    "en": "Set operating mode",
+    "de": "Betriebsmodus festlegen",
+    "nl": "Bedrijfsmodus instellen"
+  },
+  "titleFormatted": {
+    "en": "Set operating mode to [[mode]]",
+    "de": "Betriebsmodus auf [[mode]] setzen",
+    "nl": "Bedrijfsmodus instellen op [[mode]]"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream"
+    },
+    {
+      "type": "dropdown",
+      "name": "mode",
+      "title": {
+        "en": "Operating mode",
+        "de": "Betriebsmodus",
+        "nl": "Bedrijfsmodus"
+      },
+      "values": [
+        {
+          "id": "self_powered",
+          "title": {
+            "en": "Self-powered",
+            "de": "Eigenversorgung",
+            "nl": "Zelfvoorzienend"
+          }
+        },
+        {
+          "id": "ai",
+          "title": {
+            "en": "AI / Smart scheduling",
+            "de": "KI / intelligente Planung",
+            "nl": "AI / slimme planning"
+          }
+        }
+      ]
+    }
+  ]
+}

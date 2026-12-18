@@ -28,6 +28,35 @@ test('linked ES21 resolves the owned property main and rejects Office overlap, u
   links.set(house, house); app[2].shared = true; assert.equal(await resolve(), null);
   app[2].shared = false; app.push(app[2]); assert.equal(await resolve(), null);
 });
+test('slow inventory never starts main-unit requests once the proof deadline has passed', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const { app, client } = inventory();
+  const lookup = t.mock.method(client, 'getMainSn');
+  client.getDeviceList = async () => { now += 15000; return app; };
+  const result = await resolveLinkedEs21(client, meter, app);
+  assert.equal(lookup.mock.callCount(), 0);
+  assert.equal(result, null);
+});
+
+test('meter verification reads each peer only once, rechecks the main and the meter, and stops on peer rejection', async t => {
+  const { app, links, client } = inventory();
+  const another = 'EXTRAOFFICE01';
+  app.push({ sn: another, productName: 'Smart Meter', shared: false });
+  links.set(another, office);
+  const lookup = t.mock.method(client, 'getMainSn');
+  const resolve = () => resolveLinkedEs21(client, meter, app);
+  assert.equal(await resolve(), house);
+  assert.deepEqual(lookup.mock.calls.map(c => c.arguments[0]), [meter, officeMeter, another, house, meter]);
+  lookup.mock.resetCalls();
+  lookup.mock.mockImplementation(async sn => {
+    if (sn === officeMeter) throw Error('429');
+    return links.get(sn);
+  });
+  await assert.rejects(resolve(), /429/);
+  assert.deepEqual(lookup.mock.calls.map(c => c.arguments[0]), [meter, officeMeter, another]);
+});
+
 test('relink during identity lookup cancels proof; late completion cannot revive previous ownership', async t => {
   const { app, client, links } = inventory();
   const lookup = client.getMainSn;
@@ -52,6 +81,35 @@ test('relink during identity lookup cancels proof; late completion cannot revive
   now += 5000; assert.equal(read(zero), null);
   now += 70000; assert.equal(read(sample(office, now)), null);
 });
+test('a late renewal can schedule a retry, never authorise display, and cannot survive relinking or teardown', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const link = new DualCtLinkedEs21();
+  await link.refresh(async () => house);
+  now += 60000;
+  await link.refresh(async () => { now += 15000; return house; });
+  assert.equal(link.host(now), null);
+  now += 44999;
+  assert.equal(link.renewalTarget(now), null);
+  now++;
+  assert.equal(link.renewalTarget(now), house);
+  assert.equal(link.sample(now, () => assert.fail('no verified host')), null);
+  await link.refresh(async () => office);
+  now++;
+  assert.equal(link.renewalTarget(now), office);
+  assert.equal(link.sample(now, () => ({ host: house, watts: 100, receivedAt: now, until: now + 5000 })), null);
+  await link.refresh(async () => null);
+  now += 60000;
+  assert.equal(link.renewalTarget(now), office, 'successful re-verification resets backoff');
+  let release;
+  const pending = link.refresh(() => new Promise(resolve => { release = resolve; }));
+  link.reset();
+  release(office); await pending;
+  now += 60000;
+  assert.equal(link.renewalTarget(now), null);
+  assert.equal(link.host(now), null);
+});
+
 test('only a single explicit signed meter block is eligible, including zero and export', () => {
   const bytes = (id, b) => Buffer.concat([varint(id * 8 + 2), varint(b.length), b]);
   const int = (id, n) => Buffer.concat([varint(id * 8), varint(n)]);

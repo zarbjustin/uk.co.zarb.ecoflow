@@ -742,15 +742,18 @@
   "widgets": {
     "common": {
       "select_device": "Hausbatterie in den Widget-Einstellungen wählen",
-      "original_required": "Für dieses Widget einen ursprünglichen STREAM Hausbatterie wählen",
+      "original_required": "Wähle für dieses Widget eine Hausbatterie der ersten STREAM-Serie",
       "waiting": "Warte auf aktuelle Akkuwerte",
-      "power_age": "Alter des Leistungswerts",
+      "power_age": "Messwertalter",
       "pair_home_battery": "Eine Hausbatterie für dieses Widget wählen",
       "aggregate_required": "Widgets verwenden die gesamte Anlage, nicht eine physische Einheit.",
       "data_unavailable": "Daten der STREAM-Hausbatterie nicht verfügbar",
       "combined_trial": "Gesamtsystem-Test",
       "trial_scope": "Ausgewählte Systemwerte · nur Überwachung",
-      "original_history": "Verlauf ursprünglicher Quelle · Gesamtumfang ungeprüft"
+      "original_history": "Verlauf ursprünglicher Quelle · Gesamtumfang ungeprüft",
+      "charging": "Lädt",
+      "discharging": "Entlädt",
+      "idle": "Inaktiv"
     },
     "battery_plan": {
       "title": "Batterieplan",
@@ -765,7 +768,23 @@
       "empty_in": "Leer in",
       "calculated_estimate": "Berechnete Schätzung",
       "device_reported": "Von EcoFlow gemeldet",
-      "unavailable": "Nicht verfügbar"
+      "unavailable": "Nicht verfügbar",
+      "no_estimate": "Keine Schätzung",
+      "self_powered": "Eigenversorgung",
+      "ai": "KI",
+      "scheduled": "Geplant",
+      "tou": "Zeitabhängiger Tarif",
+      "intelligent_plus": "Intelligenter Modus+",
+      "custom": "Benutzerdefiniert"
+    },
+    "flow": {
+      "solar": "Solar",
+      "home": "Haus",
+      "grid": "Netz",
+      "battery": "Batterie",
+      "importing": "Netzbezug",
+      "exporting": "Einspeisung",
+      "solar_today": "Solar heute"
     }
   },
   "local_battery_comparison": {

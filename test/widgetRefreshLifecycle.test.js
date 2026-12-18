@@ -97,6 +97,80 @@ for (const id of ids) {
   });
 }
 
+test('Energy Flow clears missing directions, preserves real zero and uses translated battery states', async () => {
+  const h = harness('stream_flow');
+  const text = id => h.elements.get(id).textContent;
+  for (const [grid, arrow, state, direction] of [
+    [420, '←', 'charging', 'importing'], [-420, '→', 'discharging', 'exporting'],
+    [0, '↔', 'idle', null], [null, '', null, null],
+  ]) {
+    h.requests.at(-1).resolve({ ...response('House'), soc: grid == null ? null : 0, grid, state, solar: grid == null ? null : 100 });
+    await flush();
+    assert.equal(text('soc'), grid == null ? '—' : '0%');
+    assert.equal(text('gridArrow'), arrow);
+    assert.equal(text('solarArrow'), grid == null ? '' : '→');
+    assert.equal(text('batterySub'), state ? 'widgets.common.' + state : '');
+    assert.equal(text('gridSub'), direction ? 'widgets.flow.' + direction : '');
+    if (grid === 0) assert.equal(text('grid'), '0 W');
+    if (grid == null) assert.equal(text('grid'), '—');
+    h.tick();
+  }
+  h.listeners.pagehide();
+});
+
+test('Battery Plan separates a missing estimate from an unavailable battery and keeps the source of real estimates', async () => {
+  const h = harness('stream_battery_plan');
+  for (const [state, source, label] of [['idle', null, 'no_estimate'], ['charging', null, 'no_estimate'],
+    ['discharging', 'device_reported', 'device_reported'], ['discharging', 'calculated', 'calculated_estimate']]) {
+    h.requests.at(-1).resolve({ ...response('House'), soc: 0, state, mode: 'self_powered',
+      timeToEmptySource: source, timeToEmpty: source ? 45 : null });
+    await flush();
+    assert.equal(h.elements.get('title').textContent, 'House');
+    assert.equal(h.elements.get('soc').textContent, '0%');
+    assert.equal(h.elements.get('state').textContent, 'widgets.common.' + state);
+    assert.equal(h.elements.get('mode').textContent, 'widgets.battery_plan.self_powered');
+    assert.equal(h.elements.get('empty').textContent, source ? '45m' : '—');
+    assert.equal(h.elements.get('emptySource').textContent, 'widgets.battery_plan.' + label);
+    h.tick();
+  }
+  h.requests.at(-1).resolve({ ok: false, reason: 'unavailable' });
+  await flush();
+  assert.equal(h.elements.get('title').textContent, 'widgets.common.waiting');
+  assert.equal(h.elements.get('soc').textContent, '—');
+  h.listeners.pagehide();
+});
+
+test('narrow live battery widgets render real zero and translated status in all three languages', async () => {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch();
+  try {
+    for (const id of ['stream_flow', 'stream_battery_plan']) {
+      const html = fs.readFileSync(path.join(__dirname, '..', 'widgets', id, 'public/index.html'), 'utf8');
+      for (const lang of ['en', 'nl', 'de']) {
+        const page = await browser.newPage({ viewport: { width: 280, height: 254 } });
+        const messages = require('../locales/' + lang + '.json').widgets;
+        await page.setContent(html);
+        await page.evaluate(copy => {
+          const translate = key => key.split('.').slice(1).reduce((obj, part) => obj[part], copy);
+          for (const label of document.querySelectorAll('[data-i18n]')) label.textContent = translate(label.dataset.i18n);
+          window.onHomeyReady({ __: translate, getSettings: () => ({}), getDeviceIds: () => ['paired'], ready() {},
+            api: async () => ({ ok: true, name: 'STREAM 5000 Home Battery', state: 'idle', soc: 0, battery: 0,
+              solar: 15000, grid: 500, home: 15500, mode: 'self_powered', powerAgeSec: 7, solarToday: 10.21 }) });
+        }, messages);
+        assert.equal(await page.locator('#soc').innerText(), '0%');
+        assert.equal(await page.locator(id === 'stream_flow' ? '#batterySub' : '#state').innerText(), messages.common.idle);
+        if (id === 'stream_flow') assert.equal(await page.locator('#gridSub').innerText(), messages.flow.importing);
+        else assert.equal(await page.locator('#emptySource').innerText(), messages.battery_plan.no_estimate);
+        const fit = await page.locator('.card,.node .power,.stat,.grid,.soc-row,.source').evaluateAll(
+          els => els.every(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
+        );
+        assert.ok(fit, id + ' ' + lang);
+        await page.close();
+      }
+    }
+  } finally { await browser.close(); }
+});
+
 test('narrow dashboard shows complete localised guidance instead of the old battery readings', async () => {
   const { chromium } = require('playwright');
   const browser = await chromium.launch();

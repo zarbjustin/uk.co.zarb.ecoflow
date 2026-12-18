@@ -1,4 +1,9 @@
 {
+  "2.0.8": {
+    "en": "Dual CT retries temporary link failures. New STREAM Flows offer Self-powered and AI. Set Scheduled and Time-of-use in EcoFlow. Saved actions for those two modes return an error without sending a command.",
+    "de": "Dual CT prüft die Verbindung nach Fehlern erneut. Neue STREAM-Flows bieten Eigenversorgung und KI. Geplant und zeitabhängigen Tarif in EcoFlow einstellen. Alte Aktionen für diese Modi melden einen Fehler.",
+    "nl": "Dual CT controleert de koppeling opnieuw na een storing. Nieuwe STREAM-Flows bieden Zelfvoorzienend en AI. Stel Gepland en Tijdafhankelijk tarief in EcoFlow in. Oude acties voor deze modi geven een fout."
+  },
   "2.0.7": {
     "en": "Improves Dual CT recovery, AC 5000 pairing and widgets. Adds optional STREAM 5000 and Dual CT checks. Set Scheduled and Time-of-use in EcoFlow. Flows requesting these modes stop at that card.",
     "de": "Verbessert Dual CT, AC-5000-Kopplung und Widgets. Optionale Prüfungen für STREAM 5000 und Dual CT. Geplant und zeitabhängigen Tarif in EcoFlow einstellen. Flows stoppen bei diesen Aktionen.",
