@@ -1844,3 +1844,32 @@ for (const importW of [3600, -3600]) test(`paired .52 direct CT1 and optional re
   assert.equal(last.binding, initial.binding);
   assert.equal(d.getCapabilityValue('measure_power'), importW);
 });
+
+for (const threePhase of [false, true]) {
+  test(`CT1 ${threePhase ? 'three-phase net' : 'single-phase'} reversal splits signed energy once, independent of CT2`, async t => {
+    let now = 100000;
+    t.mock.method(Date, 'now', () => now);
+    const d = threePhase ? new Driver() : paired421(async () => '1.0.0.52');
+    if (threePhase) enabledCommunity(d);
+    d.displaySettings.display_ct2 = 'three_phase';
+    d.displaySettings.ct2_flow_import_sign = 'positive';
+    await d.onInit(); await settle(); t.after(() => d.onUninit());
+    const checkpoint = () => d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+    const start = structuredClone(checkpoint());
+    for (const net of [3600, 3600, -1800, -1800, 0, 0, 3600]) {
+      now += 3000;
+      const [a, b, c] = threePhase ? [net + 300, -500, 200] : [net, 0, 0];
+      const fields = [[962, a], [963, b], [772, c], [515, net],
+        [991, 30000], [992, -20000], [993, 10000], [998, 20000]];
+      const frame = nested(1, Buffer.concat([nested(1, Buffer.concat(fields.map(([f, v]) => scalar(f, v)))),
+        int(8, 254), int(9, 21), int(14, ++sequence)]));
+      d.subscriptions.at(-1)(frame, '/app/device/property/' + sn);
+      await settle();
+      assert.equal(d.getCapabilityValue('measure_power'), net);
+    }
+    // The 3 s reversal crosses zero at 2 s, adding 1 Wh import and 0.25 Wh export.
+    assert.ok(Math.abs(checkpoint().importedWh - start.importedWh - 5.5) < 1e-8);
+    assert.ok(Math.abs(checkpoint().exportedWh - start.exportedWh - 2.5) < 1e-8);
+    if (threePhase) assert.equal(d.getDualCtCommunityFeedback().hardwareValidated, false);
+  });
+}

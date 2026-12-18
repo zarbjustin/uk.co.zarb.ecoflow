@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { performance } from 'node:perf_hooks';
 import { StreamDeliveryDiagnostics } from './streamDeliveryDiagnostics';
 import { EcoFlowApiError, EcoFlowClient } from './EcoFlowClient';
 import { EcoFlowAppApi, getApp } from './appApi';
@@ -26,6 +27,8 @@ export const DEVELOPER_QUOTA_PENDING_LIMIT = 64;
 
 export interface QuotaSampleContext {
   receivedAt: number;
+  /** Local monotonic receipt, captured before the serial device work queue. */
+  receivedMonoMs?: number;
   source: 'mqtt' | 'rest';
   sourceSn?: string;
   mqttDelivery?: MqttDelivery;
@@ -545,7 +548,9 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
     newerFields: ReadonlySet<string> = new Set(), sourceSn = this.getReadSn(), generation = this.lifecycleGeneration,
     mqttDelivery?: MqttDelivery): Promise<void> {
     if (this.stopping || generation !== this.lifecycleGeneration) return Promise.resolve();
-    const context = { receivedAt: Date.now(), source, sourceSn };
+    const context = {
+      receivedAt: Date.now(), receivedMonoMs: performance.now(), source, sourceSn,
+    };
     const diagnostics = this.deliveryDiagnostics;
     diagnostics.queued(source, context.receivedAt);
     // Drop whole NEW reports, never merge sparse fields or replace queued counter

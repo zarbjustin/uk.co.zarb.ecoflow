@@ -1,5 +1,12 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 18 December 2026 — 2.0.9 Solar interval checks
+
+- Both 2.0.7 and 2.0.8 reproduced the same defects in synthetic replays. A queued converted Solar report added 20 Wh instead of 5 Wh. Changing the verified members with the same main could add 2.75 Wh across the change on either system tile.
+- `lib/BaseEcoFlowDevice.ts` stamps arrival before queued writes. `drivers/stream_solar/device.ts` uses that clock for converted tiles. It and `drivers/stream_5000_solar/device.ts` clear old watts and start a new interval when verified membership changes. Lifetime totals stay in place. Inventory order alone does not affect the interval.
+- Ten new cases across the two Solar suites, Dual CT Energy, STREAM 5000 battery and microinverter. Node 22.23.4 and the committed lockfile passed 2,014 tests, lint with five existing timer warnings, release consistency, audit and Homey CLI 4.5.3 verified validation. A separate offline 30-minute rehearsal on both drivers measured 600 Wh once, rejected a changed group and classified a gap as partial coverage.
+- Current hardware evidence is still required for all eight [Solar acceptance checks](STREAM_5000_SOLAR_ACCEPTANCE.json). Source review does not establish that any household total was wrong. No history corrections, new Energy roles or pairing changes.
+
 ## 18 December 2026 — 2.0.8 offline checks
 
 - Sprint 5 covered `lib/dualCtLinkedEs21.ts` and the paired Dual CT Energy driver. One failed renewal during five simulated minutes of direct readings left 2.0.7 without usable Power at the first gap. The same 2.0.8 replay showed the verified same-meter reading immediately. Both skipped gap energy. A fresh direct anchor and the next 1 s at 3,600 W added exactly 1 Wh. No relay threshold input. Rechecks back off by 1, 2 and 4 minutes and stop after three failed retries during healthy direct reception. Late inventory cannot start main-unit calls after the 15-second deadline. No new subscription.

@@ -2348,3 +2348,31 @@ test('local comparison uses active, independently applied aggregate readings and
   await unit.device.queueTelemetry({ measure_battery: 40 }, now, true);
   assert.deepEqual(unit.device.getComparisonReadings(), {});
 });
+
+test('one ES21 aggregate accumulates both directions once alongside two physical monitors', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const pair = require('./fixtures/stream5000PvResearch.json');
+  const { device } = await harness(classes.Stream5000UnitDevice, {}, pair.unit_a);
+  const monitors = [];
+  t.after(async () => { for (const d of [device, ...monitors]) await d.onUninit(); });
+  for (const sn of [pair.unit_a, pair.unit_b]) {
+    monitors.push((await harness(classes.Stream5000PhysicalUnitDevice, {}, sn)).device);
+  }
+  for (const watts of [0, 3600, 3600, 0, -1800, -1800, 0]) {
+    now += 1000;
+    for (const d of [device, ...monitors, device]) await d.queueTelemetry({ measure_power: watts }, now, true);
+  }
+  for (const d of monitors) {
+    for (const id of ['measure_power', 'meter_power.charged', 'meter_power.discharged']) assert.equal(d.hasCapability(id), false, id);
+  }
+  const check = () => {
+    const totals = device.getEnergyDiagnostics();
+    assert.ok(Math.abs(totals.chargedKWh - 0.002) < 1e-12);
+    assert.ok(Math.abs(totals.dischargedKWh - 0.001) < 1e-12);
+  };
+  check();
+  now += 181000;
+  await device.queueTelemetry({ measure_power: 3600 }, now, true);
+  check();
+});

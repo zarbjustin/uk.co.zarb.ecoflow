@@ -1,7 +1,6 @@
 'use strict';
 
 import { createHash } from 'node:crypto';
-import { performance } from 'node:perf_hooks';
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { perPvWatts, solarPowerWatts } from '../../lib/streamMapping';
 import { integratePositivePower } from '../../lib/energyIntegration';
@@ -196,11 +195,24 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
           members = units;
         });
         if (this.isShuttingDown() || lifecycle !== this.lifecycleGeneration) return;
-        if (binding.main !== found.main || binding.account !== found.account || Date.now() < at || Date.now() - at >= VERIFY_MS
-          || owners !== solarContributorKey(this, this) || credentials !== this.credentialsKey()) throw Error();
+        const checkCurrent = () => {
+          const age = Date.now() - at;
+          if (age < 0 || age >= VERIFY_MS || owners !== solarContributorKey(this, this)
+            || credentials !== this.credentialsKey()) throw Error();
+        };
+        if (binding.main !== found.main || binding.account !== found.account) throw Error();
+        checkCurrent();
         const old = this.verified;
         const scope = old && old.owners === owners && old.credentials === credentials
           && old.members.join(',') === members.join(',') ? old.scope : {};
+        if (old && scope !== old.scope) {
+          // A change of members can change the PV total even when the main is unchanged.
+          // Block queued readings from borrowing the next verification while we clear it.
+          this.verified = undefined;
+          await this.queueDeviceWork(() => this.invalidateLinked());
+          if (this.isShuttingDown() || lifecycle !== this.lifecycleGeneration) return;
+          checkCurrent();
+        }
         this.verified = {
           at, owners, credentials, members, scope,
         };
@@ -227,7 +239,12 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     const watts = systemSolarWatts(binding.main, quota);
     if (context.accountingDiscontinuity) generation.invalidate();
     if (watts === undefined) return;
-    if (!generation.observe(binding.main, watts, { ...delivery, receivedMonoMs: performance.now() }, Date.now())) return;
+    const { receivedMonoMs } = context;
+    if (receivedMonoMs === undefined || !Number.isFinite(receivedMonoMs) || receivedMonoMs < 0) {
+      await this.invalidateLinked();
+      return;
+    }
+    if (!generation.observe(binding.main, watts, { ...delivery, receivedMonoMs }, Date.now())) return;
     if (watts === null) {
       await this.invalidateLinked();
       return;

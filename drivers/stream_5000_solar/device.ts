@@ -165,6 +165,12 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
     const old = this.systemCheck;
     const scope = old && old.main === main && old.contributors === key && old.members.join(',') === members.join(',')
       ? old.scope : {};
+    if (old && scope !== old.scope) {
+      // Keep the same subscription and lifetime Wh, never interpolate between different systems.
+      this.lastSystemPvAt = undefined;
+      this.generation?.invalidate();
+      this.refresh();
+    }
     this.systemCheck = {
       at, contributors: key, members, main, scope,
     };

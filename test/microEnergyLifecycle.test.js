@@ -320,3 +320,21 @@ test('micro sparse traffic does not toggle availability while the original compl
   assert.equal(available, true); assert.equal(device.values.measure_power, 0);
   await device.onUninit();
 });
+
+test('micro overnight silence and a partial dawn report never contribute generated energy', async t => {
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const { device } = harness({ generatedWh: 1000 }, { meter_power: 1, measure_power: 999 });
+  await device.onInit(); t.after(() => device.onUninit());
+  await sample(device, now);
+  now += 60000; await sample(device, now);
+  assert.equal(device.values.meter_power, 1.01);
+  now += 12 * 3600000; await device.expireLiveReadings();
+  await device.applyQuota({ powGetPv2: 100 }, { source: 'mqtt', sourceSn: source, receivedAt: now });
+  assert.equal(device.values.measure_power, null);
+  assert.equal(device.values.meter_power, 1.01);
+  now += 1000; await sample(device, now);
+  assert.equal(device.values.meter_power, 1.01);
+  now += 60000; await sample(device, now);
+  assert.equal(device.values.meter_power, 1.02);
+});

@@ -529,13 +529,13 @@ function linkedHouse(t, store = {}, opening = 2345.678) {
   device.readPollQuota = async () => ({});
   device.homey.__ = key => key;
   const main = 'ES21SOLARMAIN00001', peer = 'ES21SOLARPEER00002';
-  const state = { reporter: main, other: [], shared: false, account: 'synthetic-owner' };
+  const state = { reporter: main, other: [], shared: false, account: 'synthetic-owner', members: [source, main, peer] };
   const subscriptions = new Map();
   device.homey.app.subscribeRealtime = async (sn, handler) => { subscriptions.set(sn, handler); return true; };
   device.homey.app.unsubscribeRealtime = (sn, handler) => { if (subscriptions.get(sn) === handler) subscriptions.delete(sn); };
   device.homey.drivers = { getDriver: id => ({ getDevices: () => id === 'stream_solar' ? [device, ...state.other] : [] }) };
   const client = { getSession: async () => ({ host: 'https://api.ecoflow.com', userId: state.account }),
-    getDeviceList: async () => [source, main, peer].map(sn => ({ sn, shared: sn === source && state.shared })) };
+    getDeviceList: async () => state.members.map(sn => ({ sn, shared: sn === source && state.shared })) };
   t.mock.method(require('../.homeybuild/lib/appAuthPairing'), 'appAuthClientFromSettings', () => client);
   t.mock.method(require('../.homeybuild/lib/pairing'), 'clientFromSettings', () => ({
     getMainSn: async sn => sn === source ? state.reporter : main,
@@ -602,7 +602,7 @@ test('original Solar rejects unowned, overlapping or changed routes and stops on
   await assert.rejects(device.confirmLinkedSource(preview));
   state.account = 'synthetic-owner';
   await device.confirmLinkedSource(preview);
-  const apply = () => device.applyQuota({ 'sysEnergyStreamReport-pvPwr': 165 }, { source: 'mqtt', sourceSn: main, receivedAt: now,
+  const apply = () => device.applyQuota({ 'sysEnergyStreamReport-pvPwr': 165 }, { source: 'mqtt', sourceSn: main, receivedAt: now, receivedMonoMs: now,
     mqttDelivery: { receivedAt: now, connectionEpoch: 1, retained: false, duplicate: false, isCurrent: () => true } });
   await apply();
   assert.equal(device.values.measure_power, 165);
@@ -650,4 +650,71 @@ test('renewing expired source ownership cannot integrate the unverified interval
   assert.equal(device.values.meter_power, 2345.678);
   assert.equal(device.values.measure_power, 150);
   await device.onUninit();
+});
+
+async function convertedSolar(t) {
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(require('node:perf_hooks').performance, 'now', () => now);
+  const { device, main, state, subscriptions } = linkedHouse(t, { generatedWh: 500 }, 0.5);
+  t.after(() => device.onUninit());
+  await device.onInit();
+  await device.confirmLinkedSource(await device.reviewLinkedSource());
+  const send = watts => subscriptions.get(main)({ 'sysEnergyStreamReport-pvPwr': watts }, {
+    receivedAt: now, retained: false, duplicate: false, connectionEpoch: 1, isCurrent: () => true,
+  });
+  const drain = () => device.queueDeviceWork(async () => {});
+  return { device, state, main, send, drain, advance: ms => { now += ms; } };
+}
+
+test('converted Solar counts MQTT receipt intervals during a delayed SDK update', async t => {
+  const r = await convertedSolar(t);
+  r.send(3600); await r.drain();
+  assert.equal(r.device.values.meter_power, 0.5);
+  const held = deferred();
+  const work = r.device.queueDeviceWork(() => held.promise);
+  r.advance(5000); r.send(3600);
+  r.advance(15000); held.resolve(); await work; await r.drain();
+  assert.equal(r.device.values.meter_power, 0.505, '5 s at 3600 W adds 5 Wh, not 20 Wh');
+  r.advance(1000); r.send(0); await r.drain();
+  assert.equal(r.device.values.meter_power, 0.513);
+});
+
+test('converted Solar drops the old watts and anchors again when membership changes under the same main', async t => {
+  const r = await convertedSolar(t);
+  r.send(600); await r.drain();
+  r.advance(59000); r.send(600); await r.drain();
+  const before = r.device.values.meter_power;
+  r.state.members.pop();
+  r.advance(1000); await r.device.poll();
+  assert.deepEqual(r.device.verified.members, [r.main]);
+  const projected = r.device.values.measure_power;
+  r.advance(10000); r.send(1200); await r.drain();
+  assert.deepEqual({ projected, total: r.device.values.meter_power }, { projected: null, total: before });
+  r.advance(3000); r.send(1200); await r.drain();
+  assert.ok(Math.abs(r.device.values.meter_power - before - 0.001) < 1e-10);
+});
+
+test('converted Solar retains its interval when the inventory is only reordered', async t => {
+  const r = await convertedSolar(t);
+  r.send(600); await r.drain();
+  const scope = r.device.verified.scope;
+  r.state.members.reverse();
+  r.advance(60000); await r.device.poll();
+  assert.equal(r.device.verified.scope, scope);
+  r.send(600); await r.drain();
+  assert.equal(r.device.values.meter_power, 0.51);
+});
+
+test('converted Solar refuses to substitute processing time for missing receipt time', async t => {
+  const r = await convertedSolar(t);
+  r.send(600); await r.drain();
+  r.advance(60000);
+  await r.device.applyQuota({ 'sysEnergyStreamReport-pvPwr': 600 }, {
+    receivedAt: Date.now(), source: 'mqtt', sourceSn: r.main,
+    mqttDelivery: { receivedAt: Date.now(), retained: false, duplicate: false, connectionEpoch: 1, isCurrent: () => true },
+  });
+  assert.equal(r.device.values.measure_power, null);
+  r.advance(1000); r.send(600); await r.drain();
+  assert.equal(r.device.values.meter_power, 0.5);
 });

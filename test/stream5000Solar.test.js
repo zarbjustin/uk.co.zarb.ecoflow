@@ -356,14 +356,14 @@ test('mixed-generation grouping uses verified membership; Gen 1 Solar and micro 
   await assert.rejects(solarSystems(ctx,list), /topology/);
 });
 
-async function systemRig(t) {
+async function systemRig(t, members = [A, B, GEN1]) {
   const Device = loadDriver('device'); const device = new Device();
   let now = 100000, epoch = 1, main = A;
   const errors = [];
   const slots = new Map(), timers = new Set(), overlap = [];
   t.mock.method(Date, 'now', () => now);
   t.mock.method(require('node:perf_hooks').performance, 'now', () => now);
-  t.mock.method(auth, 'appAuthClientFromSettings', () => ({ getSession: async () => session, getDeviceList: async () => inventory(A,B,GEN1) }));
+  t.mock.method(auth, 'appAuthClientFromSettings', () => ({ getSession: async () => session, getDeviceList: async () => inventory(...members) }));
   t.mock.method(require('../.homeybuild/lib/pairing'), 'clientFromSettings', () => ({ getMainSn: async sn => { if (main === null && sn === B) throw Error("lookup"); return main || A; } }));
   const settings = new EventEmitter(); settings.get = () => 'keys';
   const store = { solarAccountBinding: auth.appAccountBinding(session), solarSystemMain: A, solarGeneration: { version:1,sn:A,wh:500 } };
@@ -556,4 +556,42 @@ test('a paired system exposes only current verified Solar evidence without chang
   assert.equal(read(A), null);
   assert.equal(read(B), null);
   assert.equal(r.values.meter_power, 0.51);
+});
+
+test('whole-system Solar drops the old watts and anchors again when membership changes under the same main', async t => {
+  const members = [A, B, GEN1];
+  const r = await systemRig(t, members);
+  t.after(() => r.device.onUninit());
+  await r.packet(A, r.q);
+  r.advance(59000);
+  await r.packet(A, r.q);
+  const before = r.device.generation.wh;
+  const sample = r.device.getSolarComparison(A, Date.now());
+  assert.ok(sample);
+  members.splice(1, 1);
+  r.advance(1000); await r.tick();
+  assert.deepEqual(r.device.systemCheck.members, [A]);
+  const projected = r.values.measure_power;
+  const reused = r.device.getSolarComparison(A, Date.now());
+  r.advance(10000); await r.packet(A, { 'sysEnergyStreamReport-pvPwr': 1200 });
+  const after = r.device.generation.wh;
+  assert.deepEqual({ projected, reused: !!reused, gainedWh: after - before }, { projected: null, reused: false, gainedWh: 0 });
+  r.advance(3000); await r.packet(A, { 'sysEnergyStreamReport-pvPwr': 1200 });
+  assert.equal(r.device.generation.wh, before + 1);
+  assert.notEqual(r.device.getSolarComparison(A, Date.now()).scope, sample.scope);
+});
+
+test('whole-system Solar retains its interval and subscription when the inventory is only reordered', async t => {
+  const members = [A, B, GEN1];
+  const r = await systemRig(t, members);
+  t.after(() => r.device.onUninit());
+  await r.packet(A, r.q);
+  const scope = r.device.getSolarComparison(A, Date.now()).scope;
+  const subscribed = r.slots.get(A);
+  members.reverse();
+  r.advance(60000); await r.tick();
+  await r.packet(A, r.q);
+  assert.equal(r.device.getSolarComparison(B, Date.now()).scope, scope);
+  assert.equal(r.slots.get(A), subscribed);
+  assert.equal(r.device.generation.wh, 510);
 });

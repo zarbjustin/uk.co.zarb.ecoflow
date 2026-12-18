@@ -1,5 +1,15 @@
 # STREAM 5000 Solar review candidate
 
+## 2.0.9 daylight comparison for an existing system tile
+
+Use one verified system source. The older instructions about adding per-unit tiles below are historical. Leave the existing tile, its opening kWh and all other Energy contributors in place. Do not sum per-unit or relayed watts into the system total.
+
+1. After an approved update and preservation checks, confirm the running candidate, main, membership and actual PV inputs. Confirm which original STREAM or microinverter inputs, if any, the EcoFlow total covers. Identify a separate reference for generation from the same source. Grid export and battery charge cannot establish PV yield.
+2. Wait for sustained generation. Record UTC, source age, reference accuracy, display resolution and timing tolerance before comparing. Take near-simultaneous Homey and EcoFlow system watts at the beginning, middle and end. Compare Homey Energy with separately identified contributors so each source is counted once.
+3. Record both opening and closing generated kWh totals. The optional **Compare solar energy** tool is in the paired STREAM 5000 Home Battery's Repair page. With read access approved and Modbus TCP already enabled, keep the same session open and take the second reading 30 to 31 minutes after the first. No sign-in, pairing or configuration change is needed for the comparison. If the local counter is unavailable or has a different scope, use a matching independent generation reference or leave accuracy open.
+4. Compare the changes in Wh. For the built-in comparison, each tile and reference time must be within 30 seconds, with at least 98% coverage and no more than two seconds missing between measured updates over the interval. A measured result still needs a resolution and timing check. A change of system membership, unresolved source, counter decrease, missing generation, incomplete interval or an advance too small to distinguish from rounding cannot pass. Investigate unexplained differences without rewriting counters.
+5. Check a genuine zero separately from a missing reading. Leave recovery, exact-runtime soak, mixed-generation attribution and converted-tile history as separate checks. Do not change linked units to create a test case.
+
 ## 5 December 2026 — system solar source candidate
 
 Pair once per verified linked installation for the PV generation EcoFlow reports for that installation. An ES21 or ES22 can anchor the selection. The app-account inventory establishes ownership and fresh Developer API main lookups establish membership. A 5000-series main supplies the documented quota field `sysEnergyStreamReport-pvPwr` or nested `sysEnergyStreamReport.pvPwr`. An original STREAM main supplies `powGetPvSum`. Only live quota deliveries from the bound main enter the counter. Missing PV, a relay's per-unit reading, grid export and battery discharge cannot supply a system total. An explicit zero is valid. Hardware comparisons must determine which linked Gen 1 and microinverter sources the EcoFlow system total actually covers.

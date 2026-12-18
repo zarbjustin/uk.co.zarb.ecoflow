@@ -5,6 +5,10 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 2.0.9 Solar validation · 18 December 2026
+
+After separate approval and preservation checks, compare the existing linked-system tile with independent PV generation over [one daylight interval](STREAM_5000_SOLAR_ENERGY.md). Check a measured zero, gaps, counter continuity and Homey Energy attribution separately. Keep mixed-generation coverage and an in-place conversion on a controlled installation open. Preserve other candidate plans, the exact-runtime 48-hour requirement and the 2.0.8 Flow checks below.
+
 ## 2.0.8 local review · 18 December 2026
 
 Verify saved standard and Advanced Flows and new card visibility on a future approved device. Check the native mode picker separately. Review meter verification latency, rate limiting, natural source changes, preserved totals and direct-only thresholds. Compare widgets at zero and during telemetry gaps. Validate each model, photovoltaic source, connected CT2 and three-phase wiring independently. Run an exact-runtime soak before claiming hardware continuity.

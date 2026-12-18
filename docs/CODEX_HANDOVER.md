@@ -1,5 +1,11 @@
 # Codex cross-machine handover
 
+## 18 December 2026 — 2.0.9 Solar candidate
+
+This branch builds Sprint 7 on [2.0.8 source 86991ad](https://github.com/zarbjustin/uk.co.zarb.ecoflow/commit/86991ad0e3e5923bf60552ce4f2537cccb51e7fa). It includes the earlier bounded Dual CT recovery and saved Flow compatibility changes. Do not reapply either patch. See [the current daylight procedure](STREAM_5000_SOLAR_ENERGY.md) before collecting evidence. Keep the existing 2.0.7 package, its separate plan and any older runtime observations distinct.
+
+Review exact-commit CI and the verified archive before requesting approval for any non-clean Development installation. No installation, pairing, conversion, settings change or publication follows from these source checks. Existing Scheduled and Time-of-use Flow actions still stop at that card without sending a command.
+
 ## 18 December 2026 — local 2.0.8 review, Sprints 5 and 6
 
 Start with the separate local branch `candidate/2.0.8-dual-ct-flows` based on [4ab1325](https://github.com/zarbjustin/uk.co.zarb.ecoflow/commit/4ab13253f19ef31a1fb999a518053608eebd75cc). Changes are in the working tree pending review. The 2.0.7 archive, release branch and its separate validation plan remain unchanged. Do not substitute 2.0.8 into that plan. Read [status](STATUS.md) and [next checks](FEATURE_BACKLOG.md).
