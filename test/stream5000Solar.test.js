@@ -534,3 +534,26 @@ test('Solar pairing identifies the tile on its verified system and offers only a
   separate = true;
   assert.deepEqual((await handlers.get('list_devices')()).map(d => d.data.sn), [office]);
 });
+
+test('a paired system exposes only current verified Solar evidence without changing counters, including member-only PV', async t => {
+  const r = await systemRig(t);
+  t.after(() => r.device.onUninit());
+  const read = address => r.device.getSolarComparison(address, Date.now());
+  assert.equal(read(A), null);
+  await r.packet(A, r.q);
+  const a = read(A);
+  assert.equal(a.watts, 600);
+  assert.equal(read(B).scope, a.scope);
+  assert.equal(read('ES21OTHER'), null);
+  r.advance(60000); await r.tick(); await r.packet(A, r.q);
+  const before = JSON.stringify([r.values, r.store]);
+  assert.equal(read(B).coveredMs, 60000);
+  assert.equal(read(B).tileKwh, 0.51);
+  assert.equal(read(B).samples, 2);
+  assert.equal(read(B).scope, a.scope);
+  assert.equal(JSON.stringify([r.values, r.store]), before);
+  r.route(B); r.advance(60000); await r.tick();
+  assert.equal(read(A), null);
+  assert.equal(read(B), null);
+  assert.equal(r.values.meter_power, 0.51);
+});

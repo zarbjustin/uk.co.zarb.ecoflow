@@ -29,7 +29,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   private adopting = false;
   private systemOff?: () => void;
   private lastSystemPvAt?: number;
-  private systemCheck?: { at: number; contributors: string };
+  private systemCheck?: { at: number; contributors: string; members: string[]; main: string; scope: object };
   private relay?: string;
   private relayCheckedAt = 0;
   // Each tile owns just its handlers; MQTT shares the broker subscriptions.
@@ -161,7 +161,13 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       this.releaseSystem();
       return;
     }
-    this.systemCheck = { at, contributors: key };
+    const members = group.units.slice().sort();
+    const old = this.systemCheck;
+    const scope = old && old.main === main && old.contributors === key && old.members.join(',') === members.join(',')
+      ? old.scope : {};
+    this.systemCheck = {
+      at, contributors: key, members, main, scope,
+    };
     if (this.systemOff) return;
     const app = getApp(this.homey);
     let detach: () => void;
@@ -191,6 +197,21 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       if (!active() || !this.systemCheck) app.unsubscribeRealtime(main, handler, offline);
       else this.systemOff = detach;
     }
+  }
+
+  // Passive comparison only. Never call expireSystem or refresh from a diagnostic read.
+  getSolarComparison(address: string, now: number) {
+    const check = this.systemCheck;
+    if (!check || !this.systemOff || this.stopped || !this.getAvailable() || !check.members.includes(address)
+      || check.main !== this.getStoreValue('solarSystemMain') || now < check.at || now - check.at >= RELAY_MAX_AGE_MS
+      || check.contributors !== solarContributorKey(this, this)) return null;
+    const sample = this.generation?.comparison(check.main, now);
+    const tileKwh = this.getCapabilityValue('meter_power');
+    if (!sample || this.getCapabilityValue('measure_power') !== sample.watts
+      || (tileKwh !== sample.wh / 1000 && tileKwh !== Math.round(sample.wh) / 1000)) return null;
+    return {
+      ...sample, tileKwh, main: check.main, scope: check.scope,
+    };
   }
 
   // Read-only support evidence. A grant or an unrelated quota is not a PV sample.

@@ -1,12 +1,15 @@
 'use strict';
 
 import { AppDevice, stream5000Devices } from './appDevices';
+import { EcoFlowAppAuthError } from './EcoFlowAppAuthClient';
+import { hasKnownStreamUnitPrefix } from './ecoflowDevices';
 import { registerAppAuthHandlers } from './appAuthPairing';
 import { readStreamTopologyEvidence, TOPOLOGY_STALE_AFTER_MS } from './streamTopology';
 import {
   isStream5000AggregatePairingEnabled,
   requireStream5000PairingAccess,
   stream5000PairingRole,
+  streamPairingHint,
 } from './stream5000PairingAccess';
 import {
   STREAM_5000_UNIT_DRIVER_IDS,
@@ -18,7 +21,6 @@ import {
 export interface Stream5000PairingOptions {
   /** Optional compatibility filter for a deprecated model-specific driver. */
   selectDevices?: (devices: AppDevice[]) => AppDevice[];
-  noAccountMessage?: string;
   /** Driver IDs which represent the same pairing role and must not duplicate a serial. */
   duplicateDriverIds?: readonly string[];
   /** Optional aggregate-oriented device naming. */
@@ -142,12 +144,12 @@ export function registerStream5000Pairing(
 ): void {
   const role = stream5000PairingRole(driver.id);
   const requireAccess = () => requireStream5000PairingAccess(role, driver?.homey);
-  const message = (key: string, fallback: string) => {
-    const path = `stream_5000_pairing.${key}`;
-    const translated = driver?.homey?.__?.(path);
-    return translated && translated !== path ? translated : fallback;
-  };
-  const inventoryMessage = () => message('inventory', 'Home Battery inventory could not be checked. Reopen pairing; existing devices are unchanged.');
+  const hint = (key: Parameters<typeof streamPairingHint>[1]) => streamPairingHint(driver?.homey, key);
+  const inventoryMessage = () => hint('inventory');
+  const selectDevices = options.selectDevices || stream5000Devices;
+  const duplicateDriverIds = options.duplicateDriverIds
+    || (role === 'system' ? STREAM_5000_SYSTEM_DRIVER_IDS : STREAM_5000_UNIT_DRIVER_IDS);
+  // Compare identities case-insensitively but admit only the exact address returned by discovery.
   const listedSerials = new Set<string>();
   let listedClient: object | null = null;
   let listingEpoch = 0;
@@ -155,23 +157,20 @@ export function registerStream5000Pairing(
   const appAuth = registerAppAuthHandlers(driver, session, {
     beforeAdd: (candidate) => {
       requireAccess();
-      if (role !== 'system') return;
-      if (!scopeConfirmed) throw new Error(message('unconfirmed', 'Confirm that each selected Home Battery represents a separate installation.'));
-      const sn = typeof candidate?.data?.sn === 'string' ? candidate.data.sn.trim().toUpperCase() : '';
-      if (!listedSerials.has(sn) || !listedClient || appAuth.getClient() !== listedClient) {
-        throw new Error(message('selection', 'Selection expired or was not discovered. Reopen the device list.'));
+      if (role === 'system' && !scopeConfirmed) throw new Error(hint('unconfirmed'));
+      const sn = candidate?.data?.sn;
+      if (typeof sn !== 'string' || !listedSerials.has(sn) || !listedClient || appAuth.getClient() !== listedClient) {
+        throw new Error(hint('selection'));
       }
-      if (observedAggregateSerials(driver, inventoryMessage()).has(sn)) {
-        throw new Error(message('overlap',
-          'This selection already overlaps a Home Battery by paired address or fresh reported identity. '
-          + 'Keep its history and Flows; add a physical monitor or review aggregate adoption.'));
+      const identity = sn.trim().toUpperCase();
+      if (role === 'system') {
+        if (observedAggregateSerials(driver, inventoryMessage()).has(identity)) throw new Error(hint('overlap'));
+      } else if (pairedStream5000Serials(driver, duplicateDriverIds).has(identity)) {
+        throw new Error(hint('paired_unit'));
       }
       listedSerials.delete(sn);
     },
   });
-  const selectDevices = options.selectDevices || stream5000Devices;
-  const duplicateDriverIds = options.duplicateDriverIds
-    || (role === 'system' ? STREAM_5000_SYSTEM_DRIVER_IDS : STREAM_5000_UNIT_DRIVER_IDS);
 
   if (role === 'system') {
     session.setHandler('check_stream_5000_aggregate_access', async () => isStream5000AggregatePairingEnabled(driver?.homey));
@@ -190,20 +189,35 @@ export function registerStream5000Pairing(
     const epoch = ++listingEpoch;
     const client = appAuth.getClient();
     if (!client) {
-      throw new Error(options.noAccountMessage || 'No EcoFlow account is configured for STREAM 5000 Series pairing.');
+      throw new Error(hint('app_sign_in'));
     }
     const observe = driver?.homey?.app?.beginStreamDiscoveryObservation?.();
-    const accountDevices = await client.getDeviceList();
+    const accountDevices = await client.getDeviceList().catch((error) => {
+      const rejected = error instanceof EcoFlowAppAuthError && error.authFailure;
+      throw new Error(hint(rejected ? 'app_rejected' : 'app_list_failed'));
+    });
     // Revoking consent during an in-flight cloud read must not return a list.
     requireAccess();
     if (epoch !== listingEpoch || appAuth.getClient() !== client) {
-      throw new Error(message('selection', 'Selection expired or was not discovered. Reopen the device list.'));
+      throw new Error(hint('selection'));
     }
     if (typeof observe === 'function') observe(accountDevices);
     const pairedSerials = role === 'system' ? observedAggregateSerials(driver, inventoryMessage())
       : pairedStream5000Serials(driver, duplicateDriverIds);
-    const devices = selectDevices(accountDevices)
-      .filter((device) => !pairedSerials.has(device.sn));
+    const eligible = selectDevices(accountDevices);
+    if (!eligible.length) {
+      if (!accountDevices.length) throw new Error(hint('app_empty'));
+      if (accountDevices.every((d) => hasKnownStreamUnitPrefix(d.sn))) throw new Error(hint('original'));
+      throw new Error(hint('unsupported'));
+    }
+    const seen = new Set(pairedSerials);
+    const devices = eligible.filter((device) => {
+      const identity = device.sn.trim().toUpperCase();
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    });
+    if (!devices.length) throw new Error(hint(role === 'system' ? 'paired_system' : 'paired_unit'));
     const candidates = devices.map((device) => {
       const model = stream5000ModelFromSn(device.sn);
       if (!model) throw new Error(`No verified STREAM 5000 model for serial prefix ${device.sn.slice(0, 4)}`);
@@ -216,7 +230,7 @@ export function registerStream5000Pairing(
         },
       };
     });
-    for (const candidate of candidates) listedSerials.add(candidate.data.sn.toUpperCase());
+    for (const candidate of candidates) listedSerials.add(candidate.data.sn);
     listedClient = client;
     return candidates;
   });

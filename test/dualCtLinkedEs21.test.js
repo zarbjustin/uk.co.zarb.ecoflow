@@ -94,3 +94,61 @@ test('ES21 phase fields require one labelled meter block and explicit matching P
   assert.equal(decode(block(label, watts, net), null).phaseOne, undefined);
   assert.equal(decode(block(label, watts, net), office), null);
 });
+
+test('same-host renewal retains only a still-valid labelled receipt under the original proof and deadline', async t => {
+  let now = 10000;
+  t.mock.method(Date, 'now', () => now);
+  const link = new DualCtLinkedEs21();
+  await link.refresh(async () => house);
+  const at = (time, host = house) => ({ host, watts: 100, phaseOne: { meter, power: 100 }, receivedAt: time, until: time + 5000 });
+  const read = s => link.sample(now, () => s);
+  now += 60000;
+  const before = at(now - 900);
+  let finish;
+  const renewing = link.refresh(() => new Promise(done => { finish = done; }));
+  assert.equal(read(before)?.until, before.until);
+  now += 1100; finish(house); await renewing;
+  assert.equal(read(before)?.until, before.until);
+  assert.equal(read({ ...before, phaseOne: undefined }), null, 'net-only cannot use the old proof after renewal');
+  now = before.until;
+  assert.equal(read(before), null);
+  assert.equal(read(at(now)).watts, 100);
+  // Even if a new proof exists, the intervening sample cannot inherit it.
+  now = 144000;
+  const nearExpiry = at(now);
+  await link.refresh(async () => house);
+  assert.equal(read(nearExpiry)?.until, 145000);
+  now = 145000;
+  assert.equal(read(nearExpiry), null);
+  assert.equal(read(at(now)).watts, 100);
+});
+
+test('renewal failure, re-link, expiry or credential reset cannot reuse or resurrect a previous ES21 sample', async t => {
+  let now = 10000;
+  t.mock.method(Date, 'now', () => now);
+  const link = new DualCtLinkedEs21();
+  const read = (host = house, receivedAt = now) => link.sample(now, () => ({
+    host, watts: 0, phaseOne: { meter, power: 0 }, receivedAt, until: receivedAt + 5000,
+  }));
+  for (const resolve of [async () => null, async () => { throw Error('inventory'); }, async () => office]) {
+    await link.refresh(async () => house);
+    now++;
+    assert.ok(read());
+    await link.refresh(resolve);
+    assert.equal(read(), null);
+    assert.equal(read(office), null);
+    now++;
+    assert.equal(read(), null);
+  }
+  for (const reset of [false, true]) {
+    await link.refresh(async () => house);
+    now += 60000;
+    let done;
+    const pending = link.refresh(() => new Promise(resolve => { done = resolve; }));
+    if (reset) link.reset();
+    else now += 15000;
+    assert.equal(read(), null);
+    done(house); await pending; now++;
+    assert.equal(read(), null);
+  }
+});

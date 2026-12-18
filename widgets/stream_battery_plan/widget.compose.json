@@ -8,6 +8,7 @@
     "type": "app",
     "singular": true,
     "filter": {
+      "class": "battery",
       "capabilities": "measure_power"
     }
   },

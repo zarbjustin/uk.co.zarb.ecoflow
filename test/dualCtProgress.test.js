@@ -78,10 +78,10 @@ test('sparse packets do not bridge source changes, invalid records or partial ch
   assert.equal(r.fields.find(f=>f.field===4).status,'missing');p.clear();
 });
 
-test('provisional display adds explicit Grid/inverter and Wh-scale hypotheses without mutating raw signs or enabling accounting',()=>{
+test('provisional display leaves bank B unknown and adds Grid and Wh-scale hypotheses without mutating raw signs or enabling accounting',()=>{
   const p=new DualCtPreview(true,true);observe(p,packet(),1000);const report=comparisonView(view(p,2000));
   const before=serialize(report);const projection=workingPreview(report);
-  assert.equal(projection.bankRoles.A,'grid');assert.equal(projection.bankRoles.B,'solar_inverter_circuit');
+  assert.equal(projection.bankRoles.A,'grid');assert.equal(projection.bankRoles.B,'unknown');
   assert.equal(projection.signConvention,'raw_unchanged');assert.equal(projection.solarIncludesPossibleBatteryDischarge,true);
   assert.equal(projection.counters.find(r=>r.field===1).kWhCandidate,-6);
   assert.equal(projection.counters.find(r=>r.field===4).kWhCandidate,32);

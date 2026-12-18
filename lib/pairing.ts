@@ -1,6 +1,7 @@
 'use strict';
 
-import { EcoFlowClient } from './EcoFlowClient';
+import { EcoFlowApiError, EcoFlowClient } from './EcoFlowClient';
+import { streamPairingHint } from './stream5000PairingAccess';
 
 export interface Creds {
   accessKey: string;
@@ -38,7 +39,13 @@ export function registerCredentialHandlers(driver: any, session: any): void {
   session.setHandler('login', async (data: Creds) => {
     const client = new EcoFlowClient({ accessKey: data.accessKey, secretKey: data.secretKey, host: data.host });
     // Throws if the credentials are invalid.
-    await client.getDeviceList();
+    try {
+      await client.getDeviceList();
+    } catch (error) {
+      if (driver.id !== 'stream' && driver.id !== 'stream_unit') throw error;
+      const denied = error instanceof EcoFlowApiError && error.code === '1006';
+      throw new Error(streamPairingHint(driver.homey, denied ? 'denied' : 'developer_failed'));
+    }
     driver.homey.settings.set('accessKey', data.accessKey);
     driver.homey.settings.set('secretKey', data.secretKey);
     if (data.host) driver.homey.settings.set('host', data.host);

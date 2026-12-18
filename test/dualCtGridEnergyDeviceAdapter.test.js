@@ -491,3 +491,25 @@ test('the standard tile requires the paired meter and a single-phase positive-im
     assert.equal(h.caps.get('measure_power'), null);
   }
 });
+
+test('a direct recovery during a delayed relay availability write is published before the coalesced refresh resolves', async t => {
+  let sample = null;
+  const h = harness(false, 5000, () => sample, { ...contract, singlePhaseOnly: true });
+  t.after(() => h.adapter.close());
+  await h.adapter.start();
+  await h.sample(1000, 200);
+  const entered = deferred(); const release = deferred();
+  const available = h.port.setAvailable;
+  h.port.setAvailable = async () => { entered.resolve(); await release.promise; return available(); };
+  h.now(6000);
+  sample = { host: 'ES21HOUSE0001', watts: -100, receivedAt: 5900, until: 10900, phaseOne: { meter: scope.device, power: -100 } };
+  const relay = h.adapter.refresh();
+  await entered.promise;
+  const direct = h.sample(6100, 300);
+  try { await new Promise(setImmediate); } finally { release.resolve(); }
+  await Promise.all([direct, relay]);
+  assert.equal(h.caps.get('measure_power'), 300);
+  assert.equal(h.available(), true);
+  assert.equal(h.adapter.currentPower(), 300);
+  assert.equal(h.saved().importedWh, 0);
+});

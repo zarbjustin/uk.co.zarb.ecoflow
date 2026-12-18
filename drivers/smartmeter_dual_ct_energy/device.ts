@@ -176,7 +176,14 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
 
   private refreshLinkedHost(meter: string, context: DualCtHomeyEnergyContext, generation: number) {
     this.linkedGrid.refresh(() => this.resolveLinkedHost(meter, context)).then(async () => {
-      if (generation !== this.generation || !this.linkedGrid.host(Date.now())) return;
+      if (generation !== this.generation) return;
+      // A negative or changed lookup must retire the old projection immediately.
+      // The adapter rechecks the source before every write, including delayed ones.
+      if (this.adapter?.diagnostics().status === 'linked_grid_display') {
+        this.adapter.refresh().catch(() => {});
+        this.details.render().catch(() => {});
+      }
+      if (!this.linkedGrid.host(Date.now())) return;
       if (!this.hasCapability(LINKED_GRID_CAPABILITY)) await this.addCapability(LINKED_GRID_CAPABILITY);
       if (generation === this.generation) await this.protectLinkedTile();
     }).catch(() => {});
@@ -186,6 +193,15 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     this.linkedReadStatus = reason;
     return null;
   };
+
+  private linkedUnit(host: string): Stream5000PhysicalUnitDevice | null {
+    try {
+      const units = this.homey.drivers.getDriver('stream_5000_unit').getDevices().filter((d) => d.getData().sn === host);
+      return units.length === 1 ? units[0] as Stream5000PhysicalUnitDevice : null;
+    } catch {
+      return null;
+    }
+  }
 
   private readLinkedGrid(now: number) {
     try {
@@ -197,10 +213,10 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         return this.withholdLinked('tag_protection_unconfirmed');
       }
       const sample = this.linkedGrid.sample(now, (host) => {
-        const units = this.homey.drivers.getDriver('stream_5000_unit').getDevices().filter((d) => d.getData().sn === host);
-        if (units.length !== 1) return this.withholdLinked('unit_monitor_not_unique');
+        const unit = this.linkedUnit(host);
+        if (!unit) return this.withholdLinked('unit_monitor_not_unique');
         this.linkedReadStatus = 'waiting_for_meter_field';
-        return (units[0] as Stream5000PhysicalUnitDevice).getLinkedGridObservation(host, now, this.withholdLinked);
+        return unit.getLinkedGridObservation(host, now, this.withholdLinked);
       }, this.withholdLinked);
       if (sample?.phaseOne && sample.phaseOne.meter !== this.getData().sn) return this.withholdLinked('sample_invalid');
       if (sample) this.linkedReadStatus = 'eligible_awaiting_display';
@@ -213,12 +229,16 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   private linkedPowerStatus(): LinkedPowerStatus {
     const projection = this.adapter?.diagnostics();
     if (!projection?.active) return 'source_inactive';
-    if (projection.status === 'recent') return 'direct_ct1_active';
+    if (projection.status === 'recent') {
+      return this.adapter?.hasFreshDirectProjection() ? 'direct_ct1_active' : 'direct_ct1_unavailable';
+    }
     if (projection.status === 'linked_display_write_failed') return 'display_write_failed';
-    if (projection.status === 'linked_grid_display' && this.linkedReadStatus === 'eligible_awaiting_display') {
-      if (this.adapter?.currentLinkedPhaseOne(this.getData().sn)) return 'phase_relay_available';
-      // The fresh read above can replace eligibility with an expiry or link failure.
-      return this.linkedReadStatus === 'eligible_awaiting_display' ? 'displaying_linked_watts' : this.linkedReadStatus;
+    if (projection.status === 'linked_grid_display') {
+      const now = Date.now();
+      const sample = this.readLinkedGrid(now);
+      if (!sample) return this.linkedReadStatus;
+      if (!this.adapter?.hasPublishedLinkedSample(sample, now)) return 'eligible_awaiting_display';
+      return sample.phaseOne ? 'phase_relay_available' : 'displaying_linked_watts';
     }
     return this.linkedReadStatus;
   }
@@ -449,9 +469,15 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       let nextLinkCheck = 0;
       const checkLinkedHost = () => {
         const now = Date.now();
+        if (community || generation !== this.generation || now < nextLinkCheck) return;
         const { status } = adapter.diagnostics();
-        if (community || generation !== this.generation || now < nextLinkCheck
-          || !['waiting_for_fresh_power', 'linked_grid_display', 'linked_display_write_failed'].includes(status)) return;
+        if (status === 'recent' && nextLinkCheck > 0) {
+          // Renew an existing paired fallback before the 75 s proof lapses.
+          // Do not probe unrelated systems every minute during healthy CT1.
+          const host = this.linkedGrid.host(now);
+          if (!host || !this.linkedProtection.ready || !this.linkedUnit(host)) return;
+        } else if (!['recent', 'waiting_for_fresh_power', 'linked_grid_display', 'linked_display_write_failed'].includes(status)) return;
+        if (!this.meterSourceCurrent?.()) return;
         nextLinkCheck = now + 60000;
         this.refreshLinkedHost(source.device, context, generation);
       };
@@ -466,7 +492,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         this.tickBelowNotifications('ct2', this.currentBelowObservation('ct2', now), now);
         this.details.render().catch(() => {});
         adapter.refresh().then(() => {
-          checkLinkedHost();
+          if (!this.identityRefresh) checkLinkedHost();
           if (generation === this.generation && !adapter.diagnostics().active) this.recover(generation, dependencies.enabled).catch(() => {});
         }).catch(() => this.recover(generation, dependencies.enabled).catch(() => {}));
         // Local expiry never waits for a network inventory/identity refresh.
@@ -475,7 +501,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
           const refresh = context.refresh().then(() => {
             if (generation !== this.generation) return undefined;
             return adapter.refresh();
-          }).catch(() => {
+          }).then(checkLinkedHost).catch(() => {
             if (generation === this.generation) {
               this.startupFailure = { startupStage: 'source', context: context.diagnostics?.() || null, admission: adapter.diagnostics().status };
               this.communityFeedback.record('identity_refresh_failed');
@@ -576,6 +602,12 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     } catch {
       return null;
     }
+  }
+
+  getCounterReference(now: number, epoch: number) {
+    if (!this.meterSourceCurrent?.() || this.gridNotificationAnchorPending
+      || this.ct1BelowDelivery?.connectionEpoch !== epoch || !this.ct1BelowDelivery?.isCurrent?.()) return null;
+    return this.adapter?.counterReference(now) ?? null;
   }
 
   getDualCtEnergyDiagnostics() {

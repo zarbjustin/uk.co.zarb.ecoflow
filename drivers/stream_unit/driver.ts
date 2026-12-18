@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { streamPairingHint } from '../../lib/stream5000PairingAccess';
 import { registerAppAuthRepair } from '../../lib/appAuthRepair';
 import { registerCredentialHandlers, clientFromSettings } from '../../lib/pairing';
 import { collectStreamUnits } from '../../lib/streamPairing';
@@ -21,8 +22,11 @@ module.exports = class StreamUnitDriver extends Homey.Driver {
     session.setHandler('list_devices', async () => {
       const client = clientFromSettings(this);
       // Each physical STREAM inverter/battery unit becomes its own device.
-      const units = await collectStreamUnits(client);
-      return units.map((u) => {
+      const units = await collectStreamUnits(client, { homey: this.homey, role: 'unit' });
+      const paired = new Set(this.getDevices().map((device) => String(device.getData().sn).trim().toUpperCase()));
+      const candidates = units.filter((u) => !paired.has(u.device.sn.trim().toUpperCase()));
+      if (!candidates.length) throw new Error(streamPairingHint(this.homey, 'paired_unit'));
+      return candidates.map((u) => {
         const model = streamModelFromSn(u.device.sn);
         return {
           name: u.device.deviceName || model.model,

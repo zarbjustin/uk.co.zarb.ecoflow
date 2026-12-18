@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { streamPairingHint } from '../../lib/stream5000PairingAccess';
 import { registerCredentialHandlers, clientFromSettings } from '../../lib/pairing';
 import { collectStreamUnits, groupByMainSn, householdBatteryName } from '../../lib/streamPairing';
 import { observedAggregateSerials } from '../../lib/stream5000Pairing';
@@ -121,7 +122,7 @@ module.exports = class StreamDriver extends Homey.Driver {
 
     session.setHandler('list_devices', async () => {
       const client = clientFromSettings(this);
-      const units = await collectStreamUnits(client);
+      const units = await collectStreamUnits(client, { homey: this.homey, role: 'system' });
       const paired = observedAggregateSerials(this, 'Home Battery inventory could not be checked. Reopen pairing; existing devices are unchanged.');
       // A multi-unit STREAM installation is one household battery addressed by
       // its main SN. Only add the physical main-unit name when multiple systems
@@ -136,6 +137,7 @@ module.exports = class StreamDriver extends Homey.Driver {
           store: { mainSn },
         });
       }
+      if (!results.length) throw new Error(streamPairingHint(this.homey, 'paired_system'));
       return results;
     });
   }

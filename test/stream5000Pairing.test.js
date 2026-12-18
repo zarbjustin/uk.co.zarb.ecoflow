@@ -293,6 +293,7 @@ test('unknown pairing drivers fail before reading credentials or registering han
 
 test('revoked aggregate consent cannot commit a newly entered account, but unit pairing still can', async (t) => {
   t.mock.method(EcoFlowAppAuthClient.prototype, 'getSession', async () => ({ host: 'https://api-e.ecoflow.com' }));
+  t.mock.method(EcoFlowAppAuthClient.prototype, 'getDeviceList', async () => [{ sn: 'ES22SYNTHETIC', name: 'AC' }]);
   for (const id of ['stream_5000_system', 'stream_5000_unit']) {
     const store = new Map([['stream5000AggregatePairingEnabled', true], ['stream5000BetaEnabled', true]]);
     const driver = { id, getDevices: () => [], homey: { settings: {
@@ -306,9 +307,72 @@ test('revoked aggregate consent cannot commit a newly entered account, but unit 
       await assert.rejects(handlers.add_device(), /Home Battery pairing is disabled/);
       assert.equal(store.has('appAuthPassword'), false);
     } else {
-      await handlers.add_device();
+      await assert.rejects(handlers.add_device(), /selection/i);
+      assert.equal(store.has('appAuthPassword'), false);
+      const [selected] = await handlers.list_devices();
+      await handlers.add_device(selected);
+      await assert.rejects(handlers.add_device(selected), /selection/i);
       assert.equal(store.get('appAuthPassword'), 'synthetic-password');
     }
     assert.equal(store.get('stream5000BetaEnabled'), true);
+  }
+});
+
+test('AC 5000 unit list deduplicates case, checks legacy monitors and revalidates before Add', async t => {
+  const h = await overlapHarness(t);
+  const handlers = h.register(h.unit);
+  const sn = 'ES22TESTUNITBBBB';
+  const original = EcoFlowAppAuthClient.prototype.getDeviceList;
+  const [a, b] = await original();
+  original.mock.mockImplementation(async () => [a, b, { ...b, sn: sn.toLowerCase() }]);
+  const list = await handlers.list_devices();
+  assert.equal(list.length, 2);
+  const ac = list.find(item => item.data.sn.toUpperCase() === sn);
+  assert.equal(ac.store.stream5000TelemetryAdapter, 'es22');
+  await assert.rejects(handlers.add_device({ data: { sn: 'ES21UNLISTED' } }), /selection/i);
+  const prior = h.unit.homey.drivers.getDriver;
+  h.unit.homey.drivers.getDriver = id => id === 'stream_ac5000' ? { getDevices: () => [device(sn)] } : prior(id);
+  await assert.rejects(handlers.add_device(ac), /already/i);
+  assert.deepEqual((await handlers.list_devices()).map(d => d.store.stream5000TelemetryAdapter), ['es21']);
+  assert.equal((await h.handlers.list_devices()).length, 2, 'physical monitors do not suppress system candidates');
+});
+
+test('5000 pairing distinguishes app sign-in, invisible models, original STREAM, duplicate roles and listing failure', async t => {
+  const h = await overlapHarness(t);
+  const list = EcoFlowAppAuthClient.prototype.getDeviceList.mock;
+  const pair = h.register(h.unit);
+  list.mockImplementation(async () => []);
+  await assert.rejects(pair.list_devices(), /account/i);
+  list.mockImplementation(async () => [{ sn: 'BK61TEST' }]);
+  await assert.rejects(pair.list_devices(), /original STREAM/i);
+  list.mockImplementation(async () => [{ sn: 'ZZ55TEST', name: 'STREAM AC 5000' }]);
+  await assert.rejects(pair.list_devices(), /supported/i);
+  list.mockImplementation(async () => [{ sn: 'ES22TEST' }]);
+  h.unit.getDevices = () => [device('ES22TEST')];
+  await assert.rejects(pair.list_devices(), /already.*monitor/i);
+  h.system.getDevices = () => [device('ES22TEST')];
+  await assert.rejects(h.handlers.list_devices(), /existing Home Battery/i);
+  list.mockImplementation(async () => { throw Error('synthetic-private-value'); });
+  await assert.rejects(pair.list_devices(), e => /sign.in/i.test(e.message) && !e.message.includes('synthetic-private'));
+  h.unit.homey.settings.get = () => null;
+  await assert.rejects(h.register(h.unit).list_devices(), /sign in.*EcoFlow app/i);
+});
+
+test('typed account rejection, Energy gate and telemetry guidance stay localised without leaking account data', async t => {
+  const { EcoFlowAppAuthError } = require('../.homeybuild/lib/EcoFlowAppAuthClient');
+  const { streamPairingHint } = require('../.homeybuild/lib/stream5000PairingAccess');
+  const h = await overlapHarness(t);
+  EcoFlowAppAuthClient.prototype.getDeviceList.mock.mockImplementation(async () => {
+    throw new EcoFlowAppAuthError('401', 'synthetic private detail', true);
+  });
+  for (const lang of ['en', 'de', 'nl']) {
+    const messages = require('../locales/' + lang + '.json');
+    const homey = h.system.homey;
+    homey.__ = path => path.split('.').reduce((o, k) => o[k], messages);
+    const copy = messages.stream_5000_pairing;
+    assert.deepEqual(Object.keys(copy).sort(), Object.keys(require('../locales/en.json').stream_5000_pairing).sort());
+    await assert.rejects(h.register(h.unit).list_devices(), err => err.message === copy.app_rejected);
+    assert.equal(streamPairingHint(homey, 'waiting'), copy.waiting);
+    assert.throws(() => requireStream5000PairingAccess('system', { __: homey.__ }), err => err.message === copy.disabled);
   }
 });

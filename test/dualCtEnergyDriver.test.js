@@ -1238,6 +1238,28 @@ test('already-paired single-phase meter uses labelled relay for standard Power a
   assert.equal(d.getCapabilityValue(amps), null); assert.equal(d.getCapabilityValue('dual_ct_linked_grid_power'), null);
 });
 
+test('support readback retires direct CT1 at its deadline even before the SDK refresh', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const d = new Driver();
+  const single = { ...contract, singlePhaseOnly: true, freshnessMs: 5000 };
+  enabled(d, single);
+  d.store.set('dualCtEnergySourceBinding', dualCtGridBinding({ account: dualCtAccountBinding(account), device: sn, grid: 'homey_property_grid', session: 'one' }, single));
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  now++;
+  d.subscriptions[0](payload(125), '/app/device/property/' + sn);
+  await settle(); await d.adapter.refresh();
+  const checkpoint = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  const receipt = d.adapter.currentPowerObservation();
+  assert.ok(receipt);
+  now = receipt.validUntil - 1;
+  assert.equal(d.getDualCtEnergyDiagnostics().linkedPowerStatus, 'direct_ct1_active');
+  now++;
+  assert.equal(d.getDualCtEnergyDiagnostics().linkedPowerStatus, 'direct_ct1_unavailable');
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), checkpoint);
+  assert.throws(() => d.gridPowerAbove('import', 0));
+});
+
 test('relay: exact expiry queried by support before the next refresh reports the real withdrawal reason', async t => {
   let now=1000;t.mock.method(Date,'now',()=>now);
   const d=new Driver(), host='ES21HOUSE0001';
@@ -1495,4 +1517,235 @@ test('a live .41 to .52 identity change retires the old subscription and starts 
   now += 1000; d.subscriptions[1](payload(-500, false), topic); await settle();
   assert.equal(d.getCapabilityValue('measure_power'), -500);
   assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), original);
+});
+
+test('short direct gap after a long healthy run uses the already verified labelled relay on the first tick', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const host = 'ES21HOUSE0001';
+  const d = paired421(async () => '1.0.0.52');
+  const proofs = [];
+  let sample = null;
+  d.resolveLinkedHost = async () => { proofs.push(now); return host; };
+  const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => sample };
+  d.homey.drivers = { getDriver: () => ({ getDevices: () => [unit] }) };
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const tick = async () => { [...d.timers.values()].find(x => x.interval).fn(); await settle(); };
+  const direct = () => d.subscriptions[0](payload(3600, false), '/app/device/property/' + sn);
+  // Three minutes of continuous direct metering with live ES21 frames in the background.
+  for (let second = 1; second <= 180; second++) {
+    now += 1000;
+    sample = { host, watts: -200, receivedAt: now, until: now + 5000, phaseOne: { meter: sn, power: -200 } };
+    if (second % 3 === 0) { direct(); await settle(); }
+    await tick();
+  }
+  const checkpoint = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  assert.equal(checkpoint.importedWh, 1255.8 + 177);
+  assert.equal(d.getCapabilityValue('measure_power'), 3600);
+  now += 4200;
+  sample = { ...sample, receivedAt: now, until: now + 5000 };
+  await tick();
+  assert.equal(d.getCapabilityValue('measure_power'), 3600, 'prefer direct before expiry');
+  now += 800;
+  await tick();
+  assert.equal(d.getCapabilityValue('measure_power'), -200, 'first gap tick, no wait for another frame');
+  assert.equal(d.available, true);
+  assert.equal(d.getDualCtEnergyDiagnostics().linkedPowerStatus, 'phase_relay_available');
+  assert.throws(() => d.gridPowerAbove('export', 0));
+  assert.equal(d.adapter.currentPowerObservation(now), null);
+  assert.deepEqual(proofs, [100000, 160000, 220000, 280000]);
+  // A late direct upload breaks the integration anchor, then the next fresh one restores it.
+  now += 100; direct(); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), -200);
+  now += 1000; direct(); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), 3600);
+  assert.equal(d.getCapabilityValue('dual_ct_linked_grid_power'), null);
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), checkpoint);
+  now += 1000; direct(); await settle();
+  assert.equal(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY).importedWh, checkpoint.importedWh + 1);
+});
+
+test('support distinguishes the published linked tile from a new unprojected same-meter frame', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => '1.0.0.52');
+  const host = 'ES21HOUSE0001';
+  let sample = null;
+  d.resolveLinkedHost = async () => host;
+  const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => sample };
+  d.homey.drivers = { getDriver: () => ({ getDevices: () => [unit] }) };
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const reason = () => d.getDualCtEnergyDiagnostics().linkedPowerStatus;
+  now++;
+  sample = { host, watts: 90, receivedAt: now, until: now + 5000 };
+  await d.adapter.refresh();
+  assert.equal(reason(), 'displaying_linked_watts');
+  assert.equal(d.getCapabilityValue('measure_power'), null);
+  const writes = d.writes.length;
+  now++;
+  sample = { ...sample, receivedAt: now, until: now + 5000, phaseOne: { meter: sn, power: 90 } };
+  assert.equal(reason(), 'eligible_awaiting_display', 'same numeric watts cannot qualify the prior net-only display');
+  assert.equal(d.writes.length, writes);
+  await d.adapter.refresh();
+  assert.equal(d.getCapabilityValue('measure_power'), 90);
+  assert.equal(reason(), 'phase_relay_available');
+  now++;
+  sample = { host, watts: 0, receivedAt: now, until: now + 5000 };
+  assert.equal(reason(), 'eligible_awaiting_display');
+  await d.adapter.refresh();
+  assert.equal(reason(), 'displaying_linked_watts');
+  assert.equal(d.getCapabilityValue('measure_power'), null);
+  assert.throws(() => d.gridPowerAbove('import', 0));
+});
+
+test('healthy CT1 does not poll for an unverified, missing or duplicated relay monitor', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const host = 'ES21HOUSE0001';
+  for (const mode of ['unverified', 'absent', 'duplicate']) {
+    const d = paired421(async () => '1.0.0.52');
+    let proofs = 0;
+    d.resolveLinkedHost = async () => { proofs++; return mode === 'unverified' ? null : host; };
+    const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => null };
+    const units = mode === 'absent' ? [] : mode === 'duplicate' ? [unit, unit] : [unit];
+    d.homey.drivers = { getDriver: () => ({ getDevices: () => units }) };
+    await d.onInit(); await settle();
+    try {
+      now += 60000;
+      d.subscriptions[0](payload(0, false), '/app/device/property/' + sn);
+      await settle();
+      const tick = [...d.timers.values()].find(x => x.interval).fn;
+      tick(); await settle(); now++; tick(); await settle();
+      assert.equal(d.getCapabilityValue('measure_power'), 0, mode);
+      assert.equal(proofs, 1, mode);
+    } finally { await d.onUninit(); }
+  }
+});
+
+test('a failed renewal withdraws displayed relay watts as soon as the lookup finishes, even between ticks', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => '1.0.0.52');
+  const host = 'ES21HOUSE0001';
+  let sample = null;
+  d.resolveLinkedHost = async () => host;
+  const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => sample };
+  d.homey.drivers = { getDriver: () => ({ getDevices: () => [unit] }) };
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const checkpoint = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  let finish;
+  d.resolveLinkedHost = () => new Promise(resolve => { finish = resolve; });
+  now += 60000;
+  sample = { host, watts: 160, receivedAt: now, until: now + 5000, phaseOne: { meter: sn, power: 160 } };
+  [...d.timers.values()].find(x => x.interval).fn();
+  await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), 160);
+  assert.equal(d.available, true);
+  now += 125;
+  finish(null);
+  await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), null);
+  assert.equal(d.getCapabilityValue('dual_ct_linked_grid_power'), null);
+  assert.equal(d.available, false);
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), checkpoint);
+});
+
+test('meter research reads only the published direct 421 checkpoint and never promotes CT2, 773 or 997', async t => {
+  let now = 100000, seq = 0, active = true;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => '1.0.0.52');
+  d.displaySettings.display_ct2 = 'three_phase';
+  d.displaySettings.ct2_flow_import_sign = 'positive';
+  await d.onInit(); await settle();
+  t.after(() => d.onUninit());
+  const send = async bytes => {
+    d.subscriptions.at(-1)(bytes, '/app/device/property/' + sn, {
+      receivedAt: now, receivedMonoMs: now, connectionEpoch: 3, isCurrent: () => active, retained: false, duplicate: false,
+    });
+    await settle();
+  };
+  assert.equal(d.getCounterReference(now, 3), null);
+  await send(payload(3600, false, ++seq));
+  const first = d.getCounterReference(now, 3);
+  assert.equal(first.importedWh, 1255.8);
+  assert.equal(first.exportedWh, 190.2);
+  assert.equal(first.firmware, '1.0.0.52');
+  assert.equal(first.wiring, 'single_phase');
+  assert.equal(d.getCounterReference(now, 2), null);
+  const saved = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  const meter = Buffer.concat([scalar(4, 123456), scalar(6, 1000), scalar(7, 122456)]);
+  for (const watts of [-2000, 0, 4500, -400]) {
+    now += 300;
+    const body = Buffer.concat([scalar(998, watts), scalar(991, watts), scalar(992, 0), scalar(993, 0),
+      nested(773, meter), nested(997, meter)]);
+    await send(nested(1, Buffer.concat([nested(1, body), int(8, 254), int(9, 21), int(14, ++seq)])));
+    assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), saved);
+    assert.equal(d.getCounterReference(now, 3).receivedAt, first.receivedAt);
+    assert.equal(d.getCapabilityValue('measure_power'), 3600);
+    assert.equal(d.getCapabilityValue('meter_power.imported'), 1.256);
+  }
+  await send(payload(3600, false, ++seq));
+  const second = d.getCounterReference(now, 3);
+  assert.equal(second.scope, first.scope);
+  assert.equal(second.importedWh, 1257);
+  assert.equal(second.exportedWh, first.exportedWh);
+  const writes = d.writes.length;
+  active = false; assert.equal(d.getCounterReference(now, 3), null);
+  active = true; assert.equal(d.getCounterReference(now + 5000, 3), null);
+  d.values.set('meter_power.exported', 500);
+  assert.equal(d.getCounterReference(now, 3), null);
+  d.values.set('meter_power.exported', 0.190);
+  assert.equal(d.writes.length, writes);
+  now += 5000; await send(payload(3600, false, ++seq));
+  assert.equal(d.getCounterReference(now, 3), null);
+  now += 1000; await send(payload(-3600, false, ++seq));
+  assert.notEqual(d.getCounterReference(now, 3).scope, first.scope);
+  assert.equal(d.getCounterReference(now, 3).importedWh, second.importedWh);
+});
+
+for (const importW of [3600, -3600]) test(`paired .52 direct CT1 and optional research share one stream at ${importW} W without a second writer`, async t => {
+  const { DualCtResearch } = require('../.homeybuild/lib/dualCtResearch');
+  let now = 100000, handler;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => '1.0.0.52');
+  const topic = '/app/device/property/' + sn;
+  await d.onInit(); await settle();
+  t.after(() => d.onUninit());
+  const capture = new DualCtResearch({
+    now: () => now, previewEnabled: true, counterPreviewEnabled: true, timeZone: () => 'Europe/London',
+    timer: () => 1, cancel() {}, unsubscribe() {},
+    list: async () => [{ sn, shared: false, productName: '421', modelCodes: [{ field: 'productType', code: 421 }] }],
+    subscribe: async (_, listener) => { handler = listener; return true; },
+    counterReference: (address, at, epoch) => address === sn ? d.getCounterReference(at, epoch) : null,
+  });
+  await capture.start(); t.after(() => capture.stop());
+  const initial = d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+  for (let i = 0; i <= 6; i++) {
+    now += 1000;
+    const imported = 10000 + (importW > 0 ? i : 0);
+    const exported = 20000 + (importW < 0 ? i : 0);
+    const record = Buffer.concat([scalar(4, imported), scalar(6, exported), scalar(7, imported - exported)]);
+    const measurements = Buffer.concat([scalar(515, importW), scalar(962, importW), scalar(963, 0), scalar(772, 0),
+      scalar(998, -800), scalar(991, -800), scalar(992, 0), scalar(993, 0), nested(773, record)]);
+    const bytes = nested(1, Buffer.concat([nested(1, measurements), int(8, 254), int(9, 21), int(14, 1 + i)]));
+    const receipt = { receivedAt: now, receivedMonoMs: now, retained: false, duplicate: false, connectionEpoch: 2, isCurrent: () => true };
+    if (i % 2) handler(bytes, topic, receipt);
+    d.subscriptions.at(-1)(bytes, topic, receipt);
+    if (!(i % 2)) handler(bytes, topic, receipt);
+    await settle();
+  }
+  const row = capture.previewSnapshot().diagnosticSnapshot.nativeComparison[0];
+  assert.equal(row.status, 'compared');
+  assert.equal(row.interval.elapsedMs, 5000);
+  assert.equal(row.interval.startSkewMs, 1000);
+  assert.equal(row.interval.endSkewMs, 1000);
+  assert.equal(row.interval[importW > 0 ? 'import' : 'export'].nativeWh, 5);
+  assert.ok(Math.abs(row.interval.import.differenceWh) < 1e-9);
+  assert.ok(Math.abs(row.interval.export.differenceWh) < 1e-9);
+  const last = d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+  assert.equal(last.revision, initial.revision + 6);
+  assert.equal(last.importedWh - initial.importedWh, importW > 0 ? 6 : 0);
+  assert.equal(last.exportedWh - initial.exportedWh, importW < 0 ? 6 : 0);
+  assert.equal(last.binding, initial.binding);
+  assert.equal(d.getCapabilityValue('measure_power'), importW);
 });

@@ -1,4 +1,9 @@
 {
+  "2.0.7": {
+    "en": "Improves Dual CT recovery, AC 5000 pairing and widgets. Adds optional STREAM 5000 and Dual CT checks. Set Scheduled and Time-of-use in EcoFlow. Flows requesting these modes stop at that card.",
+    "de": "Verbessert Dual CT, AC-5000-Kopplung und Widgets. Optionale Prüfungen für STREAM 5000 und Dual CT. Geplant und zeitabhängigen Tarif in EcoFlow einstellen. Flows stoppen bei diesen Aktionen.",
+    "nl": "Beter Dual CT-herstel, AC 5000-koppeling en widgets. Optionele checks voor STREAM 5000 en Dual CT. Stel Gepland en Tijdafhankelijk tarief in EcoFlow in. Flows stoppen bij deze acties."
+  },
   "2.0.6": {
     "en": "Restores single-phase Dual CT readings on firmware 1.0.0.52 without re-pairing. On unverified firmware, existing meters can show fresh linked STREAM 5000 power while totals and alerts pause.",
     "de": "Einphasige Dual-CT-Zähler mit Firmware 1.0.0.52 liefern wieder Werte ohne erneute Kopplung. Bei ungeprüfter Firmware kann ein verknüpfter STREAM 5000 aktuelle Leistung anzeigen. Zähler und Alarme pausieren dann.",

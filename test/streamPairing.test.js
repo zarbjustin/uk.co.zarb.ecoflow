@@ -184,3 +184,25 @@ test('mapWithConcurrency preserves result order and respects its limit', async (
   assert.deepStrictEqual(result, [2, 4, 6, 8, 10]);
   assert.strictEqual(peak, 2);
 });
+
+test('first-time Developer sign-in does not persist a rejected key or leak the API message', async t => {
+  const { EcoFlowClient } = require('../.homeybuild/lib/EcoFlowClient');
+  const { registerCredentialHandlers } = require('../.homeybuild/lib/pairing');
+  t.mock.method(EcoFlowClient.prototype, 'getDeviceList', async () => { throw new EcoFlowApiError('1006', 'synthetic-private'); });
+  for (const id of ['stream', 'stream_unit']) {
+    const handlers = {};
+    const driver = { id, homey: { settings: { set: () => assert.fail('no credentials persisted') } } };
+    registerCredentialHandlers(driver, { setHandler: (key, handler) => { handlers[key] = handler; } });
+    await assert.rejects(handlers.login({ accessKey: 'test', secretKey: 'test' }),
+      error => /1006.*Developer.*AC 5000/.test(error.message) && !error.message.includes('synthetic-private'));
+  }
+});
+
+test('a linked 5000 main cannot become the address of an original Home Battery', async () => {
+  for (const main of ['ES21SYNTHETIC', 'ES22SYNTHETIC']) {
+    const client = { getDeviceList: async () => [{ sn: 'BK61SYNTHETIC' }], getQuotaAll: async () => ({}), getMainSn: async () => main };
+    await assert.rejects(collectStreamUnits(client, { role: 'system' }), /5000.*EcoFlow app/);
+    const [unit] = await collectStreamUnits(client, { role: 'unit' });
+    assert.equal(unit.device.sn, 'BK61SYNTHETIC');
+  }
+});

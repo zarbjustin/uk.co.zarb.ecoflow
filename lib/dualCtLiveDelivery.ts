@@ -41,7 +41,7 @@ export function dualCtContainsFields(bytes: Buffer, ids: readonly number[]): boo
 }
 
 /** Product-421 observed envelope sequence, not a hardware measurement timestamp. */
-function sequence(payload: Buffer): number | null {
+export function dualCtSequence(payload: Buffer): number | null {
   try {
     const headers = fields(payload).filter((f) => f.id === 1);
     if (headers.length !== 1 || headers[0].wire !== 2 || !Buffer.isBuffer(headers[0].value)) return null;
@@ -88,7 +88,7 @@ export class DualCtLiveDelivery {
     } catch {
       return reject('invalid_header');
     }
-    const seq = sequence(payload);
+    const seq = dualCtSequence(payload);
     if (seq === null) return reject('sequence_required');
     const last = this.previous;
     if (last) {

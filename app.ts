@@ -13,7 +13,8 @@ import { DualCtResearch } from './lib/dualCtResearch';
 import { mergeDualCtInventory, probeDualCtDeveloper, dualCtInventorySummary } from './lib/dualCtSources';
 import { EcoFlowClient } from './lib/EcoFlowClient';
 import { offerSolarFrame } from './lib/stream5000Solar';
-import { readStream5000OfficialSoc, Stream5000OfficialSocSample } from './lib/stream5000OfficialSoc';
+import type { Stream5000OfficialSocSample } from './lib/stream5000OfficialSoc';
+import { Stream5000Monitoring } from './lib/stream5000Monitoring';
 import { EcoFlowDevice } from './lib/types';
 import { CoordinationWorkspace } from './lib/coordinationWorkspace';
 import { CoordinationFlowMonitor } from './lib/coordinationFlowMonitor';
@@ -116,8 +117,11 @@ module.exports = class EcoFlowApp extends Homey.App {
     this.log('EcoFlow app initialised');
   }
 
+  private readonly streamMonitor = new Stream5000Monitoring();
+
   private onSettingChanged(key: string): void {
     if (this.stopping) return;
+    if (['accessKey', 'secretKey', 'host', ...APP_AUTH_SETTINGS].includes(key)) this.streamMonitor.clear();
     if (['accessKey', 'secretKey', 'host', 'houseReserveControl', 'houseReserveLease', ...APP_AUTH_SETTINGS].includes(key)) {
       this.cancelStream5000ReserveRequests();
     }
@@ -166,6 +170,7 @@ module.exports = class EcoFlowApp extends Homey.App {
 
   async onUninit(): Promise<void> {
     this.stopping = true;
+    this.streamMonitor.clear();
     this.cancelStream5000ReserveRequests();
     if (this.houseReserveTimer) this.homey.clearInterval(this.houseReserveTimer);
     this.houseReserveTimer = null;
@@ -330,11 +335,15 @@ module.exports = class EcoFlowApp extends Homey.App {
     const credentials = this.getCredentials();
     if (!credentials.accessKey || !credentials.secretKey) return null;
     const client = new EcoFlowClient({ accessKey: credentials.accessKey, secretKey: credentials.secretKey, host: credentials.host });
-    const sample = await readStream5000OfficialSoc(client, sn, signal);
-    const current = this.getCredentials();
-    if (this.stopping || signal.aborted || current.accessKey !== credentials.accessKey
-      || current.secretKey !== credentials.secretKey || current.host !== credentials.host) return null;
-    return sample;
+    const account = this.reserveCredentialsFingerprint(credentials);
+    return this.streamMonitor.read(client, account, sn, signal,
+      () => !this.stopping && account === this.reserveCredentialsFingerprint(this.getCredentials()));
+  }
+
+  // Used only by the explicitly opened comparison. Does not start a cloud lookup.
+  latestStream5000Report(sn: string) {
+    if (this.stopping) return undefined;
+    return this.streamMonitor.latest(this.reserveCredentialsFingerprint(this.getCredentials()), sn);
   }
 
   /** Get the shared listener registry, including during automatic connection recovery. */
@@ -430,6 +439,13 @@ module.exports = class EcoFlowApp extends Homey.App {
       this.dualCtResearch = new DualCtResearch({
         previewEnabled: previewEnabled === true,
         counterPreviewEnabled: previewEnabled === true && counterPreviewEnabled === true,
+        timeZone: () => this.homey.clock?.getTimezone?.(),
+        counterReference: (sn, now, epoch) => {
+          const meters = this.homey.drivers.getDriver('smartmeter_dual_ct_energy').getDevices()
+            .filter((meter) => meter.getData().sn === sn);
+          if (meters.length !== 1) return null;
+          return (meters[0] as any).getCounterReference?.(now, epoch) ?? null;
+        },
         inventory: () => inventorySummary,
         list: async () => {
           const credentials = this.getCredentials();

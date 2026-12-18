@@ -118,42 +118,51 @@ function selectRuntime({
   return { minutes: null, source: null };
 }
 
-function pickDevice(homey, query) {
-  let devices = [];
-  let foundDriver = false;
-  for (const driverId of ['stream', 'stream_5000_system']) {
+function pickDevice(homey, query, originalOnly) {
+  const devices = [];
+  let incomplete = false;
+  for (const id of originalOnly ? ['stream'] : ['stream', 'stream_5000_system']) {
     try {
-      const driver = homey.drivers.getDriver(driverId);
-      foundDriver = true;
-      devices.push(...driver.getDevices());
-    } catch (e) {
-      // A build or fixture may not contain both aggregate transports.
+      devices.push(...homey.drivers.getDriver(id).getDevices());
+    } catch {
+      incomplete = true;
     }
   }
-  if (!foundDriver) return { error: 'no_driver' };
-  if (!devices.length) return { error: 'no_device' };
-  if (query.deviceId) {
-    const selected = devices.find((device) => device.getId() === query.deviceId);
-    if (selected) return { device: selected };
-    return { error: 'device_not_found' };
+  const missing = originalOnly ? 'original_required' : 'device_not_found';
+  if (query.deviceId != null && query.deviceId !== '') {
+    if (typeof query.deviceId !== 'string') return { error: 'select_device' };
+    const matches = devices.filter(device => {
+      try { return device.getId() === query.deviceId; } catch { return false; }
+    });
+    if (matches.length === 1) return { device: matches[0] };
+    return { error: incomplete ? 'unavailable' : missing };
   }
-  const idx = Math.min(devices.length - 1, Math.max(0, (parseInt(query.index, 10) || 1) - 1));
-  return { device: devices[idx] };
+  // An incomplete inventory cannot establish uniqueness or a stable legacy index.
+  if (incomplete) return { error: 'unavailable' };
+  if (!devices.length) return { error: originalOnly ? 'original_required' : 'no_device' };
+  if (query.index != null && query.index !== '') {
+    const index = query.index;
+    if (!['string', 'number'].includes(typeof index) || !/^[1-9][0-9]*$/.test(String(index))
+      || Number(index) > devices.length) return { error: 'select_device' };
+    return { device: devices[Number(index) - 1] };
+  }
+  return devices.length === 1 ? { device: devices[0] } : { error: 'select_device' };
 }
 
-function streamData(homey, query = {}) {
-  const picked = pickDevice(homey, query);
+function streamData(homey, query = {}, { originalOnly = false } = {}) {
+  const picked = pickDevice(homey, query, originalOnly);
   if (picked.error) return { ok: false, reason: picked.error };
   const d = picked.device;
+  if (!d.getAvailable()) return { ok: false, reason: 'unavailable' };
   let diagnostics;
   try { diagnostics = d.getReadingDiagnostics?.(); } catch { diagnostics = null; }
   const read = id => cap(d, id, diagnostics);
   const fresh = id => diagnostics?.[id]?.stale === false ? read(id) : null;
   const text = id => textCap(d, id, diagnostics);
-  const grid = read('measure_power.grid');
-  const battery = read('measure_power');
-  const solar = read('measure_power.pv');
-  const home = read('measure_power.load');
+  const grid = fresh('measure_power.grid');
+  const battery = fresh('measure_power');
+  const solar = fresh('measure_power.pv');
+  const home = fresh('measure_power.load');
   const soc = fresh('measure_battery');
   const is5000 = typeof d.getConfigurationDiagnostics === 'function';
   let monitoring;
@@ -176,7 +185,7 @@ function streamData(homey, query = {}) {
   if (is5000 && reserveEnabled !== true && reserveEnabled !== false) reserveForEstimate = null;
   // Original-source control limits are not validated for the combined reporter.
   const floorKnown = !monitoringGuarded && reserveForEstimate != null && dischargeLimit != null;
-  const dischargeRemaining = read('discharge_remaining');
+  const dischargeRemaining = fresh('discharge_remaining');
   const energy = calculateEnergy({
     capacityKwh: setting(d, 'installed_capacity_kwh'),
     soc,
@@ -194,10 +203,11 @@ function streamData(homey, query = {}) {
   return {
     ok: true,
     name: d.getName(),
-    available: d.getAvailable(),
+    available: true,
+    powerAgeSec: battery == null ? null : finite(diagnostics?.measure_power?.ageSec),
     monitoringTrial,
     monitoringGuarded,
-    controlsAvailable: !monitoringGuarded && !is5000 && d.getAvailable() !== false,
+    controlsAvailable: !monitoringGuarded && !is5000,
     readingScope: monitoringTrial ? 'selected_system_trial' : monitoringGuarded ? 'rollback_wait' : 'paired_installation',
     accountingScope: monitoringGuarded ? 'original_source_unverified_combined_scope' : 'paired_source',
     grid,
@@ -209,7 +219,7 @@ function streamData(homey, query = {}) {
     batteryCharge: battery == null ? null : Math.max(0, battery),
     batteryDischarge: battery == null ? null : Math.max(0, -battery),
     soc,
-    state: text('battery_charging_state'),
+    state: diagnostics?.battery_charging_state?.stale === false ? text('battery_charging_state') : null,
     mode: monitoringGuarded ? null : is5000 ? (['self_powered', 'intelligent_plus', 'custom'].includes(reported('mode')) ? reported('mode') : null)
       : diagnostics?.operating_mode?.stale === false ? text('operating_mode') : null,
     feedIn: monitoringGuarded || is5000 || diagnostics?.feed_in_control?.stale !== false
@@ -217,7 +227,7 @@ function streamData(homey, query = {}) {
     backupReserve,
     chargeLimit: monitoringGuarded ? null : is5000 ? percentage(finite(reported('maxChargeSocPct'))) : fresh('charge_limit'),
     dischargeLimit,
-    chargeRemaining: read('charge_remaining'),
+    chargeRemaining: fresh('charge_remaining'),
     dischargeRemaining,
     ...energy,
     dischargeEfficiencyPercent: efficiency,

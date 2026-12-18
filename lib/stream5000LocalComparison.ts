@@ -1,14 +1,23 @@
 import { createConnection, isIPv4, Socket } from 'net';
+import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
 import { isSupportedStream5000Sn } from './stream5000Models';
 
 // Offsets, base address and high-word-first encoding from EcoFlow's official
 // HA register schema and Modbus client at 7744eb167c07ed25a1b371835c894d505a47af5b.
-// Only D1 identity and S2 system telemetry can be read through this interface.
-const reads = [{ offset: 3, words: 8 }, { offset: 0x0208, words: 7 }] as const;
+// D1 identity, S2 telemetry and (only for a requested daylight endpoint) S4 lifetime PV.
+const reads = [{ offset: 3, words: 8 }, { offset: 0x0208, words: 7 }, { offset: 0x08d0, words: 2 }] as const;
 const addressBase = 40001;
 const unit = 1;
 
-type LocalReading = { systemSoc: number | null; systemBatteryW: number | null; systemGridW: number | null; receivedAt: number };
+export type LocalReading = {
+  systemSoc: number | null; systemBatteryW: number | null; systemGridW: number | null;
+  systemPvW: number | null; receivedAt: number; solarKwh?: number | null; totalReceivedAt?: number;
+};
+
+export function boundedWatts(value: unknown, signed = true): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= SYSTEM_POWER_SANITY_MAX_W
+    && (signed || value >= 0) ? value : null;
+}
 
 function privateAddress(value: unknown): value is string {
   if (typeof value !== 'string' || !isIPv4(value)) return false;
@@ -31,12 +40,13 @@ export function discoveredBatteryEndpoint(service: Service | undefined, serial: 
 
 /** A single owner-initiated comparison. No scan, polling, retry, heartbeat or write command. */
 export async function readLocalStream5000(host: unknown, expectedSerial: string,
-  connect: (options: Endpoint) => Socket = createConnection, port = 502): Promise<LocalReading> {
+  connect: (options: Endpoint) => Socket = createConnection, port = 502, withTotal = false): Promise<LocalReading> {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !privateAddress(host) || typeof expectedSerial !== 'string'
     || !/^[A-Z0-9]{8,16}$/.test(expectedSerial) || !isSupportedStream5000Sn(expectedSerial)) throw Error('invalid');
   return new Promise((resolve, reject) => {
     const socket = connect({ host, port });
     let step = 0;
+    let reading: LocalReading;
     let buffer = Buffer.alloc(0);
     const fail = (reason: string) => {
       reject(Error(reason)); socket.destroy();
@@ -74,15 +84,26 @@ export async function readLocalStream5000(host: unknown, expectedSerial: string,
         }
         step++; buffer = Buffer.alloc(0); request(); return;
       }
-      const grid = buffer.readFloatBE(9);
-      const battery = buffer.readFloatBE(17);
-      const soc = buffer.readUInt16BE(21);
-      resolve({
-        systemGridW: Number.isFinite(grid) ? grid : null,
-        systemBatteryW: Number.isFinite(battery) ? battery : null,
-        systemSoc: soc <= 100 ? soc : null,
-        receivedAt: Date.now(),
-      });
+      if (step === 1) {
+        const soc = buffer.readUInt16BE(21);
+        reading = {
+          systemGridW: boundedWatts(buffer.readFloatBE(9)),
+          systemPvW: boundedWatts(buffer.readFloatBE(13), false),
+          systemBatteryW: boundedWatts(buffer.readFloatBE(17)),
+          systemSoc: soc <= 100 ? soc : null,
+          receivedAt: Date.now(),
+        };
+        if (withTotal === true) {
+          step++; buffer = Buffer.alloc(0); request(); return;
+        }
+      } else {
+        const total = buffer.readFloatBE(9);
+        // Reject corrupted floats. Even 100 kW continuously for a century is below this ceiling.
+        reading.solarKwh = Number.isFinite(total) && total >= 0 && total < 100000000 ? total : null;
+        reading.totalReceivedAt = Date.now();
+      }
+      clearTimeout(deadline);
+      resolve(reading);
       socket.destroy();
     });
   });

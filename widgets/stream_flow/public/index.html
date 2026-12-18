@@ -59,12 +59,15 @@
     .battery .value { color: #38C172; }
     .muted { opacity: 0.55; }
     .foot { font-size: 11px; color: #9bb3c4; text-align: center; min-height: 14px; }
+    .card.muted { justify-content: center; opacity: 1; }
+    .card.muted > :not(.head), .card.muted .head > :not(.title) { display: none; }
+    .card.muted .title { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; text-align: center; width: 100%; }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="head">
-      <div class="title" id="title">STREAM</div>
+      <div class="title" id="title" role="status">STREAM</div>
       <div class="soc" id="socWrap"><span class="dot" id="socDot"></span><span id="soc">—</span></div>
     </div>
     <div class="flowline">
@@ -91,23 +94,32 @@
 
     function onHomeyReady(Homey) {
       function tr(key) { return Homey.__(key); }
-      const settings = Homey.getSettings() || {};
-      const index = Number(settings.index) || 1;
-      const deviceId = (Homey.getDeviceIds && Homey.getDeviceIds()[0]) || '';
-      const selector = deviceId ? '&deviceId=' + encodeURIComponent(deviceId) : '';
+      // Re-read the widget selection, including after a suspended page resumes.
+      // Never replace a lost explicit selection with another installation.
+      let hadSelection = false;
+      function selection() {
+        const ids = Homey.getDeviceIds ? Homey.getDeviceIds() : [];
+        if (!Array.isArray(ids) || ids.length > 1 || (ids.length && (typeof ids[0] !== 'string' || !ids[0]))) return null;
+        if (ids.length) {
+          hadSelection = true;
+          return 'deviceId=' + encodeURIComponent(ids[0]);
+        }
+        if (hadSelection) return null;
+        const index = (Homey.getSettings() || {}).index;
+        return index == null ? '' : 'index=' + encodeURIComponent(index);
+      }
       Homey.ready();
 
       function set(id, text) { document.getElementById(id).textContent = text; }
 
       async function refresh(requestGeneration) {
         try {
-          const d = await Homey.api('GET', '/?index=' + index + selector, {});
+          const selected = selection();
+          if (selected === null) return unavailable('select_device');
+          const d = await Homey.api('GET', '/?' + selected, {});
           if (stopped || requestGeneration !== generation) return;
-          if (!d || !d.ok) {
-            set('title', tr('widgets.common.pair_home_battery'));
-            document.querySelector('.card').classList.add('muted');
-            return;
-          }
+          if (selected !== selection()) return unavailable('select_device');
+          if (!d || !d.ok || d.available === false) return unavailable(d && d.reason);
           set('title', d.name || 'STREAM');
 
           // Grid: positive = importing, negative = exporting.
@@ -129,16 +141,18 @@
           // SoC badge.
           set('soc', d.soc == null ? '—' : Math.round(d.soc) + '%');
           const dot = document.getElementById('socDot');
-          dot.style.background = d.state === 'discharging' ? '#F5A623' : (d.state === 'idle' ? '#9bb3c4' : '#38C172');
+          dot.style.background = d.state === 'discharging' ? '#F5A623' : (d.state === 'charging' ? '#38C172' : '#9bb3c4');
 
-          set('foot', d.monitoringTrial ? tr('widgets.common.trial_scope')
-            : d.solarToday == null ? '' : 'Solar today: ' + d.solarToday.toFixed(2) + ' kWh');
+          const detail = d.monitoringTrial ? tr('widgets.common.trial_scope')
+            : d.solarToday == null ? '' : 'Solar today: ' + d.solarToday.toFixed(2) + ' kWh';
+          const age = d.battery == null ? tr('widgets.common.waiting')
+            : d.powerAgeSec == null ? '' : tr('widgets.common.power_age') + ' ' + d.powerAgeSec + ' s';
+          set('foot', [age, detail].filter(Boolean).join(' · '));
 
-          document.querySelector('.card').classList.toggle('muted', d.available === false);
+          document.querySelector('.card').classList.toggle('muted', false);
         } catch (e) {
           if (stopped || requestGeneration !== generation) return;
-          set('title', tr('widgets.common.data_unavailable'));
-          document.querySelector('.card').classList.add('muted');
+          unavailable();
         }
       }
 
@@ -149,8 +163,17 @@
       let generation = 0;
       let deadline = null;
       let timer = null;
-      function unavailable() {
-        document.getElementById('title').textContent = tr('widgets.common.data_unavailable');
+      function unavailable(reason) {
+        let key = 'widgets.common.data_unavailable';
+        if (reason === 'no_device') key = 'widgets.common.pair_home_battery';
+        if (reason === 'original_required') key = 'widgets.common.original_required';
+        if (reason === 'device_not_found' || reason === 'select_device') key = 'widgets.common.select_device';
+        if (reason === 'unavailable') key = 'widgets.common.waiting';
+        document.getElementById('title').textContent = tr(key);
+        for (const id of ['soc', 'flowSolar', 'flowHome', 'gridArrow', 'flowGrid', 'battery', 'batterySub', 'grid', 'gridSub', 'foot']) {
+          document.getElementById(id).textContent = '—';
+        }
+        document.getElementById('socDot').style.background = '#9bb3c4';
         document.querySelector('.card').classList.add('muted');
       }
       function scheduledRefresh() {

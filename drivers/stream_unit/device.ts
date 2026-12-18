@@ -3,7 +3,7 @@
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { mapStreamQuota } from '../../lib/streamMapping';
 import { streamModelFromSn, streamAcOutletCount } from '../../lib/streamModels';
-import { OperatingMode } from '../../lib/streamProtocol';
+import { assertWritableStreamMode, OperatingMode } from '../../lib/streamProtocol';
 import { executeStreamControl, readStreamControlState, StreamControlIntent } from '../../lib/streamControls';
 import { EcoFlowAppApi, getApp } from '../../lib/appApi';
 import { AppFrameHandler } from '../../lib/EcoFlowAppMqtt';
@@ -389,6 +389,7 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
 
   /** Use the same fresh, serialized readback gate as the installation device. */
   private async runControl(intent: StreamControlIntent): Promise<void> {
+    if (intent.kind === 'mode') assertWritableStreamMode(intent.value, this.homey);
     const socket = intent.kind === 'ac1' || intent.kind === 'ac2';
     if (socket && streamAcOutletCount(this.getReadSn()) < (intent.kind === 'ac1' ? 1 : 2)) {
       throw new Error('This STREAM model does not support that AC socket.');
@@ -399,6 +400,7 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
       && target === (socket ? this.getReadSn() : this.mainSn);
     await executeStreamControl(target, intent, {
       active,
+      modeRejectedMessage: () => this.homey.__?.('device.stream_mode_rejected'),
       read: async () => readStreamControlState(await this.readControlQuota(
         target, socket ? [intent.kind === 'ac1' ? 'relay2Onoff' : 'relay3Onoff'] : undefined,
       )),

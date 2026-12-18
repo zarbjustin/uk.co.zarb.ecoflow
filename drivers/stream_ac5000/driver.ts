@@ -21,7 +21,6 @@ module.exports = class StreamAc5000Driver extends Homey.Driver {
   async onPair(session: any): Promise<void> {
     registerStream5000Pairing(this, session, {
       selectDevices: streamAc5000Devices,
-      noAccountMessage: 'No EcoFlow account is configured for the STREAM AC 5000 pairing flow.',
     });
   }
 

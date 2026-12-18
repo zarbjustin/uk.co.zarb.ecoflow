@@ -50,6 +50,22 @@ type Sample = { reporter: string; watts: number; receipt: Delivery };
 export class SolarGeneration {
   private previous?: Sample;
   private lastMono = -1;
+  // Volatile coverage of intervals already integrated, never persisted or fed back.
+  private coveredMs = 0;
+  private samples = 0;
+
+  comparison(main: string, now: number) {
+    const sample = this.previous;
+    if (!sample || sample.reporter !== main || !sample.receipt.isCurrent?.()
+      || !Number.isFinite(now) || sample.receipt.receivedAt > now || now - sample.receipt.receivedAt >= TTL) return null;
+    return {
+      watts: sample.watts,
+      receivedAt: sample.receipt.receivedAt,
+      coveredMs: this.coveredMs,
+      samples: this.samples,
+      wh: this.wh,
+    };
+  }
 
   wh: number;
 
@@ -87,8 +103,12 @@ export class SolarGeneration {
     }
     if (continuous) {
       const dt = receipt.receivedMonoMs - previous.receipt.receivedMonoMs;
-      if (dt < TTL && at > previous.receipt.receivedAt) this.wh += ((previous.watts + watts) * dt) / 7200000;
+      if (dt < TTL && at > previous.receipt.receivedAt) {
+        this.wh += ((previous.watts + watts) * dt) / 7200000;
+        this.coveredMs += dt;
+      }
     }
+    this.samples += 1;
     this.previous = { reporter, watts, receipt };
     return true;
   }

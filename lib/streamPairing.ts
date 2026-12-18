@@ -1,6 +1,8 @@
 'use strict';
 
-import { EcoFlowClient } from './EcoFlowClient';
+import { EcoFlowApiError, EcoFlowClient } from './EcoFlowClient';
+import { streamPairingHint } from './stream5000PairingAccess';
+import { isSupportedStream5000Sn } from './stream5000Models';
 import {
   classifyDevice, hasKnownStreamUnitPrefix, quotaIsStreamUnit,
 } from './ecoflowDevices';
@@ -36,8 +38,17 @@ export async function mapWithConcurrency<T, R>(
  * the stream, stream_unit, stream_solar and stream_socket pairing flows. The
  * Smart Meter and Microinverter are excluded.
  */
-export async function collectStreamUnits(client: EcoFlowClient): Promise<StreamUnit[]> {
-  const devices = await client.getDeviceList();
+export async function collectStreamUnits(
+  client: EcoFlowClient, pairing?: { homey: any; role: 'unit' | 'system' },
+): Promise<StreamUnit[]> {
+  // The auxiliary Solar and socket collectors keep their independent discovery policies.
+  const denied = (error: unknown) => error instanceof EcoFlowApiError && error.code === '1006';
+  const devices = await client.getDeviceList().catch((error) => {
+    if (!pairing) throw error;
+    throw new Error(streamPairingHint(pairing.homey, denied(error) ? 'denied' : 'developer_failed'));
+  });
+  let deniedAccess = false;
+  let use5000 = devices.some((d) => classifyDevice(d) === 'stream_5000_unit');
   const discovered = await mapWithConcurrency(devices, 4, async (d): Promise<StreamUnit | null> => {
     const metadataKind = classifyDevice(d);
     // A STREAM AC 5000 (ES22) shares the STREAM name but neither the protocol
@@ -48,7 +59,11 @@ export async function collectStreamUnits(client: EcoFlowClient): Promise<StreamU
     let quota: Record<string, any> = {};
     try {
       quota = await client.getQuotaAll(d.sn);
-    } catch {
+    } catch (error) {
+      if (pairing && denied(error)) {
+        deniedAccess = true;
+        return null;
+      }
       quota = {};
     }
     // Known BK products remain pairable through transient API failures. An
@@ -59,12 +74,25 @@ export async function collectStreamUnits(client: EcoFlowClient): Promise<StreamU
     let mainSn = d.sn;
     try {
       mainSn = await client.getMainSn(d.sn);
-    } catch {
+    } catch (error) {
+      if (pairing && denied(error)) {
+        deniedAccess = true;
+        return null;
+      }
       mainSn = d.sn;
+    }
+    if (pairing?.role === 'system' && isSupportedStream5000Sn(mainSn)) {
+      use5000 = true;
+      return null;
     }
     return { device: d, mainSn, quota };
   });
-  return discovered.filter((unit): unit is StreamUnit => unit !== null);
+  const units = discovered.filter((unit): unit is StreamUnit => unit !== null);
+  if (pairing && !units.length) {
+    if (deniedAccess) throw new Error(streamPairingHint(pairing.homey, 'denied'));
+    throw new Error(streamPairingHint(pairing.homey, use5000 ? 'use_5000' : 'none_original'));
+  }
+  return units;
 }
 
 /** Group STREAM units by their system main SN. */

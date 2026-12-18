@@ -1,5 +1,10 @@
 {
   "id": "set_operating_mode",
+  "hint": {
+    "en": "Choose Self-powered or AI. Set Scheduled and Time-of-use in the EcoFlow app. Saved Flows using those modes will stop at this card.",
+    "de": "Eigenversorgung oder KI wählen. Geplant und zeitabhängiger Tarif werden in der EcoFlow-App eingestellt. Gespeicherte Flows mit diesen Modi stoppen an dieser Karte.",
+    "nl": "Kies Zelfvoorzienend of AI. Stel Gepland en Tijdafhankelijk tarief in de EcoFlow-app in. Opgeslagen Flows met die modi stoppen bij deze kaart."
+  },
   "title": {
     "en": "Set operating mode",
     "de": "Betriebsmodus festlegen",

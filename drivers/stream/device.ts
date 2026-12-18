@@ -9,7 +9,7 @@ import {
 } from '../../lib/energyIntegration';
 import { STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
 import { toFiniteNumber } from '../../lib/quota';
-import { OperatingMode } from '../../lib/streamProtocol';
+import { assertWritableStreamMode, OperatingMode } from '../../lib/streamProtocol';
 import {
   executeStreamControl, readStreamControlState, StreamControlIntent, StreamControlFailure,
 } from '../../lib/streamControls';
@@ -982,6 +982,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
 
   /** Fresh main-target state and readback for every command; no optimistic tiles. */
   private async runControl(intent: StreamControlIntent): Promise<void> {
+    if (intent.kind === 'mode') assertWritableStreamMode(intent.value, this.homey);
     if (this.monitoringEnabled || this.monitoringRollbackPending || this.monitoringSettingsCount > 0) {
       throw new Error(this.monitoringMessage('blocked'));
     }
@@ -996,6 +997,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
     try {
       await executeStreamControl(target, intent, {
         active,
+        modeRejectedMessage: () => this.homey.__?.('device.stream_mode_rejected'),
         read: async () => {
           await this.requireAggregateMain(); return readStreamControlState(await this.readControlQuota(target));
         },

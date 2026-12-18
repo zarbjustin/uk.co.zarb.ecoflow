@@ -73,3 +73,58 @@ test('desktop/mobile repair has no automatic requests, clears passwords, require
     }
   } finally { await browser.close(); }
 });
+
+test('local comparison and both daylight endpoints are explicit, translated and independent of login', async () => {
+  const browser = await chromium.launch();
+  try {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'drivers/stream_5000_system/repair/app_account_repair.html'), 'utf8');
+    for (const language of ['en', 'nl', 'de']) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      const translations = require(`../locales/${language}.json`);
+      const t = translations.local_battery_comparison;
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await page.setContent('<div id="root"></div>');
+      await page.evaluate(messages => {
+        window.calls = [];
+        window.Homey = {
+          __(key) { return key.split('.').reduce((v, k) => v?.[k], messages) || key; },
+          async emit(name, input) {
+            window.calls.push([name, input]);
+            if (name === 'compare_local_readings') return {
+              receivedAt: 1000, systemSoc: 0, systemGridW: -10, systemPvW: 800,
+              solar: { systemPvW: { value: 799, delta: -1, ageSec: 2 } },
+              cloud: { systemGridW: { value: 10, delta: 20, oppositeSign: true, ageSec: 1 } },
+            };
+            if (name !== 'compare_solar_endpoint') throw Error('unexpected request');
+            if (input.phase === 'start') return { status: 'started', dueAt: 1801000 };
+            return { status: 'measured', elapsedSec: 1800, startAt: 1000, endAt: 1801000, localWh: 400,
+              homeyWh: 399, coverage: 1, precisionWh: 0.002, samples: 30, startSkewMs: 0, endSkewMs: 100 };
+          },
+        };
+      }, translations);
+      await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
+      for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
+      await page.locator('#local-comparison summary').click();
+      assert.deepEqual(await page.evaluate(() => window.calls), []);
+      await page.locator('#local-read').click();
+      const instant = await page.locator('#local-result').innerText();
+      for (const text of ['0 %', '800 W', '799 W', '2 s', 'Δ -1 W', t.opposite]) assert.ok(instant.includes(text));
+      const button = page.locator('#solar-compare');
+      await button.click();
+      assert.equal(await button.textContent(), t.finish);
+      assert.ok((await page.locator('#solar-result').innerText()).includes(t.started));
+      await button.click();
+      assert.equal(await button.textContent(), t.start);
+      const output = await page.locator('#local-comparison').innerText();
+      for (const text of ['400 Wh', '399 Wh', '100 %', t.measured, t.precision]) assert.ok(output.includes(text));
+      assert.doesNotMatch(output, /local_battery_comparison\.|undefined|NaN/);
+      assert.deepEqual(await page.evaluate(() => window.calls), [
+        ['compare_local_readings', ''], ['compare_solar_endpoint', { address: '', phase: 'start' }],
+        ['compare_solar_endpoint', { address: '', phase: 'finish' }],
+      ]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

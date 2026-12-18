@@ -23,7 +23,7 @@
   const contract = freeze({
     banks, fields, staleMs, retentionMs: 900000,
     productType: 421, cmdFunc: 254, cmdId: 21,
-    workingRoles: { A: 'grid', B: 'solar_inverter_circuit' },
+    workingRoles: { A: 'grid', B: 'unknown' },
     counterParent: 773, structureOnlyParent: 997,
     counterFields: [1, 2, 3, 4, 6, 7], candidateKWhDivisor: 1000,
     mappingVerified: false, unitsVerified: false, directionVerified: false,

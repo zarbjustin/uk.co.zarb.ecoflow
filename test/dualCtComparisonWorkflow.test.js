@@ -129,7 +129,7 @@ test('comparison notes and numeric export are invalidated on capture change, fai
 test('comparison and counter research wording is complete in EN/DE/NL',()=>{
   for(const language of ['en','de','nl']){
     const locale=require(`../locales/${language}.json`).settings.dual_ct;
-    for(const key of Object.keys(require('../locales/en.json').settings.dual_ct).filter(key=>key.startsWith('working_')
+    for(const key of Object.keys(require('../locales/en.json').settings.dual_ct).filter(key=>key.startsWith('working_')||key.startsWith('native_')||key.startsWith('circuit_')||key.startsWith('comparison_')
       ||['continuity_not_updated','continuity_record_receipts','continuity_packet_age','continuity_no_record'].includes(key)))assert.equal(typeof locale[key],'string',language+':'+key);
     for(const key of ['counter_opt_in','comparison_title','comparison_include','comparison_warning','comparison_observation',
       'comparison_unknown','comparison_looks_like_grid','comparison_looks_like_solar','comparison_does_not_match','comparison_missing',
@@ -251,4 +251,52 @@ test('desktop/mobile export controls explain missing data and prerequisites with
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
     assert.equal(await page.evaluate(()=>window.copied),null);await page.close();
   }}finally{await browser.close();}
+});
+
+test('local comparison displays timing, typed CT2 notes and conflicts on mobile without leaking paired estimate in downloads',async()=>{
+  const browser=await chromium.launch();
+  try{
+    const page=await setup(browser,{width:390,height:844});
+    const input=fixture();
+    input.view.diagnosticSnapshot.nativeComparison=[{deviceIndex:0,firmware:'1.0.0.52',wiring:'single_phase',
+      status:'compared',comparisons:1,gaps:0,decreases:0,
+      interval:{startAt:100000,endAt:102000,elapsedMs:2000,estimateMs:2000,startSkewMs:200,endSkewMs:200,
+        boundary:'same_local_day',import:{nativeWh:2,estimatedWh:1.23456,differenceWh:0.76544,resolutionWh:0.0001},
+        export:{nativeWh:0,estimatedWh:0,differenceWh:0,resolutionWh:0.0001}}}];
+    await page.evaluate(value=>{window.fixture=value;},input);
+    await page.locator('#refreshDualCtResearch').click();
+    await page.locator('#dualCtComparisonPanel').evaluate(el=>{el.open=true;});
+    const state=page.locator('#dualCtComparisonState');
+    const local=state.locator('.dual-ct-native');
+    const action=page.getByLabel('My observation (optional) 1 B',{exact:true});
+    assert.match(await local.innerText(),/1\.0\.0\.52/);
+    assert.match(await local.innerText(),/1\.23456/);
+    assert.match(await local.innerText(),/1970-01-01T00:01:40/);
+    for(const [role,label] of [['solar','inverter generation'],['battery','both directions'],['load','branch meter'],['unused','despite the disconnected label']]){
+      await action.selectOption(role);
+      assert.ok((await state.innerText()).includes(label),role);
+    }
+    assert.equal(await page.getByLabel('My observation (optional) 1 A',{exact:true}).locator('option[value="battery"]').count(),0);
+    await page.locator('#includeDualCtComparison').check();await page.locator('#consentDualCtCandidateExport').check();
+    const text=await page.locator('#dualCtCandidateText').textContent();
+    assert.doesNotMatch(text,/1\.23456|estimatedWh|nativeComparison|1\.0\.0\.52|startSkewMs/);
+    assert.ok(JSON.parse(text).annotations.some(note=>note.observation==='unused'&&note.bank==='B'&&!note.verified));
+    await page.clock.runFor(90000);
+    assert.doesNotMatch(await state.innerText(),/despite the disconnected label/);
+    assert.match(await state.innerText(),/No recent complete/);
+    await page.clock.runFor(810000);
+    assert.equal(await state.textContent(),'');
+  }finally{await browser.close();}
+});
+
+test('CT2 observation cannot infer a role or a disconnected clamp from cancellation, age, missing or mismatched phases',()=>{
+  const {circuitObservation}=require('../settings/dual-ct-comparison');
+  const bank={status:'consistent',phaseValues:[-250,100,150],reportedTotal:0,receivedAgeSec:1};
+  assert.equal(circuitObservation(bank,'unused'),'unexpected');
+  assert.equal(circuitObservation({...bank,phaseValues:[0,0,0]},'unused'),'zero');
+  assert.equal(circuitObservation(bank,'unknown'),'unassigned');
+  for(const role of ['solar','battery','load','unused']){
+    for(const change of [{status:'partial'},{status:'mismatch'},{receivedAgeSec:90},{phaseValues:[0]},
+      {phaseValues:[NaN,1,0]},{reportedTotal:167000000}]) assert.equal(circuitObservation({...bank,...change},role),'unknown');
+  }
 });

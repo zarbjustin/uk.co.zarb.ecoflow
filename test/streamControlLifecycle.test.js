@@ -201,14 +201,18 @@ async function harness() {
 
 test('all BK Flow controls and capability listeners use fresh main-target readback and normalized values', async () => {
   const h = await harness();
-  await h.device.flowSetOperatingMode('tou');
+  for (const mode of ['scheduled', 'tou']) {
+    await assert.rejects(h.device.flowSetOperatingMode(mode), /EcoFlow app/);
+    assert.equal(h.writes.length, 0);
+  }
+  await h.device.flowSetOperatingMode('ai');
   await h.device.flowSetFeedIn(true);
   await h.device.flowSetChargeLimit(120);
   await h.device.flowSetDischargeLimit(15);
   await h.device.flowSetBackupReserve(80);
   await h.device.listeners.charge_limit(85);
   await h.device.listeners.feed_in_control(false);
-  assert.equal(h.device.values.operating_mode, 'tou');
+  assert.equal(h.device.values.operating_mode, 'ai');
   assert.equal(h.device.values.charge_limit, 85);
   assert.equal(h.device.values.feed_in_control, false);
   assert.ok(h.writes.every((payload) => payload.sn === MAIN));

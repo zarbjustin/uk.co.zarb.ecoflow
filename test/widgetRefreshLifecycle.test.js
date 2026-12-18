@@ -13,7 +13,7 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function harness(id) {
+function harness(id, selection = ['selected-system']) {
   const html = fs.readFileSync(path.join(__dirname, '..', 'widgets', id, 'public/index.html'), 'utf8');
   const elements = new Map();
   for (const [, name] of html.matchAll(/id="([^"]+)"/g)) {
@@ -35,10 +35,10 @@ function harness(id) {
   });
   for (const [, script] of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) vm.runInContext(script, context);
   context.onHomeyReady({
-    __: key => key, getSettings: () => ({}), getDeviceIds: () => ['selected-system'], ready() {},
+    __: key => key, getSettings: () => ({}), getDeviceIds: () => selection, ready() {},
     api: (_method, url) => { const request = deferred(); requests.push({ ...request, url }); return request.promise; },
   });
-  return { elements, timers, requests, listeners,
+  return { elements, timers, requests, listeners, select: ids => { selection = ids; },
     tick: () => { for (const timer of [...timers.values()]) if (timer.interval) timer.fn(); },
     timeout: () => { for (const [key, timer] of [...timers]) if (!timer.interval) { timers.delete(key); timer.fn(); } },
   };
@@ -73,3 +73,50 @@ for (const id of ids) {
     h.listeners.pagehide(); assert.equal(h.timers.size, 0);
   });
 }
+
+for (const id of ids) {
+  test(id + ': rebinding, missing selection and timeouts clear previous readings', async () => {
+    const h = harness(id);
+    const field = { stream_flow: 'soc', stream_balance: 'solar', stream_battery_plan: 'soc',
+      stream_solar_forecast: 'solar', stream_tariff_opportunity: 'soc' }[id];
+    h.requests[0].resolve({ ...response('First'), soc: 0, solarToday: 1.2 }); await flush();
+    const reading = h.elements.get(field);
+    assert.match(reading.textContent, /0%|1[.,]2/);
+    h.tick(); h.select(['other']);
+    h.requests[1].resolve({ ...response('Old'), soc: 88, solarToday: 8 }); await flush();
+    assert.equal(h.elements.get('title').textContent, 'widgets.common.select_device');
+    assert.equal(reading.textContent, '—');
+    h.tick(); assert.match(h.requests[2].url, /deviceId=other/);
+    h.requests[2].resolve({ ...response('Second'), soc: 77, solarToday: 3 }); await flush();
+    assert.equal(h.elements.get('title').textContent, 'Second');
+    h.tick(); h.timeout(); await flush();
+    assert.equal(reading.textContent, '—');
+    h.select([]); h.tick(); await flush();
+    assert.equal(h.requests.length, 4, 'do not reassign an unbound selection to another battery');
+    assert.equal(h.elements.get('title').textContent, 'widgets.common.select_device');
+  });
+}
+
+test('narrow dashboard shows complete localised guidance instead of the old battery readings', async () => {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch();
+  try {
+    for (const id of ids) {
+      const page = await browser.newPage({ viewport: { width: 280, height: 254 } });
+      const html = fs.readFileSync(path.join(__dirname, '..', 'widgets', id, 'public/index.html'), 'utf8');
+      for (const lang of ['en', 'nl', 'de']) {
+        const messages = require('../locales/' + lang + '.json').widgets.common;
+        await page.setContent(html);
+        await page.evaluate(copy => window.onHomeyReady({
+          __: key => copy[key.split('.').pop()], getSettings: () => ({}), getDeviceIds: () => ['deleted'],
+          ready() {}, api: async () => ({ ok: false, reason: 'device_not_found' }),
+        }), messages);
+        const title = page.getByRole('status');
+        assert.equal(await title.innerText(), messages.select_device);
+        assert.ok(await title.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), id);
+        assert.equal(await page.locator('.card').innerText(), messages.select_device);
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

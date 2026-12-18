@@ -237,3 +237,39 @@ test('price validity rejects stale, missing, future and invalid inputs without r
   assert.equal(currentPriceIsFresh(-5, now + 1, now), false);
   for (const price of [undefined, null, '', '10', NaN, Infinity]) assert.equal(currentPriceIsFresh(price, now, now), false);
 });
+
+test('original STREAM reads all four modes but only sends documented mode flags', async () => {
+  for (const [mode, field] of Object.entries({ self_powered: 'operateSelfPoweredOpen',
+    ai: 'operateIntelligentScheduleModeOpen', scheduled: 'operateScheduledOpen', tou: 'operateTouModeOpen' })) {
+    assert.equal(readStreamControlState({ ['energyStrategyOperateMode.' + field]: true }).operating_mode, mode);
+    if (mode === 'ai' || mode === 'self_powered') {
+      assert.deepEqual(StreamCmd.operatingMode(SN, mode).params, { cfgEnergyStrategyOperateMode: { [field]: true } });
+      continue;
+    }
+    const h = ioHarness();
+    assert.throws(() => StreamCmd.operatingMode(SN, mode), /EcoFlow app/);
+    assert.throws(() => planStreamControlRestore(SN, { operating_mode: mode }, baseline, ['operating_mode']), /EcoFlow app/);
+    await assert.rejects(executeStreamControl(SN, { kind: 'mode', value: mode }, h.io), /EcoFlow app/);
+    assert.equal(h.reads(), 0);
+    assert.deepEqual(h.writes, []);
+  }
+});
+
+test('typed mode rejection 8524 is safe, single-attempt and distinct from a transport error', async () => {
+  const { EcoFlowApiError } = require('../.homeybuild/lib/EcoFlowClient');
+  for (const [error, reason] of [[new EcoFlowApiError('8524', SN), 'mode_rejected'], [Error('8524 ' + SN), 'write_failed']]) {
+    const h = ioHarness();
+    h.io.write = async payload => { h.writes.push(payload); throw error; };
+    await assert.rejects(executeStreamControl(SN, { kind: 'mode', value: 'ai' }, h.io), e => {
+      assert.ok(e instanceof StreamControlFailure);
+      assert.equal(e.reason, reason);
+      assert.deepEqual([e.attempted, e.accepted, e.verified], [1, 0, 0]);
+      if (reason === 'mode_rejected') assert.match(e.message, /8524.*EcoFlow app/);
+      assert.ok(!e.message.includes(SN));
+      return true;
+    });
+    assert.equal(h.reads(), 1);
+    assert.deepEqual(h.writes, [StreamCmd.operatingMode(SN, 'ai')]);
+    assert.deepEqual(h.state(), baseline);
+  }
+});

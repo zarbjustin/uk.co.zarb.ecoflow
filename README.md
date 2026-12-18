@@ -17,8 +17,10 @@ installed Homey candidate and store releases are separate states.
 - **Per-unit monitors:** each physical inverter/battery (Ultra X Left/Right, AC Pro 1.1–1.4) is available as its own telemetry device without contributing separately to Homey Energy.
 - **AC sockets:** each AC outlet on AC Pro / Ultra X is its own **smart-plug device** (on/off + live power) — clearer than generic toggles.
 - Solar, microinverter and socket freshness checks reject fields older than three minutes without their own accepted receipt. Live tiles are cleared to unknown on the next minute expiry tick when the SDK queue progresses, not at an exact three-minute deadline; blocked SDK work can delay clearing. Missing data is not zero or off. Socket action completion acknowledges the cloud request; later telemetry, not that acknowledgement, reports relay state.
-- **Control:** settable charge/discharge limits, backup-reserve level (3–100%), operating mode (Self-powered / AI / Scheduled / Time-of-use), grid feed-in on/off, per-socket on/off.
+- **Control:** settable charge/discharge limits, backup-reserve level (3–100%), operating mode (Self-powered or AI), grid feed-in on/off, per-socket on/off.
 - Original battery units use the explicit BK11/BK12/BK31/BK41/BK51/BK61 registry. The BK01 microinverter has its own monitoring driver; it is not a Home Battery. Unknown/new models are not admitted by marketing name.
+
+Homey can display all four original STREAM modes. Set **Scheduled** and **Time-of-use** in the EcoFlow app. Saved Flows that request either mode stop at the action card without sending a command. They never switch to AI automatically. A rejection (8524) means you should check the mode in EcoFlow before trying again.
 
 ### Which device should I add?
 
@@ -111,7 +113,11 @@ endpoint remains available without a reader or commands. See
 Five distinct widgets (each with its own accurate preview), bound to a chosen STREAM system:
 **Energy Flow**, **Today Balance**, **Battery Plan**, **Solar Forecast**, and **Energy
 Recommendation**. Widget selectors only offer aggregate **STREAM Home Battery** devices. In that
-device's settings, optionally enter the installed system capacity; Battery Plan then shows stored
+device's settings, enter the combined installed capacity **once** for that system. Keep the
+existing battery when its main reporter changes. Select your Home Battery in the widget settings
+if Homey cannot identify a single system. Physical monitors alone do not supply these widgets.
+Today Balance, Solar Forecast and Energy Recommendation need an original STREAM Home Battery.
+Battery Plan shows stored
 and usable kWh and estimates time to empty while discharge is above 50 W. The estimate respects the
 higher of backup reserve and discharge limit and applies the configurable discharge efficiency
 (92% by default). Without capacity or active discharge, the widget clearly labels EcoFlow's

@@ -2316,3 +2316,35 @@ test('physical ES21 fallback uses a new live meter field on the owned socket; sp
   now++; await h.emit(grid(100), meta({ connectionEpoch: 2 }));
   assert.equal(read().phaseOne, undefined, 'an unlabelled net-only update cannot carry old amps forward');
 });
+
+test('local comparison uses active, independently applied aggregate readings and never counts cloud SOC as app evidence', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const { device } = await harness(classes.Stream5000UnitDevice);
+  t.after(() => device.onUninit());
+  device.homey.app.readStream5000SystemSoc = async () => officialSoc(0, now);
+  await device.refreshOfficialSystemSoc();
+  now += 100;
+  await device.queueTelemetry({ measure_power: -200, 'measure_power.load': 700 }, now, true);
+  assert.equal(device.values.measure_battery, 0);
+  const first = device.getComparisonReadings();
+  assert.equal(first.systemSoc, undefined);
+  assert.deepEqual(first.systemBatteryW, { value: -200, receivedAt: now });
+  assert.deepEqual(first.systemLoadW, { value: 700, receivedAt: now });
+  now += 200;
+  await device.queueTelemetry({ measure_battery: 0 }, now, true);
+  const before = JSON.stringify([device.values, device.store, device.options]);
+  const second = device.getComparisonReadings();
+  assert.deepEqual(second.systemSoc, { value: 0, receivedAt: now });
+  assert.equal(second.systemBatteryW.receivedAt, now - 200);
+  assert.equal(JSON.stringify([device.values, device.store, device.options]), before);
+  device.available = false;
+  assert.deepEqual(device.getComparisonReadings(), {});
+  device.available = true;
+  now += 181000;
+  assert.equal(device.getComparisonReadings().systemBatteryW, undefined);
+  const unit = await harness(classes.Stream5000PhysicalUnitDevice);
+  t.after(() => unit.device.onUninit());
+  await unit.device.queueTelemetry({ measure_battery: 40 }, now, true);
+  assert.deepEqual(unit.device.getComparisonReadings(), {});
+});

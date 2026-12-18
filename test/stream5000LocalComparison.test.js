@@ -7,15 +7,16 @@ const { readLocalStream5000, discoveredBatteryEndpoint } = require('../.homeybui
 
 const sn = 'ES21SYNTHETIC001';
 const host = '192.168.1.5';
-async function exchange(t, reply, serial = sn, port = 502) {
+async function exchange(t, reply, serial = sn, port = 502, total = false) {
   const requests = [];
   const server = createServer(socket => {
     socket.on('error', () => {});
     socket.on('data', data => {
       requests.push([...data]);
       const stage = requests.length;
-      const body = Buffer.alloc(stage === 1 ? 16 : 14);
+      const body = Buffer.alloc(stage === 1 ? 16 : stage === 2 ? 14 : 4);
       if (stage === 1) body.write(serial);
+      else if (stage === 3) body.writeFloatBE(12.125);
       else {
         body.writeFloatBE(-311.5); body.writeFloatBE(99, 4); body.writeFloatBE(210.25, 8); body.writeUInt16BE(0, 12);
       }
@@ -28,7 +29,7 @@ async function exchange(t, reply, serial = sn, port = 502) {
   const run = () => readLocalStream5000(host, serial, options => {
     assert.deepEqual(options, { host, port });
     return createConnection({ host: '127.0.0.1', port: server.address().port });
-  }, port);
+  }, port, total);
   return { run, requests };
 }
 test('one explicit comparison reads paired identity then system telemetry, preserving signed and zero values', async t => {
@@ -37,7 +38,7 @@ test('one explicit comparison reads paired identity then system telemetry, prese
       socket.write(frame.subarray(0, 5)); setImmediate(() => socket.write(frame.subarray(5)));
     }, serial);
     const sample = await h.run();
-    assert.deepEqual(sample, { systemGridW: -311.5, systemBatteryW: 210.25, systemSoc: 0, receivedAt: sample.receivedAt });
+    assert.deepEqual(sample, { systemGridW: -311.5, systemPvW: 99, systemBatteryW: 210.25, systemSoc: 0, receivedAt: sample.receivedAt });
     assert.ok(Number.isFinite(sample.receivedAt));
     assert.deepEqual(h.requests, [
       [0,1,0,0,0,6,1,3,0x9c,0x44,0,8],
@@ -97,7 +98,7 @@ test('discovery honours the paired serial and service port, then verifies the wi
   }
 });
 
-test('Repair resolves only the paired service on an explicit blank-address request and preserves manual access', async t => {
+function loadSystemDriver() {
   const Module = require('node:module');
   const original = Module._load;
   let Driver;
@@ -107,9 +108,14 @@ test('Repair resolves only the paired service on an explicit blank-address reque
     };
     Driver = require('../.homeybuild/drivers/stream_5000_system/driver.js');
   } finally { Module._load = original; }
+  return Driver;
+}
+
+test('Repair resolves only the paired service on an explicit blank-address request and preserves manual access', async t => {
+  const Driver = loadSystemDriver();
   const reader = require('../.homeybuild/lib/stream5000LocalComparison');
   const reads = [];
-  t.mock.method(reader, 'readLocalStream5000', async (...args) => { reads.push(args); });
+  t.mock.method(reader, 'readLocalStream5000', async (...args) => { reads.push(args); return { receivedAt: Date.now(), systemPvW: 0 }; });
   const driver = new Driver();
   const handlers = new Map();
   const results = { other: { id: 'ES22SYNTHETIC001', address: host, port: 502, txt: { serial: 'ES22SYNTHETIC001' } } };
@@ -128,4 +134,88 @@ test('Repair resolves only the paired service on an explicit blank-address reque
   await assert.rejects(compare(''), /discovery/);
   await compare(host);
   assert.deepEqual(reads, [[host, sn, undefined, 1502], [host, sn]]);
+});
+
+test('reject implausible watts per field, including 167 MW, without treating missing solar as zero', async t => {
+  for (const pv of [167000000, -2, NaN, Infinity, 0]) {
+    const h = await exchange(t, (socket, frame, stage) => {
+      if (stage === 2) {
+        frame.writeFloatBE(-167000000, 9); frame.writeFloatBE(pv, 13); frame.writeFloatBE(167000000, 17);
+      }
+      socket.write(frame);
+    });
+    const sample = await h.run();
+    assert.equal(sample.systemGridW, null);
+    assert.equal(sample.systemPvW, pv === 0 ? 0 : null);
+    assert.equal(sample.systemBatteryW, null);
+    assert.equal(sample.systemSoc, 0);
+    assert.equal(h.requests.length, 2);
+  }
+});
+
+test('only explicit daylight snapshots request two words at 0x08D0 after a verified identity', async t => {
+  for (const serial of [sn, 'ES22SYNTHETIC001']) {
+    const h = await exchange(t, (socket, frame) => socket.write(frame), serial, 502, true);
+    const sample = await h.run();
+    assert.equal(sample.solarKwh, 12.125);
+    assert.ok(sample.totalReceivedAt >= sample.receivedAt);
+    assert.deepEqual(h.requests[2], [0,3,0,0,0,6,1,3,0xa5,0x11,0,2]);
+    assert.equal(h.requests.length, 3);
+  }
+  const h = await exchange(t, (socket, frame) => { frame.write('ES22', 9); socket.end(frame); }, sn, 502, true);
+  await assert.rejects(h.run(), /identity/);
+  assert.equal(h.requests.length, 1);
+});
+
+test('the live Repair handlers compare one matched system, reject concurrent reads and keep the daylight start per session', async t => {
+  const Driver = loadSystemDriver();
+  const reader = require('../.homeybuild/lib/stream5000LocalComparison');
+  let now = 100000, release;
+  t.mock.method(Date, 'now', () => now);
+  const calls = [];
+  t.mock.method(reader, 'readLocalStream5000', async (...args) => {
+    calls.push(args);
+    if (calls.length === 1) await new Promise(resolve => { release = resolve; });
+    return { receivedAt: now, systemPvW: 1000, systemSoc: 0, systemGridW: 0, systemBatteryW: 0,
+      totalReceivedAt: now, solarKwh: now === 100000 ? 1 : 1.5 };
+  });
+  const driver = new Driver();
+  const scope = {};
+  const solar = { getSolarComparison: address => {
+    assert.equal(address, sn);
+    const first = now === 100000;
+    return { main: sn, watts: 1000, scope, tileKwh: first ? 2 : 2.5, wh: first ? 2000 : 2500,
+      receivedAt: now, samples: first ? 1 : 61, coveredMs: now - 100000 };
+  } };
+  const device = { getData: () => ({ sn }), getComparisonReadings: () => ({ systemSoc: { value: 0, receivedAt: now } }) };
+  driver.homey = {
+    settings: { get: () => null },
+    drivers: { getDriver: id => ({ getDevices: () => id === 'stream_5000_solar' ? [solar] : [] }) },
+    app: { latestStream5000Report: address => ({ main: address, fields: { systemPvW: { value: 990, receivedAt: now } } }) },
+  };
+  const open = async () => {
+    const handlers = {};
+    await driver.onRepair({ setHandler: (id, handler) => { handlers[id] = handler; } }, device);
+    return handlers;
+  };
+  const a = await open(), b = await open();
+  const pending = a.compare_local_readings(host);
+  await assert.rejects(b.compare_solar_endpoint({ phase: 'start', address: host }), /busy/);
+  release();
+  const reading = await pending;
+  assert.equal(reading.solar.systemPvW.delta, 0);
+  assert.equal(reading.cloud.systemPvW.delta, -10);
+  assert.equal(reading.app.systemSoc.value, 0);
+  assert.equal(reading.solarKwh, undefined);
+  assert.deepEqual(calls, [[host, sn]]);
+  await assert.rejects(a.compare_solar_endpoint({ phase: 'retry', address: host }), /invalid/);
+  const snapshot = (h, phase) => h.compare_solar_endpoint({ phase, address: host });
+  assert.equal((await snapshot(a, 'start')).status, 'started');
+  now += 1800000;
+  assert.equal((await snapshot(b, 'finish')).status, 'unknown');
+  const result = await snapshot(a, 'finish');
+  assert.equal(result.status, 'measured');
+  assert.equal(result.localWh, 500);
+  assert.equal(result.homeyWh, 500);
+  assert.deepEqual(calls.slice(1), Array(3).fill([host, sn, undefined, undefined, true]));
 });

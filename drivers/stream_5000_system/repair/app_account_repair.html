@@ -75,6 +75,12 @@
     <button id="local-read" type="submit" data-local-key="read"></button>
   </form>
   <p id="local-result" role="status" style="white-space:pre-line"></p>
+  <p data-local-key="comparison"></p>
+  <p data-local-key="sign"></p>
+  <h3 data-local-key="daylight"></h3>
+  <p data-local-key="how"></p>
+  <button id="solar-compare" type="button" data-local-key="start"></button>
+  <p id="solar-result" role="status" style="white-space:pre-line"></p>
 </details>
 <script type="text/javascript">
 (function () {
@@ -83,23 +89,61 @@
   root.querySelectorAll('[data-local-key]').forEach(el => { el.textContent = tr(el.dataset.localKey); });
   const form = root.querySelector('form'), host = form.querySelector('input'), button = form.querySelector('button');
   const result = root.querySelector('[role=status]');
-  host.addEventListener('input', () => { result.textContent = ''; });
+  const solar = root.querySelector('#solar-compare'), total = root.querySelector('#solar-result');
+  const format = (n, unit) => Number.isFinite(n) ? n.toLocaleString() + ' ' + unit : tr('unknown');
+  const time = at => new Date(at).toLocaleTimeString();
+  const busy = state => { solar.disabled = button.disabled = host.disabled = state; };
+  let phase = 'start';
+  host.addEventListener('input', () => {
+    result.textContent = total.textContent = '';
+    phase = 'start';
+    solar.textContent = tr(phase);
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (button.disabled) return;
-    button.disabled = host.disabled = true;
+    busy(true);
     result.textContent = '';
-    const format = (n, unit) => Number.isFinite(n) ? n.toLocaleString() + ' ' + unit : tr('unknown');
     try {
       const r = await Homey.emit('compare_local_readings', host.value.trim());
-      result.textContent = [
-        tr('time') + ' · ' + new Date(r.receivedAt).toLocaleTimeString(),
-        tr('soc') + ' · ' + format(r.systemSoc, '%'),
-        tr('battery') + ' · ' + format(r.systemBatteryW, 'W'),
-        tr('grid') + ' · ' + format(r.systemGridW, 'W')
-      ].join('\n');
+      const lines = [tr('time') + ' · ' + time(r.receivedAt)];
+      for (const [field, key, unit] of [
+        ['systemSoc', 'soc', '%'], ['systemBatteryW', 'battery', 'W'], ['systemGridW', 'grid', 'W'],
+        ['systemPvW', 'pv', 'W'], ['systemLoadW', 'load', 'W'],
+      ]) {
+        lines.push('', tr(key));
+        if (key !== 'load') lines.push(tr('local') + ' · ' + format(r[field], unit));
+        for (const source of key === 'pv' ? ['solar', 'cloud'] : ['app', 'cloud']) {
+          const row = r[source]?.[field];
+          const age = row ? ' · ' + format(row.ageSec, 's') : '';
+          const delta = row?.delta == null ? '' : ' · Δ ' + format(row.delta, unit === '%' ? 'pp' : unit);
+          lines.push(tr(source) + ' · ' + format(row?.value, unit) + age + delta + (row?.oppositeSign ? ' · ' + tr('opposite') : ''));
+        }
+      }
+      result.textContent = lines.join('\n');
     } catch { result.textContent = tr('failed'); }
-    finally { button.disabled = host.disabled = false; }
+    finally { busy(false); }
+  });
+  solar.addEventListener('click', async () => {
+    if (solar.disabled) return;
+    busy(true);
+    total.textContent = '';
+    try {
+      const r = await Homey.emit('compare_solar_endpoint', { address: host.value.trim(), phase });
+      phase = r.dueAt ? 'finish' : 'start';
+      const lines = [tr(r.status === 'unknown' ? 'incomplete' : r.status)];
+      if (r.dueAt) lines.push(time(r.dueAt));
+      if (r.elapsedSec) lines.push(
+        time(r.startAt) + ' – ' + time(r.endAt),
+        tr('local') + ' · ' + format(r.localWh, 'Wh'),
+        tr('solar') + ' · ' + format(r.homeyWh, 'Wh'),
+        tr('precision') + ' · ' + r.precisionWh.toPrecision(3) + ' Wh',
+        tr('coverage') + ' · ' + format(100 * r.coverage, '%'),
+        tr('samples') + ' · ' + r.samples,
+        tr('skew') + ' · ' + format(r.startSkewMs, 'ms') + ' / ' + format(r.endSkewMs, 'ms'));
+      total.textContent = lines.join('\n');
+    } catch { total.textContent = tr('failed'); phase = 'start'; }
+    finally { solar.textContent = tr(phase); busy(false); }
   });
 })();
 </script>

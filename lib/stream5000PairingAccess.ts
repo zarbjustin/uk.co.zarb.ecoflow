@@ -1,13 +1,18 @@
 'use strict';
 
+import en from '../locales/en.json';
 import { STREAM_5000_SYSTEM_DRIVER_IDS, STREAM_5000_UNIT_DRIVER_IDS } from './stream5000Models';
 
 // The old stream5000BetaEnabled value is deliberately neither read nor removed.
 // Existing paired devices keep running, and rollback retains their old opt-in.
 export const STREAM_5000_AGGREGATE_PAIRING_SETTING = 'stream5000AggregatePairingEnabled';
-export const STREAM_5000_AGGREGATE_DISABLED_MESSAGE = 'STREAM 5000 Home Battery pairing is disabled. '
-  + 'Enable the separate Home Battery (5000) Energy pairing opt-in in the Homey EcoFlow integration settings. '
-  + 'Unit monitoring does not require this opt-in.';
+export const STREAM_5000_AGGREGATE_DISABLED_MESSAGE = en.stream_5000_pairing.disabled;
+
+export function streamPairingHint(homey: any, key: keyof typeof en.stream_5000_pairing): string {
+  const path = `stream_5000_pairing.${key}`;
+  const value = homey?.__?.(path);
+  return value && value !== path ? value : en.stream_5000_pairing[key];
+}
 
 export type Stream5000PairingRole = 'unit' | 'system';
 
@@ -26,5 +31,5 @@ export function isStream5000AggregatePairingEnabled(homey: any): boolean {
 export function requireStream5000PairingAccess(role: Stream5000PairingRole, homey: any): void {
   if (role === 'unit') return;
   if (role !== 'system') throw new Error('Unsupported STREAM 5000 pairing role.');
-  if (!isStream5000AggregatePairingEnabled(homey)) throw new Error(STREAM_5000_AGGREGATE_DISABLED_MESSAGE);
+  if (!isStream5000AggregatePairingEnabled(homey)) throw new Error(streamPairingHint(homey, 'disabled'));
 }

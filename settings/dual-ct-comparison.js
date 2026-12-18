@@ -50,12 +50,26 @@
     }
     return result;
   }
+  function observationChoices(bank) {
+    const common=['unknown','looks_like_grid','looks_like_solar'];
+    if(bank==='B')common.push('solar','load','battery','unused');
+    return [...common,'does_not_match'];
+  }
+  // One whole bank per packet. A zero total can hide opposing phase readings.
+  function circuitObservation(latest,role) {
+    if(!['solar','load','battery','unused'].includes(role))return 'unassigned';
+    if(latest?.status!=='consistent'||!Number.isFinite(latest.receivedAgeSec)
+      ||!contract.isFreshAge(latest.receivedAgeSec*1000)||!Array.isArray(latest.phaseValues)
+      ||latest.phaseValues.length!==3||![latest.reportedTotal,...latest.phaseValues].every(v=>Number.isFinite(v)&&Math.abs(v)<=100000))return 'unknown';
+    if(role==='unused')return latest.phaseValues.some(v=>v!==0)||latest.reportedTotal!==0?'unexpected':'zero';
+    return role;
+  }
   function annotations(input,base) {
     const result=[];const seen=new Set();
     for(const row of (Array.isArray(input)?input.slice(0,4):[])) {
       const key=`${row?.deviceIndex}:${row?.bank}`;
       if(![0,1].includes(row?.deviceIndex)||!['A','B'].includes(row.bank)||seen.has(key)
-        ||!base.devices.some(device=>device.deviceIndex===row.deviceIndex)||!['unknown','looks_like_grid','looks_like_solar','does_not_match'].includes(row.observation))continue;
+        ||!base.devices.some(device=>device.deviceIndex===row.deviceIndex)||!observationChoices(row.bank).includes(row.observation))continue;
       seen.add(key);result.push({deviceIndex:row.deviceIndex,bank:row.bank,observation:row.observation,basis:'user_observation',verified:false});
     }
     return result;
@@ -228,7 +242,7 @@
       if(Number.isFinite(row.lastPacketAgeSec))row.lastPacketAgeSec+=seconds;});
     return buildComparison(result,undefined,!view);
   }
-  function render(element,report,translate,onAnnotation) {
+  function render(element,report,translate,onAnnotation,nativeComparison) {
     element.textContent='';if(!report)return 0;
     let ttl=0;const doc=element.ownerDocument;
     const append=(parent,tag,text)=>{const el=doc.createElement(tag);el.textContent=text;parent.appendChild(el);return el;};
@@ -244,15 +258,16 @@
       append(card,'h4',`${translate('meter')} ${device.deviceIndex+1} · ${translate('bank_candidate')} ${bank.bank}`);
       append(card,'p',translate(bank.bank==='A'?'working_grid':'working_solar'));
       const observation=report.annotations.find(row=>row.deviceIndex===device.deviceIndex&&row.bank===bank.bank)?.observation;
-      if(observation==='does_not_match'||observation===(bank.bank==='A'?'looks_like_solar':'looks_like_grid'))append(card,'p',translate('working_conflict'));
+      if(bank.bank==='A'&&(observation==='does_not_match'||observation==='looks_like_solar'))append(card,'p',translate('working_conflict'));
       const checks=report.candidateSnapshot.bankChecks?.find(row=>row.deviceIndex===device.deviceIndex&&row.bank===bank.bank);
+      if(bank.bank==='B')append(card,'p',translate('circuit_'+circuitObservation(checks?.latest,observation)));
       if(checks){append(card,'p',`${translate('bank_latest')}: ${translate('bank_'+checks.latest.status)} · ${ageText(checks.latest)}`);
         if(checks.lastComplete&&checks.lastComplete.packetIndex!==checks.latest.packetIndex)append(card,'p',
           `${translate('bank_last_complete')}: ${translate('bank_'+checks.lastComplete.status)} · ${ageText(checks.lastComplete)}`);}
       const label=append(card,'label',translate('comparison_observation'));
       const select=append(label,'select','');select.setAttribute('aria-label',`${translate('comparison_observation')} ${device.deviceIndex+1} ${bank.bank}`);
       select.dataset.deviceIndex=device.deviceIndex;select.dataset.bank=bank.bank;
-      for(const value of ['unknown','looks_like_grid','looks_like_solar','does_not_match']) {
+      for(const value of observationChoices(bank.bank)) {
         const option=append(select,'option',translate('comparison_'+value));option.value=value;
       }
       select.value=report.annotations.find(row=>row.deviceIndex===device.deviceIndex&&row.bank===bank.bank)?.observation||'unknown';
@@ -269,7 +284,47 @@
     }
     append(element,'h4',translate('counter_title'));append(element,'p',translate('counter_warning'));
     if(!report.counterResearchEnabled)append(element,'p',translate('counter_structure_only'));
-    if(!report.counterRecords.length)append(element,'p',translate('counter_missing'));
+    // The paired Homey reference stays in this local view, outside both download formats.
+    if(report.counterResearchEnabled&&Array.isArray(nativeComparison))for(const point of nativeComparison.slice(0,2)){
+      if(!report.candidateSnapshot.devices.some(device=>device.deviceIndex===point?.deviceIndex))continue;
+      const card=append(element,'section','');card.className='dual-ct-card dual-ct-native';
+      const states=['baseline','delivery','partial','invalid','no_reference','source_changed','gap','decrease',
+        'unaligned','implausible','compared','opposite','flat','one_sided'];
+      const state=states.includes(point.status)?point.status:'invalid';
+      append(card,'h4',translate('native_title')+' · '+translate('meter')+' '+(point.deviceIndex+1));
+      append(card,'p',translate('native_help'));
+      append(card,'p',translate('native_'+state));
+      const format=value=>Number.isFinite(value)?value.toLocaleString(undefined,{maximumSignificantDigits:9}):'—';
+      const interval=point.interval;
+      const complete=interval&&['compared','opposite','flat','one_sided'].includes(state);
+      if(complete){
+        const table=append(card,'table','');
+        const head=append(table,'tr','');
+        for(const title of ['Wh?',translate('native_meter'),'Homey',translate('native_difference')])append(head,'th',title).scope='col';
+        for(const channel of ['import','export']){
+          const row=append(table,'tr','');
+          append(row,'th',translate('native_'+channel)).scope='row';
+          const delta=interval[channel];
+          for(const value of [delta?.nativeWh,delta?.estimatedWh,delta?.differenceWh])append(row,'td',format(value));
+        }
+      }
+      const info=append(card,'div','');info.className='native-timing';
+      if(typeof point.firmware==='string'&&/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(point.firmware)
+        &&['single_phase','three_phase_community'].includes(point.wiring)) {
+        append(info,'p',point.firmware+' · '+translate('native_'+point.wiring));
+      }
+      append(info,'p',translate('native_counts')+' · '+[point.comparisons,point.gaps,point.decreases].map(format).join(' / '));
+      if(!complete)continue;
+      if([interval.startAt,interval.endAt].every(at=>Number.isSafeInteger(at)&&at>0&&at<8640000000000000)){
+        append(info,'p',new Date(interval.startAt).toISOString());
+        append(info,'p',new Date(interval.endAt).toISOString());
+      }
+      append(info,'p',translate('native_interval')+' · '+format(interval.elapsedMs/1000)+' / '+format(interval.estimateMs/1000)+' s');
+      append(info,'p',translate('native_skew')+' · '+format(interval.startSkewMs)+' / '+format(interval.endSkewMs)+' ms');
+      if(interval.boundary==='local_day_changed')append(info,'p',translate('native_midnight'));
+      append(info,'p',translate('native_precision')+' · '+[interval.import?.resolutionWh,interval.export?.resolutionWh]
+        .map(v=>Number.isFinite(v)?v.toPrecision(3):'—').join(' / ')+' Wh');
+    }
     for(const row of report.counterRecords){const card=append(element,'section','');card.className='dual-ct-card';
       append(card,'h4',`${translate('meter')} ${row.deviceIndex+1} · ${translate('counter_record')} ${row.parent} · ${ageText(row)}`);
       append(card,'p',`${translate('counter_'+row.status)} · ${row.fields.map(field=>`${field.field}/${field.wire}`).join(', ')}`);
@@ -299,6 +354,6 @@
     }
     return ttl;
   }
-  const api={comparisonExport,comparisonView,serialize,expand,workingPreview,age,render,arithmetic,continuity};
+  const api={comparisonExport,comparisonView,serialize,expand,workingPreview,circuitObservation,age,render,arithmetic,continuity};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EcoFlowDualCtComparison=api;
 }(typeof window==='undefined'?{}:window));

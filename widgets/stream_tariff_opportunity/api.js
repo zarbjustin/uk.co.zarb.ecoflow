@@ -4,7 +4,7 @@ const { streamData } = require('../stream_common');
 
 module.exports = {
   async getTariffOpportunity({ homey, query }) {
-    const data = streamData(homey, query);
+    const data = streamData(homey, query, { originalOnly: true });
     if (!data.ok) return data;
 
     let recommendation = 'Watch';

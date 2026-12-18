@@ -1,3 +1,6 @@
+import type { CounterReference } from './dualCtCounterComparison';
+import type { AppFrameDelivery } from './EcoFlowAppMqtt';
+import { dualCtSequence } from './dualCtLiveDelivery';
 import { AppDevice } from './appDevices';
 import { decodeFrameHeaders } from './streamAc5000Protocol';
 import {
@@ -101,6 +104,8 @@ function fields(data: Buffer): Array<{ field: number; wire: number }> {
 interface ResearchHooks {
   previewEnabled?: boolean;
   counterPreviewEnabled?: boolean;
+  counterReference?: (sn: string, now: number, epoch: number) => CounterReference | null;
+  timeZone?: () => string;
   inventory?: () => unknown;
   list: () => Promise<Array<AppDevice & { appListed?: boolean; developerListed?: boolean }>>;
   subscribe: (sn: string, handler: (data: Buffer, topic: string) => void, active?: () => boolean) => Promise<boolean>;
@@ -238,7 +243,7 @@ export class DualCtResearch {
             this.history.record(deviceIndex, source, 'unrecognised', this.now());
           }
         };
-        const handler = (data: Buffer, topic: string) => {
+        const handler = (data: Buffer, topic: string, delivery?: Readonly<AppFrameDelivery>) => {
           if (generation !== this.generation) return;
           if (this.now() < this.startedAt! || this.now() - this.startedAt! >= DUAL_CT_CAPTURE_MS) {
             this.stop('complete'); return;
@@ -315,7 +320,12 @@ export class DualCtResearch {
                   encodingBasis: policy.basis,
                   receivedAt,
                   now: receivedAt,
-                });
+                }, this.hooks.previewEnabled && this.hooks.counterPreviewEnabled && headers.length === 1 ? {
+                  delivery,
+                  sequence: dualCtSequence(data),
+                  reference: () => this.hooks.counterReference?.(device.sn, receivedAt, delivery!.connectionEpoch!) ?? null,
+                  timeZone: this.hooks.timeZone,
+                } : undefined);
               }
             } else this.preview.noteUnavailable('model_unverified');
             this.history.record(deviceIndex, 'app_mqtt', 'protobuf', this.now());

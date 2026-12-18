@@ -11,11 +11,20 @@ export function streamEnvelope(sn: string, params: Record<string, any>): StreamS
 
 export type OperatingMode = 'self_powered' | 'ai' | 'scheduled' | 'tou';
 
-const MODE_PARAM: Record<OperatingMode, string> = {
+// A reported flag is not necessarily a writable field in the original STREAM API.
+export function assertWritableStreamMode(mode: OperatingMode, homey?: { __?: (key: string) => string }):
+  asserts mode is 'self_powered' | 'ai' {
+  if (mode === 'self_powered' || mode === 'ai') return;
+  if (mode !== 'scheduled' && mode !== 'tou') throw new Error('Unsupported STREAM operating mode.');
+  const key = 'device.stream_native_schedule';
+  const translated = homey?.__?.(key);
+  throw new Error(translated && translated !== key ? translated
+    : 'Set Scheduled or Time-of-use in the EcoFlow app. Homey can set Self-powered or AI. No command was sent.');
+}
+
+const MODE_PARAM = {
   self_powered: 'operateSelfPoweredOpen',
   ai: 'operateIntelligentScheduleModeOpen',
-  scheduled: 'operateScheduledOpen',
-  tou: 'operateTouModeOpen',
 };
 
 function percentage(value: number, min: number, max: number): number {
@@ -29,7 +38,7 @@ function booleanValue(value: boolean): boolean {
 }
 
 function modeParams(mode: OperatingMode): Record<string, boolean> {
-  if (!Object.prototype.hasOwnProperty.call(MODE_PARAM, mode)) throw new Error('Unsupported STREAM operating mode.');
+  assertWritableStreamMode(mode);
   return { [MODE_PARAM[mode]]: true };
 }
 

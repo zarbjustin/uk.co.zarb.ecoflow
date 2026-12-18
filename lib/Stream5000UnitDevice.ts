@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { streamPairingHint } from './stream5000PairingAccess';
 import { StreamReporterObservations, StreamOwnUnitObservations } from './streamReporterEvidence';
 import type { WithholdLinkedPower } from './dualCtLinkedEs21';
 import { DUAL_CT_LIVE_INTERVAL_MS } from './dualCtLiveDelivery';
@@ -58,7 +59,6 @@ const RESUBSCRIBE_INTERVAL_MS = 5 * 60 * 1000;
 const DIAGNOSTIC_SUMMARY_EVERY_FRAMES = 100;
 const MONITORING_ONLY_FALLBACK = 'Monitoring only · controls intentionally disabled';
 
-const UNAVAILABLE_MESSAGE = 'Waiting for fresh EcoFlow readings. Missing readings are not zero; energy totals are retained.';
 const NOT_CONNECTED_MESSAGE = 'EcoFlow connection unavailable. Retrying automatically; your paired device and energy totals are retained.';
 const APPLICATION_FAILED_MESSAGE = 'Fresh EcoFlow readings could not be applied in Homey. Check the integration report.';
 const ENERGY_CAPABILITIES = ['meter_power.charged', 'meter_power.discharged'] as const;
@@ -753,6 +753,24 @@ export class Stream5000UnitDevice extends Homey.Device {
     }
   }
 
+  // Receipt-scoped observations on this aggregate only. Never present cloud SOC as independent app evidence.
+  getComparisonReadings(): import('./stream5000Monitoring').Report {
+    const values: import('./stream5000Monitoring').Report = {};
+    if (!this.isEnergyAggregate() || this.isStopped() || this.subscriptionState !== 'active' || !this.getAvailable()) return values;
+    const ages = this.getReadingDiagnostics() as Record<string, { stale?: boolean; applicationStatus?: string }>;
+    for (const [key, capability] of [
+      ['systemSoc', 'measure_battery'], ['systemBatteryW', 'measure_power'],
+      ['systemGridW', 'measure_power.grid'], ['systemLoadW', 'measure_power.load'],
+    ] as const) {
+      if (key === 'systemSoc' && this.officialSocEvidence) continue;
+      if (ages[capability]?.stale !== false || ages[capability].applicationStatus !== 'applied') continue;
+      const receivedAt = this.readingAges.appliedReceiptAt(capability);
+      const value = this.getCapabilityValue(capability);
+      if (receivedAt !== null && typeof value === 'number') values[key] = { value, receivedAt };
+    }
+    return values;
+  }
+
   getOfficialSocDiagnostics(): Record<string, unknown> | null {
     if (!this.isEnergyAggregate() || !this.officialSocEvidence) return null;
     const { requestStartedAt, receivedAt } = this.officialSocEvidence;
@@ -1108,7 +1126,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     const age = Date.now() - reference;
     if (this.lastTelemetryAt === 0 && Date.now() - this.startedAt < STARTUP_GRACE_MS) return;
     if (age <= limitMs) return;
-    await this.setOffline(UNAVAILABLE_MESSAGE);
+    await this.setOffline(streamPairingHint(this.homey, 'waiting'));
     // A subscribed-but-silent device usually means the WSS session died or the
     // stored account changed. Rebuild the subscription (which rebuilds the
     // session with fresh credentials) rather than staying silently stale.

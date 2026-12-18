@@ -7,7 +7,7 @@ import { DUAL_CT_LIVE_INTERVAL_MS } from './dualCtLiveDelivery';
 
 export const LINKED_GRID_CAPABILITY = 'dual_ct_linked_grid_power';
 export const LINKED_POWER_STATUSES = [
-  'source_inactive', 'direct_ct1_active', 'meter_scope_unverified', 'link_unverified',
+  'source_inactive', 'direct_ct1_active', 'direct_ct1_unavailable', 'meter_scope_unverified', 'link_unverified',
   'tile_unavailable', 'tag_protection_unconfirmed', 'unit_monitor_not_unique',
   'waiting_for_meter_field', 'unit_connection_changed', 'sample_expired', 'sample_predates_link',
   'sample_invalid', 'unit_read_failed', 'eligible_awaiting_display', 'display_write_failed', 'displaying_linked_watts', 'phase_relay_available',
@@ -38,27 +38,37 @@ export async function resolveLinkedEs21(client: LinkClient, meter: string, appDe
   return host;
 }
 
+type LinkProof = { host: string; from: number; until: number };
+
 /** A new proof requires a new field receipt. No persistence, integration or Flow inputs. */
 export class DualCtLinkedEs21 {
   private revision = 0;
-  private binding: { host: string; from: number; until: number } | null = null;
+  private binding: LinkProof | null = null;
+  private previous: LinkProof | null = null;
 
   reset(): void {
     ++this.revision;
     this.binding = null;
+    this.previous = null;
   }
 
   async refresh(resolve: () => Promise<string | null>): Promise<void> {
-    this.reset();
-    const { revision } = this;
+    // Keep the current proof within its own deadline while the next check runs.
+    // Account changes and shutdown still revoke both proofs synchronously.
+    const revision = ++this.revision;
     const started = Date.now();
+    let host: string | null = null;
     try {
-      const host = await resolve();
-      const now = Date.now();
-      if (revision === this.revision && host && now >= started && now - started < 15000) {
-        this.binding = { host, from: now, until: started + 75000 };
-      }
-    } catch { /* An unavailable link only withdraws the display fallback. */ }
+      host = await resolve();
+    } catch { /* A failed check withdraws the display fallback below. */ }
+    if (revision !== this.revision) return;
+    const now = Date.now();
+    if (!host || !Number.isFinite(now) || !Number.isFinite(started) || now < started || now - started >= 15000) {
+      this.reset();
+      return;
+    }
+    this.previous = this.host(started) === host && this.host(now) === host ? this.binding : null;
+    this.binding = { host, from: now, until: started + 75000 };
   }
 
   host(now: number): string | null {
@@ -73,8 +83,12 @@ export class DualCtLinkedEs21 {
     if (!sample) return null; // The unit reader classifies missing or disconnected samples.
     if (sample.host !== host || !Number.isFinite(sample.watts) || Math.abs(sample.watts) > 100000
       || !Number.isFinite(sample.receivedAt) || sample.receivedAt > now || !Number.isFinite(sample.until)) return withhold('sample_invalid');
-    if (sample.receivedAt <= this.binding.from) return withhold('sample_predates_link');
+    // Only a labelled receipt covered by the still-valid, unchanged earlier
+    // proof can bridge renewal. Never extend a receipt to the new deadline.
+    const proof = sample.receivedAt > this.binding.from ? this.binding : this.previous;
+    if (!proof || proof.host !== host || sample.receivedAt <= proof.from || now >= proof.until
+      || (proof !== this.binding && !sample.phaseOne?.meter)) return withhold('sample_predates_link');
     if (now - sample.receivedAt >= DUAL_CT_LIVE_INTERVAL_MS || now >= sample.until) return withhold('sample_expired');
-    return { ...sample, until: Math.min(sample.until, this.binding.until, sample.receivedAt + DUAL_CT_LIVE_INTERVAL_MS) };
+    return { ...sample, until: Math.min(sample.until, proof.until, sample.receivedAt + DUAL_CT_LIVE_INTERVAL_MS) };
   }
 }

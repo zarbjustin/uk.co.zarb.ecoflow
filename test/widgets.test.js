@@ -198,7 +198,11 @@ test('widget manifests admit STREAM 5000 only where its aggregate telemetry is s
 
   for (const widgetId of ['stream_battery_plan', 'stream_flow']) {
     const manifest = require(path.join('..', 'widgets', widgetId, 'widget.compose.json'));
+    assert.equal(manifest.devices.filter.class, 'battery');
     assert.equal(manifest.devices.filter.capabilities, commonAggregateMarker);
+    const eligible = require('../app.json').drivers.filter(d => d.class === manifest.devices.filter.class
+      && d.capabilities.includes(manifest.devices.filter.capabilities));
+    assert.deepEqual(eligible.map(d => d.id).sort(), ['stream', 'stream_5000_system']);
   }
   for (const widgetId of ['stream_balance', 'stream_solar_forecast', 'stream_tariff_opportunity']) {
     const manifest = require(path.join('..', 'widgets', widgetId, 'widget.compose.json'));
@@ -397,4 +401,56 @@ test('original STREAM widget capacity uses the selected installation setting, ne
   assert.equal(unknown.capacityKwh, null);
   assert.equal(unknown.storedEnergyKwh, null);
   assert.equal(unknown.soc, 50, 'missing capacity does not prevent live percentage updates');
+});
+
+test('no silent reassignment across original and 5000 installations or changed reporters', () => {
+  const first = device('first', 'Office');
+  const second = device('second', 'House', { capabilities: { measure_battery: 0, measure_power: 0 } });
+  const host = homey([first], [], [second]);
+  assert.deepEqual(streamData(host), { ok: false, reason: 'select_device' });
+  for (const index of ['0', '3', '2x', '-1']) assert.equal(streamData(host, { index }).ok, false);
+  const select = { deviceId: 'second', index: 1 };
+  second.getAggregateSourceSn = () => 'ES21NEW';
+  assert.equal(streamData(host, select).soc, 0);
+  assert.equal(streamData(host, select).name, 'House');
+  second.getReadingDiagnostics = () => ({ measure_battery: { stale: true }, measure_power: { stale: true } });
+  assert.equal(streamData(host, select).soc, null);
+  assert.equal(streamData(host, select).battery, null);
+  second.getAvailable = () => false;
+  assert.equal(streamData(host, select).reason, 'unavailable');
+  assert.equal(streamData(homey([first]), select).reason, 'device_not_found');
+  assert.equal(streamData(homey([first, first]), { deviceId: 'first' }).ok, false);
+});
+
+test('history widgets require original Home Battery, including when a 5000 or only a monitor is paired', async () => {
+  const bk = device('one', 'Office');
+  const ac = device('two', 'House');
+  for (const id of ['stream_balance', 'stream_tariff_opportunity', 'stream_solar_forecast']) {
+    const api = Object.values(require('../widgets/' + id + '/api'))[0];
+    const read = (host, query = {}) => api({ homey: host, query });
+    assert.equal((await read(homey([bk], [], [ac]))).name, 'Office');
+    assert.equal((await read(homey([bk], [], [ac]), { deviceId: 'two' })).reason, 'original_required');
+    assert.equal((await read(homey([], [], [ac]))).reason, 'original_required');
+    assert.equal((await read(homey([], [ac]))).ok, false);
+  }
+});
+
+test('live power and state require affirmative per-field evidence and never borrow temperature age', () => {
+  for (const model of ['ES21', 'ES22']) {
+    const battery = device('paired', model, { capabilities: { measure_battery: 0, measure_power: 0, battery_charging_state: 'idle' } });
+    const host = homey([], [], [battery]);
+    const diagnostics = { measure_battery: { stale: false }, measure_temperature: { ageSec: 0, stale: false } };
+    battery.getReadingDiagnostics = () => diagnostics;
+    const initial = streamData(host);
+    assert.deepEqual([initial.soc, initial.battery, initial.powerAgeSec, initial.state], [0, null, null, null]);
+    diagnostics.measure_power = { stale: false, ageSec: 8 };
+    diagnostics.battery_charging_state = { stale: false };
+    const fresh = streamData(host);
+    assert.deepEqual([fresh.soc, fresh.battery, fresh.powerAgeSec, fresh.state], [0, 0, 8, 'idle']);
+    diagnostics.measure_power.stale = true;
+    assert.equal(streamData(host).powerAgeSec, null);
+    const broken = { drivers: { getDriver: id => { if (id === 'stream') throw Error('not ready'); return { getDevices: () => [battery] }; } } };
+    assert.equal(streamData(broken).reason, 'unavailable');
+    assert.equal(streamData(broken, { deviceId: 'paired' }).name, model);
+  }
 });

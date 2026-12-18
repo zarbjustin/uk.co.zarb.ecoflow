@@ -38,6 +38,7 @@ export class DualCtGridEnergySession {
   private contract: DualCtGridEnergyContract | null = null;
   private binding: string | null = null;
   private checkpoint: DualCtEnergyCheckpoint | null = null;
+  private comparisonScope = {};
   private baseline: DualCtGridEnergyObservation | null = null;
   private lastNow: number | null = null;
   private status = 'not_started';
@@ -221,6 +222,7 @@ export class DualCtGridEnergySession {
       }
       const previous = this.baseline;
       if (!previous) {
+        this.comparisonScope = {};
         record('anchor'); this.baseline = sample; this.status = 'anchored'; return;
       }
       const at = sample.timing === 'device_measurement' ? sample.measuredAt! : sample.receivedAt;
@@ -230,6 +232,7 @@ export class DualCtGridEnergySession {
       }
       const interval = dualCtPowerIntervalWh(previous.signedImportW, sample.signedImportW, at - before);
       if (!interval || !dualCtFreshAge(sample.receivedAt - previous.receivedAt) || at - before >= (this.contract!.freshnessMs ?? 90000)) {
+        this.comparisonScope = {};
         record('gap', at - before); this.baseline = sample; this.status = 'gap_anchor'; return;
       }
       const next = makeDualCtEnergyCheckpoint(this.binding!, this.contract!.timing, this.checkpoint.revision + 1,
@@ -275,6 +278,21 @@ export class DualCtGridEnergySession {
     return this.enqueue(async () => {
       this.options.authority.release(this.options.scope.grid, this.owner);
     });
+  }
+
+  // Pure projection of the last committed CT1 receipt. Never run view(), qualify or storage from research.
+  counterReference(receivedAt: number) {
+    if (!this.enabled || !this.contract || this.options.relayOnly || !this.checkpoint
+      || this.baseline?.receivedAt !== receivedAt || this.contract.timing !== 'verified_live_receipt_estimate') return null;
+    return {
+      scope: this.comparisonScope,
+      firmware: this.contract.firmware,
+      wiring: this.contract.communityTrial ? 'three_phase_community' as const : 'single_phase' as const,
+      encoding: this.contract.encoding,
+      receivedAt,
+      importedWh: this.checkpoint.importedWh,
+      exportedWh: this.checkpoint.exportedWh,
+    };
   }
 
   acceptsRelayedPowerFrom(meter: string | undefined): boolean {

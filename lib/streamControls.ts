@@ -1,8 +1,9 @@
 'use strict';
 
 import {
-  StreamCmd, OperatingMode, backupReserveSequence, RESERVE_OVER_DISCHARGE_MARGIN,
+  assertWritableStreamMode, StreamCmd, OperatingMode, backupReserveSequence, RESERVE_OVER_DISCHARGE_MARGIN,
 } from './streamProtocol';
+import { EcoFlowApiError } from './EcoFlowClient';
 import { StreamSetEnvelope } from './types';
 import { toFiniteNumber } from './quota';
 import { DeveloperApiQuarantineError } from './developerApiCompatibility';
@@ -162,16 +163,21 @@ export class StreamControlFailure extends Error {
     public readonly before: StreamControlState,
     public readonly reason = 'unknown',
     public readonly requestedAction = 'unknown',
+    modeRejectedMessage?: string,
   ) {
     super(attempted
       ? `STREAM control incomplete: ${attempted} command(s) attempted, ${accepted} accepted, ${verified} read back. Settings may have changed; review them before retrying. No automatic rollback.`
       : 'STREAM control could not be verified safely; no commands sent. Check connection and reported settings.');
+    if (reason === 'mode_rejected') {
+      this.message = modeRejectedMessage || 'EcoFlow rejected this operating mode (8524). Check the current mode in the EcoFlow app. Homey did not retry.';
+    }
     this.name = 'StreamControlFailure';
     this.message += ` Diagnostic: ${requestedAction}/${reason}.`;
   }
 }
 
 interface ControlIO {
+  modeRejectedMessage?: () => string | undefined;
   read(): Promise<StreamControlState>;
   write(payload: StreamSetEnvelope): Promise<unknown>;
   wait(): Promise<void>;
@@ -194,6 +200,7 @@ function controlsMatch(state: StreamControlState, expected: StreamControlState, 
 export async function executeStreamControl(
   sn: string, intent: StreamControlIntent, io: ControlIO,
 ): Promise<{ before: StreamControlState; final: StreamControlState; accepted: number; verified: number }> {
+  if (intent.kind === 'mode') assertWritableStreamMode(intent.value);
   const target = sn.trim().toUpperCase();
   if (!target) throw new Error('STREAM control target unavailable.');
   const queue = queues.get(target) ?? { tail: Promise.resolve(), pending: 0 };
@@ -263,10 +270,15 @@ export async function executeStreamControl(
       };
     } catch (error) {
       if (!attempted && error instanceof DeveloperApiQuarantineError) throw error;
+      if (reason === 'write_failed' && intent.kind === 'mode' && error instanceof EcoFlowApiError && error.code === '8524') {
+        reason = 'mode_rejected';
+      }
       // Do not expose server errors, credentials, serials or raw payloads.
       const action = ['charge', 'discharge', 'reserve', 'cheap_import', 'peak_export', 'feed', 'ac1', 'ac2', 'mode']
         .includes(intent.kind) ? intent.kind : 'unknown';
-      throw new StreamControlFailure(attempted, accepted, verified, before, reason, action);
+      const rejected = reason === 'mode_rejected' ? io.modeRejectedMessage?.() : undefined;
+      throw new StreamControlFailure(attempted, accepted, verified, before, reason, action,
+        rejected === 'device.stream_mode_rejected' ? undefined : rejected);
     }
   };
   const result = queue.tail.then(run, run);

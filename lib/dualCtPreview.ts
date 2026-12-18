@@ -2,6 +2,7 @@ import { decodeDualCtCandidates, DualCtDecodeContext } from './dualCtDecoder';
 import { DUAL_CT_EXTRA_SCALARS, dualCtPreviewDiagnostics } from './dualCtDiagnostics';
 import { DualCtBankCheck } from './dualCtBanks';
 import { inspectDualCtCounterRecords, DualCtCounterRecord } from './dualCtCounters';
+import { DualCtCounterComparison, CounterEvidence } from './dualCtCounterComparison';
 import { DualCtContinuity } from './dualCtContinuity';
 import { dualCtReleaseReadiness } from './dualCtReadiness';
 import { dualCtFreshAge } from './dualCtContract';
@@ -16,6 +17,7 @@ export class DualCtPreview {
   private rows = new Map<number, Map<number, { reading: RetainedReading; receivedAt: number }>>();
   private diagnosticRows = new Map<number, Map<number, { reading: RetainedReading; receivedAt: number }>>();
   private bankChecks = new Map<number, Map<string, { latest: PacketCheck; lastComplete?: PacketCheck }>>();
+  private comparisons = new Map<number, DualCtCounterComparison>();
   private counterRecords = new Map<number, Map<number, { record: DualCtCounterRecord; receivedAt: number; packetIndex: number; encodingBasis: string }>>();
   private diagnosticStartedAt: number | null = null;
   private diagnosticLatestAt = 0;
@@ -63,6 +65,7 @@ export class DualCtPreview {
     this.bankChecks.clear();
     this.counterRecords.clear();
     this.continuity.clear();
+    this.comparisons.clear();
     if (this.diagnosticTimer !== null) clearTimeout(this.diagnosticTimer);
     this.diagnosticTimer = null;
   }
@@ -132,7 +135,7 @@ export class DualCtPreview {
     return true;
   }
 
-  observe(deviceIndex: number, payload: Buffer, context: DualCtDecodeContext): void {
+  observe(deviceIndex: number, payload: Buffer, context: DualCtDecodeContext, evidence?: CounterEvidence): void {
     if (!this.enabled || ![0, 1].includes(deviceIndex) || !this.clock(context.now)) return;
     if (this.diagnosticStartedAt !== null && context.now - this.diagnosticStartedAt >= DIAGNOSTIC_RETENTION_MS) {
       this.diagnosticExpired = true;
@@ -200,6 +203,16 @@ export class DualCtPreview {
       const counterRecords = inspectDualCtCounterRecords(payload, context, this.counterEnabled);
       this.continuity.observe(deviceIndex, counterRecords, context.receivedAt, context.now, context.encodingBasis || 'explicit_zero');
       for (const record of counterRecords) {
+        if (this.counterEnabled && record.parent === 773) {
+          const comparison = this.comparisons.get(deviceIndex) || new DualCtCounterComparison();
+          try {
+            comparison.observe(record, context.encodingBasis || 'explicit_zero', context.now, evidence);
+            this.comparisons.set(deviceIndex, comparison);
+          } catch {
+            // Losing the optional reference must not change the original capture or carry a baseline across failure.
+            this.comparisons.delete(deviceIndex);
+          }
+        }
         const previous = counters.get(record.parent);
         if (!previous || context.receivedAt >= previous.receivedAt) {
           // Replace WHOLE records; no merging partial child fields across packets.
@@ -257,6 +270,9 @@ export class DualCtPreview {
       counterResearchEnabled: this.counterEnabled,
       counterRecords: this.projectCounters(now),
       counterContinuity: this.continuity.snapshot(now),
+      ...(this.counterEnabled ? {
+        nativeComparison: [...this.comparisons].map(([index, comparison]) => comparison.snapshot(index)),
+      } : {}),
       bankChecks: [...this.bankChecks].flatMap(([deviceIndex, checks]) => [...checks.values()].map(({ latest, lastComplete }) => {
         const project = (packet: PacketCheck) => ({
           ...packet.check,

@@ -44,7 +44,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   private energyReadOnly = false;
 
   private linkedGeneration?: SolarGeneration;
-  private verified?: { at: number; owners: string; credentials: string };
+  private verified?: { at: number; owners: string; credentials: string; members: string[]; scope: object };
   private verifying?: Promise<void>;
   private safetyTimer?: NodeJS.Timeout;
   private changingSource = false;
@@ -74,7 +74,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     this.resetLiveReadingReceipts();
   }
 
-  async reviewLinkedSource(): Promise<Binding> {
+  async reviewLinkedSource(onMembers?: (members: string[]) => void): Promise<Binding> {
     const client = appAuthClientFromSettings(this.homey);
     const error = () => Error(this.homey.__('solar5000.topology'));
     if (!client || !this.energyKnown || this.energyReadOnly || this.isShuttingDown()) throw error();
@@ -82,6 +82,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     const groups = await solarSystems(this, await client.getDeviceList(), this, this.getData().sn);
     if (groups.length !== 1 || !isSupportedStream5000Sn(groups[0].main) || client !== appAuthClientFromSettings(this.homey)) throw error();
     if (groups[0].occupied) throw Error(this.homey.__('original_solar.unavailable'));
+    onMembers?.(groups[0].units.slice().sort());
     return { main: groups[0].main, account };
   }
 
@@ -136,6 +137,20 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     return this.subscribing;
   }
 
+  getSolarComparison(address: string, now: number) {
+    const binding = this.binding();
+    const { verified } = this;
+    if (!binding || !verified?.members.includes(address) || !this.linkedVerified()
+      || this.isShuttingDown() || !this.getAvailable() || this.energyReadOnly || !this.linkedSubscribed) return null;
+    const sample = this.linkedGeneration?.comparison(binding.main, now);
+    const tileKwh = this.getCapabilityValue('meter_power');
+    if (!sample || this.getCapabilityValue('measure_power') !== sample.watts
+      || (tileKwh !== sample.wh / 1000 && tileKwh !== Math.round(sample.wh) / 1000)) return null;
+    return {
+      ...sample, tileKwh, main: binding.main, scope: verified.scope,
+    };
+  }
+
   private linkedVerified(): boolean {
     const v = this.verified;
     if (!v || Date.now() < v.at || Date.now() - v.at >= 2 * VERIFY_MS || v.credentials !== this.credentialsKey()) return false;
@@ -176,11 +191,19 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         }
         const owners = solarContributorKey(this, this);
         const credentials = this.credentialsKey();
-        const found = await this.reviewLinkedSource();
+        let members: string[] = [];
+        const found = await this.reviewLinkedSource((units) => {
+          members = units;
+        });
         if (this.isShuttingDown() || lifecycle !== this.lifecycleGeneration) return;
         if (binding.main !== found.main || binding.account !== found.account || Date.now() < at || Date.now() - at >= VERIFY_MS
           || owners !== solarContributorKey(this, this) || credentials !== this.credentialsKey()) throw Error();
-        this.verified = { at, owners, credentials };
+        const old = this.verified;
+        const scope = old && old.owners === owners && old.credentials === credentials
+          && old.members.join(',') === members.join(',') ? old.scope : {};
+        this.verified = {
+          at, owners, credentials, members, scope,
+        };
       } catch {
         this.verified = undefined;
         if (!this.isShuttingDown()) await this.queueDeviceWork(() => this.invalidateLinked());

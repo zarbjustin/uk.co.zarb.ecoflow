@@ -23,6 +23,11 @@
     .setting-toggle input { width:auto; margin-top:3px; }
     button:disabled { opacity:0.5; cursor:default; }
     .dual-ct-card { border:1px solid #ccc; border-radius:8px; padding:10px; margin:12px 0; overflow-wrap:anywhere; }
+    .dual-ct-native h4 { margin:4px 0 10px; }
+    .dual-ct-native p { margin:7px 0; line-height:1.4; font-size:14px; }
+    .dual-ct-native td { text-align:right; font-variant-numeric:tabular-nums; }
+    .dual-ct-native .native-timing { margin-top:12px; }
+    .dual-ct-native .native-timing p { margin:2px 0; font-size:12px; }
     .dual-ct-card table { width:100%; table-layout:fixed; font-size:12px; border-collapse:collapse; }
     .dual-ct-card th, .dual-ct-card td { padding:5px; border:1px solid #ddd; vertical-align:top; overflow-wrap:anywhere; }
     .secondary-action { background:#eee; color:#333; }
@@ -265,6 +270,7 @@
       var candidateReadAt = 0;
       var candidateCaptureId = null;
       var comparisonSnapshot = null;
+      var nativeComparison = null;
       var comparisonTimer;
       var comparisonNotes = [];
       var candidateAvailability = 'not_loaded';
@@ -321,13 +327,14 @@
             document.getElementById('consentDualCtCandidateExport').checked = false;
             prepareCandidateExport();
             renderComparisonView();
-          });
+          }, nativeComparison);
         if (ttl) comparisonTimer = setTimeout(renderComparisonView, Math.max(1, Math.ceil(ttl)));
       }
       function clearCandidateExport(reason, availability) {
         clearTimeout(candidateExpiry);
         candidateSnapshot = null;
         comparisonSnapshot = null;
+        nativeComparison = null;
         comparisonNotes = [];
         clearTimeout(comparisonTimer);
         document.getElementById('dualCtComparisonState').textContent = '';
@@ -425,6 +432,7 @@
         clearTimeout(candidateExpiry);
         clearTimeout(comparisonTimer);
         comparisonSnapshot = null;
+        nativeComparison = null;
         document.getElementById('dualCtComparisonState').textContent = '';
         previewSnapshot = null;
         candidateSnapshot = null;
@@ -584,6 +592,7 @@
         renderLocalPreview();
         candidateSnapshot = id ? window.EcoFlowDualCtStatus.diagnosticExport(evidence) : null;
         comparisonSnapshot = id ? window.EcoFlowDualCtComparison.comparisonView(evidence, comparisonNotes) : null;
+        nativeComparison = comparisonSnapshot?.counterResearchEnabled ? evidence.diagnosticSnapshot?.nativeComparison : null;
         candidateReadAt = Date.now();
         candidateAvailability = window.EcoFlowDualCtStatus.candidateExportAvailability(evidence, !!candidateSnapshot, !!comparisonSnapshot);
         if (!comparisonSnapshot) document.getElementById('includeDualCtComparison').checked = false;

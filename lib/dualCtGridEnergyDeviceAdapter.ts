@@ -356,10 +356,15 @@ export class DualCtGridEnergyDeviceAdapter {
       if (!await this.guard(generation)) return;
       this.checkPublishedPower(generation); await this.powerClear;
       if (!await this.guard(generation) || this.clearPending) return;
-      if (this.presentation().candidateCapabilities.measure_power === null || !this.publishedPower) {
+      const latest = this.presentation();
+      if (latest.candidateCapabilities.measure_power === null) {
         await this.requestPowerClear(generation);
         this.status = 'waiting_for_fresh_power'; return;
       }
+      // A coalesced refresh may have withdrawn the outgoing source while
+      // setAvailable was pending. Publish the fresh replacement in this loop.
+      if (!this.publishedPower || latest.candidateCapabilities.measure_power !== this.publishedPower.value
+        || latest.host !== this.publishedPower.host || latest.relayQualified !== this.publishedPower.relayQualified) continue;
       return;
     }
     // Keep the last still-fresh committed projection, rather than blanking healthy power.
@@ -397,6 +402,33 @@ export class DualCtGridEnergyDeviceAdapter {
     return {
       status: this.status, active: this.active, valuesIncluded: false, controlsEnabled: false,
     };
+  }
+
+  /** Support reads only the published receipt. Rechecking session authority here can retire a session. */
+  hasFreshDirectProjection(now = Date.now()): boolean {
+    const published = this.publishedPower;
+    return this.current(this.generation) && this.status === 'recent' && !this.clearPending && !this.powerClear
+      && published !== null && published.host === null && now >= published.at && now < published.until;
+  }
+
+  /** Return only the published direct estimate. A pending or rounded-back projection is ambiguous. */
+  counterReference(now: number) {
+    const at = this.publishedPower?.receivedAt;
+    if (!at || !this.hasFreshDirectProjection(now)) return null;
+    const point = this.session.counterReference(at);
+    if (!point || this.port.getCapabilityValue?.('measure_power') !== this.publishedPower?.value
+      || this.port.getCapabilityValue?.('meter_power.imported') !== dualCtHomeyEnergyKwh(point.importedWh)
+      || this.port.getCapabilityValue?.('meter_power.exported') !== dualCtHomeyEnergyKwh(point.exportedWh)) return null;
+    return point;
+  }
+
+  /** A newer unit cache entry is not evidence that Homey has published that reading. */
+  hasPublishedLinkedSample(sample: LinkedGridSample, now: number): boolean {
+    const published = this.publishedPower;
+    return this.current(this.generation) && this.status === 'linked_grid_display' && !this.clearPending && !this.powerClear
+      && published !== null && published.host === sample.host && now >= published.at && now < published.until
+      && published.receivedAt === sample.receivedAt && published.value === sample.watts
+      && published.relayQualified === Boolean(sample.phaseOne);
   }
 
   /** Read-only Flow guard: qualified source and successful current projection, not a cached tile. */

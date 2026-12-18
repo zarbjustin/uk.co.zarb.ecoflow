@@ -197,3 +197,182 @@ test('research capture keeps counter opt-in immutable and rejects late callbacks
   const late=handler;research.stop('account_changed',true);late(frame,'/app/device/property/DUALCTSYNTHETIC01');
   assert.deepEqual(research.previewSnapshot().counterResearch.records,[]);assert.deepEqual(research.snapshot().previewDiagnostics.counterResearch.records,[]);
 });
+
+async function nativeCapture(options={}) {
+  let now=Date.parse('2026-12-17T23:59:59Z'), handler, calls=0, sequence=0;
+  const scope={};
+  const research=new DualCtResearch({previewEnabled:true,counterPreviewEnabled:true,now:()=>now,
+    timeZone:()=> 'Europe/London',
+    counterReference: (sn, clock) => {
+      assert.equal(sn,'DUALCTSYNTHETIC01');assert.equal(clock,now);calls++;
+      return {firmware:'1.0.0.52',wiring:'single_phase',encoding:'explicit_zero',scope,
+        receivedAt:now-200,importedWh:1000+calls*2,exportedWh:12};
+    },
+    list:async()=>[{sn:'DUALCTSYNTHETIC01',shared:false,productName:'421',modelCodes:[{field:'productType',code:421}]}],
+    subscribe:async(_,fn)=>{handler=fn;return true;},unsubscribe:()=>{},timer:()=>1,cancel:()=>{},...options});
+  await research.start();
+  const send=(values=[100,10,90],delivery={},fields=scalar,delta=2000)=>{
+    now+=sequence?delta:0;
+    const children=values.flatMap((n,i)=>n===null?[]:[f([4,6,7][i],n)]);
+    const data=children.length?Buffer.concat([fields,m(773,Buffer.concat(children))]):fields;
+    const bytes=m(1,Buffer.concat([m(1,data),int(6,0),int(8,254),int(9,21),int(14,++sequence)]));
+    handler(bytes,'/app/device/property/DUALCTSYNTHETIC01',{receivedAt:now,receivedMonoMs:now,connectionEpoch:1,
+      retained:false,duplicate:false,isCurrent:()=>true,...delivery});
+    return research.previewSnapshot().diagnosticSnapshot?.nativeComparison?.[0];
+  };
+  return {send,research,calls:()=>calls,advance:ms=>{now+=ms;}};
+}
+
+test('opted-in, same-meter native comparison is local only, crosses midnight and never adds energy',async t=>{
+  const h=await nativeCapture();t.after(()=>h.research.stop());
+  assert.equal(h.send().status,'baseline');
+  const row=h.send([102,10,92]);
+  assert.equal(row.status,'compared');
+  assert.equal(row.interval.boundary,'local_day_changed');
+  assert.equal(row.interval.import.nativeWh,2);
+  assert.equal(row.interval.import.estimatedWh,2);
+  assert.equal(row.interval.import.differenceWh,0);
+  assert.equal(row.interval.export.nativeWh,0);
+  assert.equal(row.interval.endSkewMs,200);
+  assert.equal(row.contributesToEnergy,false);
+  assert.equal(row.verified,false);
+  assert.equal(h.calls(),2);
+  const preview=h.research.previewSnapshot();
+  assert.doesNotMatch(JSON.stringify(preview),/SYNTHETIC|scope":\{|1004/);
+  for(const copy of [h.research.snapshot(),dualCtResearchSnapshot(h.research.snapshot()),comparisonExport(preview),
+    diagnosticExport(preview),compact(h.research.snapshot())]) assert.doesNotMatch(JSON.stringify(copy),/nativeComparison|estimatedWh|differenceWh/);
+  h.research.stop('complete');
+  h.advance(900000);assert.equal(h.research.previewSnapshot().diagnosticSnapshot,null);
+});
+
+test('CT2 user observations allow load, battery exchange or disconnected without assigning a Solar role',()=>{
+  const p=new DualCtPreview(true,true);p.observe(0,payload,ctx);
+  for(const observation of ['load','battery','unused']){
+    const report=comparisonView(view(p),[{deviceIndex:0,bank:'B',observation},{deviceIndex:0,bank:'A',observation}]);
+    assert.equal(report.annotations.length,1);assert.equal(report.annotations[0].bank,'B');
+    assert.equal(report.annotations[0].verified,false);
+    assert.equal(report.contributesToEnergy,false);
+    assert.equal(report.annotations[0].observation,observation);
+    assert.equal(require('../settings/dual-ct-comparison').workingPreview(report).bankRoles.B,'unknown');
+  }
+  p.clear();
+});
+
+test('missing and inconsistent whole records interrupt comparison, while other packets cannot renew it',async t=>{
+  const h=await nativeCapture();t.after(()=>h.research.stop());
+  h.send();
+  const without=h.send([],{},Buffer.concat([scalar,m(997,inner)]));
+  assert.equal(without.status,'baseline');
+  assert.equal(h.calls(),1);
+  assert.equal(h.send([102,null,92]).status,'partial');
+  assert.equal(h.send([104,10,94]).status,'baseline');
+  assert.equal(h.send([106,10,43]).status,'invalid');
+  assert.equal(h.send([108,10,98]).status,'baseline');
+  assert.equal(h.send([10,1,9]).status,'decrease');
+  assert.equal(h.send([10,1,9]).status,'baseline');
+  const last=h.send([10,1,9]);
+  assert.equal(last.decreases,1);
+  assert.equal(last.status,'one_sided');
+  assert.equal(last.interval.import.nativeWh,0);
+  assert.equal(last.interval.import.estimatedWh,2);
+  assert.equal(last.comparisons,1);
+  assert.equal(h.send([1000000,1,999999]).status,'implausible');
+});
+
+test('both opt-ins required and broken references have no effect on retained observations',async t=>{
+  for(const flags of [{previewEnabled:false},{counterPreviewEnabled:false}]){
+    const h=await nativeCapture(flags);t.after(()=>h.research.stop());
+    assert.equal(h.send(),undefined);
+    assert.equal(h.calls(),0);
+  }
+  const broken=await nativeCapture({counterReference(){throw Error('PRIVATE');}});
+  t.after(()=>broken.research.stop());
+  assert.equal(broken.send(),undefined);
+  assert.equal(broken.research.previewSnapshot().diagnosticSnapshot.counterRecords[0].candidates.length,3);
+  assert.equal(broken.research.snapshot().rejectedFrames,0);
+});
+
+test('counter comparisons reject replay, retained, retired, time-shifted and stale deliveries and break on reconnection',async t=>{
+  const h=await nativeCapture();t.after(()=>h.research.stop());
+  h.send();
+  for(const change of [{duplicate:true},{retained:true},{isCurrent:()=>false},{connectionEpoch:0},{receivedAt:1},{receivedMonoMs:-1}]){
+    assert.equal(h.send([102,10,92],change).status,'delivery');
+    assert.equal(h.send().status,'baseline');
+  }
+  const changed=h.send([102,10,92],{connectionEpoch:2});
+  assert.equal(changed.status,'source_changed');assert.equal(changed.interval,undefined);
+  assert.equal(h.send([104,10,94],{connectionEpoch:2,receivedMonoMs:999}).status,'delivery');
+  h.research.stop('account_changed',true);
+  assert.equal(h.research.previewSnapshot().diagnosticSnapshot,null);
+  const g=await nativeCapture();t.after(()=>g.research.stop());
+  g.send();
+  assert.equal(g.send([102,10,92],{},scalar,90000).status,'gap');
+});
+
+test('reverse signed net is valid on export, and direction disagreements are diagnostic only',async t=>{
+  const scope={};let counter=0;
+  const h=await nativeCapture({counterReference:(_,now)=>({scope,receivedAt:now,importedWh:0,exportedWh:counter++,
+    encoding:'explicit_zero',firmware:'1.0.0.41',wiring:'three_phase_community'})});
+  t.after(()=>h.research.stop());
+  h.send([0,10,-10]);
+  const row=h.send([0,11,-11]);
+  assert.equal(row.status,'compared');assert.equal(row.interval.export.nativeWh,1);
+  assert.equal(row.decreases,0);assert.equal(row.wiring,'three_phase_community');
+  const next=h.send([3,11,-8]);
+  assert.equal(next.status,'opposite');assert.equal(next.interval.export.differenceWh,-1);assert.equal(next.interval.import.nativeWh,3);
+  assert.equal(next.verified,false);assert.equal(next.contributesToEnergy,false);
+});
+
+test('a restart, firmware or topology change cannot bridge counters, even with identical observations',async t=>{
+  let point={scope:{},firmware:'1.0.0.41',wiring:'single_phase',encoding:'explicit_zero',importedWh:200,exportedWh:45};
+  const h=await nativeCapture({counterReference:(_,now)=>({...point,receivedAt:now-(point.age||0)})});t.after(()=>h.research.stop());
+  h.send();
+  for(const change of [{scope:{}},{firmware:'1.0.0.52'},{wiring:'three_phase_community'}]){
+    point={...point,...change};
+    const r=h.send();assert.equal(r.status,'source_changed');assert.equal(r.interval,undefined);
+  }
+  assert.equal(h.send().status,'flat');
+  point.age=5000;assert.equal(h.send().status,'no_reference');
+  point.age=0;point.encoding='omitted_zero_candidate';assert.equal(h.send().status,'no_reference');
+  point.encoding='explicit_zero';assert.equal(h.send().status,'baseline');
+  point.exportedWh=0;assert.equal(h.send().status,'decrease');
+});
+
+test('a delayed Homey write must overlap before a comparison, retains one segment and cannot hide a transient reset',async t=>{
+  const scope={};let count=0;
+  const h=await nativeCapture({counterReference:(_,now)=>({scope,receivedAt:now-2000,importedWh:count++*2,exportedWh:0,
+    firmware:'1.0.0.52',wiring:'single_phase',encoding:'explicit_zero'})});
+  t.after(()=>h.research.stop());
+  assert.equal(h.send().status,'baseline');
+  const early=h.send([102,10,92]);
+  assert.equal(early.status,'unaligned');assert.equal(early.interval,undefined);
+  const aligned=h.send([104,10,94]);
+  assert.equal(aligned.status,'compared');assert.equal(aligned.interval.elapsedMs,4000);
+  assert.equal(aligned.interval.import.estimatedWh,4);
+  aligned.interval.import.estimatedWh=777777;
+  assert.equal(h.research.previewSnapshot().diagnosticSnapshot.nativeComparison[0].interval.import.estimatedWh,4);
+  assert.equal(h.send([103,10,93]).status,'decrease');
+  assert.equal(h.send([106,10,96]).status,'baseline');
+});
+
+test('independent meter comparison needs the same circuit and exact endpoints for each direction and source',async t=>{
+  const {compareReference}=require('../scripts/compare-dual-ct-reference.cjs');
+  const h=await nativeCapture();t.after(()=>h.research.stop());
+  h.send();const point=h.send([102,10,92]);
+  const {startAt,endAt}=point.interval;
+  const meter={independent:true,complete:true,reset:false,wiring:'single_phase',circuit:'same_ct1_incomer',
+    unit:'Wh',resolutionWh:0.1,startAt,endAt,import:{startWh:40,endWh:41.5},export:{startWh:7,endWh:7},serial:'NEVER_EXPORT'};
+  const first=compareReference(point,meter);
+  assert.equal(first.import.nativeMinusReferenceWh,0.5);
+  assert.equal(first.import.homeyMinusReferenceWh,null);
+  assert.equal(first.export.referenceWh,0);
+  const earlier=compareReference(point,{...meter,startAt:startAt-200,endAt:endAt-200});
+  assert.equal(earlier.import.nativeMinusReferenceWh,null);
+  assert.equal(earlier.import.homeyMinusReferenceWh,0.5);
+  assert.equal(earlier.hardwareValidated,false);
+  assert.doesNotMatch(JSON.stringify(first),/NEVER_EXPORT|serial|startAt|endAt/);
+  for(const change of [{wiring:'three_phase_community'},{circuit:'downstream'},{reset:true},{complete:false},{independent:false},
+    {endAt:endAt+1},{unit:'kWh'},{import:{startWh:40,endWh:0}},{export:null},{resolutionWh:null}]){
+    assert.equal(compareReference(point,{...meter,...change}).status,'unavailable');
+  }
+});
