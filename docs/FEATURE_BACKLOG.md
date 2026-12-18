@@ -5,6 +5,12 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 2.0.10 qualification · 18 December 2026
+
+1. Review in-place original Solar on a real original linked system. Compare native system PV, Solar watts, verified main, device identity, history, counters and Flow references before and after a natural main change. Check that an old unverified link requires review. A 5000 daylight comparison cannot cover the original system.
+2. Compare direct and labelled relay phase fields through natural gaps. Check availability, source ages and measured import/export intervals. Separate observer connection failures from unavailable-meter samples. Leave physical CT2, mixed generation and three-phase qualification open.
+3. Review the exact archive and CI before any release decision. Confirm real mobile Repair, widgets, pairing and saved Standard and Advanced Flows on upgrade. Require fresh preservation evidence and a 48-hour observation for the selected runtime. No installation or publication is authorised by these notes.
+
 ## 2.0.9 Solar validation · 18 December 2026
 
 After separate approval and preservation checks, compare the existing linked-system tile with independent PV generation over [one daylight interval](STREAM_5000_SOLAR_ENERGY.md). Check a measured zero, gaps, counter continuity and Homey Energy attribution separately. Keep mixed-generation coverage and an in-place conversion on a controlled installation open. Preserve other candidate plans, the exact-runtime 48-hour requirement and the 2.0.8 Flow checks below.

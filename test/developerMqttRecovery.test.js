@@ -303,3 +303,20 @@ test('a status frame without a status cannot clear Solar or refresh its delivery
   assert.deepEqual(online, [false, true]);
   assert.equal(r.broker.getDeliveryDiagnostics(sn).quota.receiptAgeSec, null);
 });
+
+test('Solar support follows the verified reporter and never borrows the retired main subscription', () => {
+  const routes = [];
+  const tile = main => ({
+    getData: () => ({ sn: 'paired-anchor' }),
+    getStoreValue: key => key === 'mainSn' ? 'retired-host' : undefined,
+    getOriginalSolarReporter: () => main,
+  });
+  const report = createSupportSnapshot({
+    drivers: { getDriver: id => ({ getDevices: () => id === 'stream_solar' ? [tile('new-main'), tile(undefined)] : [] }) },
+    app: { getDeveloperDelivery: id => { routes.push(id); return { connected: true }; } },
+  });
+  assert.deepEqual(routes, ['new-main']);
+  assert.equal(report.developerDelivery.length, 1);
+  assert.equal(report.developerDelivery[0].connected, true);
+  assert.doesNotMatch(JSON.stringify(report.developerDelivery), /new-main|retired-host|paired-anchor/);
+});

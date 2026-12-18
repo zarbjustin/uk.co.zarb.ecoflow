@@ -1,5 +1,13 @@
 {
   "original_solar": {
+    "noInput": "Kein PV-Eingang gemeldet",
+    "restoreHelp": "Wenn Ihre ursprünglichen STREAM-Geräte neu verbunden wurden, prüfen Sie vor der Bestätigung Hauptgerät und Anzahl. Nur neue Erzeugung wird gezählt. Zählerstand, Verlauf und Flows bleiben erhalten.",
+    "checkOriginal": "Ursprüngliches STREAM-System prüfen",
+    "useOriginal": "Dieses STREAM-System verwenden",
+    "restored": "System bestätigt. Warten auf aktuelle Solarwerte.",
+    "group": "STREAM-Geräte im System — __count__",
+    "needsReview": "Bitte prüfen Sie das ursprüngliche System unter Reparieren. Der Zählerstand bleibt erhalten.",
+    "waitingInputs": "Warten auf bestätigte Solareingänge.",
     "help": "Dieses Solargerät kann die künftige Erzeugung des verbundenen STREAM 5000-Systems erfassen. Bisherige kWh, Verlauf und Flows bleiben erhalten. Frühere Erzeugung wird nicht nachgetragen.",
     "review": "Verbundenes System prüfen",
     "main": "Geprüftes Hauptgerät mit Endziffern",

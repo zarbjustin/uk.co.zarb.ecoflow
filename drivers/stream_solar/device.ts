@@ -5,6 +5,9 @@ import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevi
 import { perPvWatts, solarPowerWatts } from '../../lib/streamMapping';
 import { integratePositivePower } from '../../lib/energyIntegration';
 import { collectStreamUnits } from '../../lib/streamPairing';
+import {
+  inspectOriginalRoute, ORIGINAL_VERIFY_MS, originalRouteCurrent, OriginalRoute, sameOriginalSelection,
+} from '../../lib/originalSolarRoute';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
 
@@ -37,6 +40,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   private lastReceiptTs = 0;
   private attributionTimer: NodeJS.Timeout | null = null;
   private attributionPending = false;
+  private inputLabels = new Map<string, string>();
   private energyCheckpoint?: EnergyCheckpoint;
   private energySourceSn: string | undefined;
   private energyKnown = false;
@@ -49,6 +53,136 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   private changingSource = false;
   private linkedSubscribed = false;
   private subscribing?: Promise<boolean>;
+
+  // Route changes must never change the owner of the accumulated Wh record.
+  private original?: OriginalRoute;
+  private originalPoll?: Promise<void>;
+  private originalReadRequested = false;
+  private originalAttempt?: number;
+  private originalEpoch?: number;
+  private originalSubscribed = false;
+  private originalStarted = false;
+
+  private originalCurrent(): boolean {
+    return originalRouteCurrent(this, this.original)
+      && (this.energyReadOnly || this.getStoreValue('solarOriginalScope') === this.original?.scope);
+  }
+
+  getOriginalSolarReporter(): string | undefined {
+    return this.originalCurrent() ? this.original?.main : undefined;
+  }
+
+  async reviewOriginalSource(): Promise<OriginalRoute> {
+    if (this.binding() || this.isShuttingDown() || this.energyReadOnly || !this.originalAnchorValid()) {
+      throw Error(this.homey.__('original_solar.unavailable'));
+    }
+    const stamp = this.getStoreValue('solarOriginalScope');
+    if (stamp != null && (typeof stamp !== 'string' || !/^[a-f0-9]{64}$/.test(stamp))) throw Error('Unknown Solar scope');
+    return inspectOriginalRoute(this);
+  }
+
+  async confirmOriginalSource(expected: OriginalRoute): Promise<void> {
+    if (this.changingSource || !originalRouteCurrent(this, expected)) throw Error('Solar selection expired');
+    this.changingSource = true;
+    try {
+      await this.originalPoll;
+      const generation = this.lifecycleGeneration;
+      const route = await this.reviewOriginalSource();
+      if (!sameOriginalSelection(expected, route)) throw Error('Solar group changed');
+      await this.queueDeviceWork(async () => {
+        await this.energyCheckpoint?.flush();
+        if (generation !== this.lifecycleGeneration || !originalRouteCurrent(this, expected)
+          || this.isShuttingDown() || this.binding()) throw Error('Solar review expired');
+        await this.selectOriginal(route, true);
+      });
+      if (generation !== this.lifecycleGeneration || this.original !== route || !this.originalCurrent()) {
+        throw Error('Solar selection interrupted');
+      }
+    } finally {
+      this.changingSource = false;
+    }
+    await this.poll();
+  }
+
+  private originalAnchorValid(): boolean {
+    const stored = this.getStoreValue('mainSn');
+    return Boolean(this.energySourceSn) && (stored == null || sourceSn(stored) === this.energySourceSn);
+  }
+
+  private async withdrawOriginal(reason?: string): Promise<void> {
+    this.original = undefined;
+    this.originalEpoch = undefined;
+    this.originalSubscribed = false;
+    this.unsubscribeSupportedRealtime();
+    this.lastTs = 0;
+    this.lastReceiptTs = 0;
+    this.resetLiveReadingReceipts();
+    if (this.getCapabilityValue('measure_power') !== null) await this.setCapabilityValue('measure_power', null);
+    if (reason) {
+      const message = this.homey.__(reason);
+      await this.setOnlineState(false, message);
+      if (this.getSetting('aggregation_source') !== message || this.getSetting('pv_attribution') !== message) {
+        await this.setSettings({ aggregation_source: message, pv_attribution: message });
+      }
+    }
+  }
+
+  private async selectOriginal(route: OriginalRoute, confirmed = false): Promise<void> {
+    const stamp = this.getStoreValue('solarOriginalScope');
+    const valid = () => !this.isShuttingDown() && !this.binding() && this.originalAnchorValid()
+      && originalRouteCurrent(this, route, ORIGINAL_VERIFY_MS);
+    if (!valid()) throw Error('Solar route changed');
+    const same = stamp == null ? route.main === this.energySourceSn : stamp === route.scope;
+    if ((!same && !confirmed) || (this.energyReadOnly && route.main !== this.energySourceSn)) {
+      await this.withdrawOriginal('original_solar.needsReview');
+      return;
+    }
+    const continuous = this.original && this.originalCurrent() && sameOriginalSelection(this.original, route);
+    if (!continuous) await this.withdrawOriginal();
+    if (!valid()) throw Error('Solar route expired');
+    if (!this.energyReadOnly && stamp !== route.scope) await this.setStoreValue('solarOriginalScope', route.scope);
+    if (!valid()) throw Error('Solar route expired');
+    this.original = route;
+    if (!continuous) await this.showInputs(route.members);
+  }
+
+  private async runOriginalPoll(read: boolean): Promise<void> {
+    if (this.isShuttingDown() || this.changingSource || this.binding()) return;
+    // A verification tick can coincide with a slow user-configured REST poll.
+    // Join the check without losing the scheduled read or adding another one.
+    this.originalReadRequested ||= read;
+    if (!this.originalPoll) {
+      const task = this.pollOriginal().finally(() => {
+        if (this.originalPoll === task) {
+          this.originalPoll = undefined;
+          this.originalReadRequested = false;
+        }
+      });
+      this.originalPoll = task;
+    }
+    await this.originalPoll;
+  }
+
+  private async pollOriginal(): Promise<void> {
+    const lifecycle = this.lifecycleGeneration;
+    const active = () => !this.isShuttingDown() && !this.binding() && lifecycle === this.lifecycleGeneration;
+    const now = Date.now();
+    const elapsed = now - (this.originalAttempt ?? -Infinity);
+    if ((this.original && !this.originalCurrent()) || elapsed < 0 || elapsed >= ORIGINAL_VERIFY_MS) {
+      this.originalAttempt = now;
+      try {
+        const route = await inspectOriginalRoute(this);
+        if (!active()) return;
+        await this.queueDeviceWork(() => this.selectOriginal(route));
+      } catch {
+        if (active()) await this.queueDeviceWork(() => this.withdrawOriginal('original_solar.unavailable'));
+        return;
+      }
+    }
+    if (!active() || !this.originalCurrent() || this.changingSource) return;
+    if (this.originalStarted && !this.originalSubscribed) await this.connectRealtime();
+    if (this.originalReadRequested && active() && this.originalCurrent()) await super.poll();
+  }
 
   private binding(): Binding | undefined {
     return this.getStoreValue('originalSolarBinding');
@@ -112,6 +246,10 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   private startLinkedAccounting(): void {
+    this.original = undefined;
+    this.inputLabels.clear();
+    this.originalEpoch = undefined;
+    if (this.safetyTimer) this.homey.clearInterval(this.safetyTimer);
     this.linkedGeneration = new SolarGeneration(this.generatedWh);
     this.lastTs = 0;
     if (this.attributionTimer) this.homey.clearInterval(this.attributionTimer);
@@ -124,7 +262,12 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   protected async connectRealtime(): Promise<boolean> {
-    if (!this.binding()) return super.connectRealtime();
+    if (!this.binding()) {
+      this.originalStarted = true;
+      if (!this.originalCurrent()) return false;
+      this.originalSubscribed = await super.connectRealtime();
+      return this.originalSubscribed;
+    }
     if (this.subscribing) return this.subscribing;
     if (!this.linkedVerified()) return false;
     this.subscribing = super.connectRealtime().then((attached) => {
@@ -170,7 +313,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   protected async poll(): Promise<void> {
     const binding = this.binding();
     if (!binding) {
-      await super.poll();
+      await this.runOriginalPoll(true);
       return;
     }
     if (this.isShuttingDown()) return;
@@ -258,7 +401,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   protected getReadSn(): string {
-    return sourceSn(this.getStoreValue('mainSn')) || this.getData().sn;
+    return this.original?.main || sourceSn(this.getStoreValue('mainSn')) || this.getData().sn;
   }
 
   protected requiredLiveReadings(): readonly string[] {
@@ -334,6 +477,12 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         if (this.energyKnown && !this.energyReadOnly) this.startLinkedAccounting();
         return;
       }
+      // A long custom REST interval must not let the verified reporting route expire.
+      this.safetyTimer = this.homey.setInterval(() => {
+        if (!this.binding() && !this.isShuttingDown() && (this.getSetting('poll_interval') as number) > 60) {
+          this.runOriginalPoll(false).catch(() => this.error('Solar verification failed'));
+        }
+      }, ORIGINAL_VERIFY_MS);
       // Startup and timer work share Base's drain, including already-started SDK writes.
       await this.refreshAttributionSettings().catch((e) => this.error('refresh PV attribution', e));
       if (this.isShuttingDown()) return;
@@ -356,17 +505,27 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
       return;
     }
     if (context?.accountingDiscontinuity) this.lastTs = 0;
-    if (!this.energySourceSn
-      || sourceSn(this.getReadSn()) !== this.energySourceSn
-      || (context?.sourceSn !== undefined && sourceSn(context.sourceSn) !== this.energySourceSn)) {
+    if (!this.originalAnchorValid() || !this.originalCurrent()) {
+      this.lastTs = 0;
+      if (this.original) await this.withdrawOriginal('original_solar.unavailable');
+      return;
+    }
+    if (context?.sourceSn !== undefined && sourceSn(context.sourceSn) !== sourceSn(this.getReadSn())) {
       this.lastTs = 0;
       return;
     }
+    const delivery = context?.mqttDelivery;
+    if (delivery && (delivery.retained || delivery.duplicate || delivery.isCurrent?.() === false)) return;
+    if (delivery?.connectionEpoch !== undefined) {
+      if (this.originalEpoch !== undefined && this.originalEpoch !== delivery.connectionEpoch) this.lastTs = 0;
+      this.originalEpoch = delivery.connectionEpoch;
+    }
     const raw = solarPowerWatts(quota);
-    if (raw !== undefined) {
+    if (raw !== undefined || Object.prototype.hasOwnProperty.call(quota, 'powGetPvSum')) {
       const wallNow = Date.now();
       const now = context?.receivedAt ?? wallNow;
-      if (!Number.isFinite(now) || now <= 0 || now > wallNow) {
+      if (!Number.isFinite(now) || now <= 0 || now > wallNow
+        || (this.original && wallNow - now > STREAM_LIVE_TTL_MS)) {
         this.lastTs = 0;
         return;
       }
@@ -378,7 +537,13 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
       this.lastReceiptTs = now;
       const dtMs = this.lastTs > 0 && now - this.lastTs <= STREAM_LIVE_TTL_MS ? now - this.lastTs : 0;
       this.lastTs = now;
-      const power = Math.max(0, raw); // solar must be non-negative when generating
+      if (raw === undefined || raw < 0 || raw > 100000) {
+        this.lastTs = 0;
+        this.resetLiveReadingReceipts();
+        await this.setCapabilityValue('measure_power', null);
+        return;
+      }
+      const power = raw;
       if (this.energyReadOnly) {
         this.lastTs = 0;
         await this.applyLiveReading('measure_power', power, now);
@@ -407,11 +572,19 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   protected async onTeardown(): Promise<void> {
+    this.original = undefined;
+    this.originalPoll = undefined;
+    this.originalStarted = false;
+    this.originalReadRequested = false;
+    this.originalEpoch = undefined;
+    this.originalSubscribed = false;
+    this.originalAttempt = undefined;
     this.verified = undefined;
     this.linkedSubscribed = false;
     this.linkedGeneration?.invalidate();
     if (this.safetyTimer) this.homey.clearInterval(this.safetyTimer);
     this.safetyTimer = undefined;
+    this.inputLabels.clear();
     this.stopLiveReadings();
     if (this.attributionTimer) this.homey.clearInterval(this.attributionTimer);
     this.attributionTimer = null;
@@ -420,24 +593,38 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     await this.energyCheckpoint?.close();
   }
 
+  private groupLabel(count: number): string {
+    return this.homey.__('original_solar.group', { count: String(count) });
+  }
+
   private async refreshAttributionSettings(): Promise<void> {
     if (this.binding()) return;
     const generation = this.lifecycleGeneration;
+    if (this.originalStarted && !this.originalCurrent()) return;
     const mainSn = this.getReadSn();
-    const units = (await collectStreamUnits(this.client)).filter((u) => u.mainSn === mainSn);
-    if (this.isShuttingDown() || generation !== this.lifecycleGeneration || mainSn !== this.getReadSn()) return;
-    const lines = units.map((u, idx) => {
+    const current = this.original;
+    const units = await collectStreamUnits(this.client);
+    if (this.isShuttingDown() || generation !== this.lifecycleGeneration || mainSn !== this.getReadSn()
+      || (current && (!this.originalCurrent() || current !== this.original))) return;
+    this.inputLabels.clear();
+    units.forEach((u, idx) => {
       const name = u.device.deviceName || `STREAM Unit ${idx + 1}`;
       const pv: string[] = [];
       for (let i = 1; i <= 4; i += 1) {
         const watts = perPvWatts(u.quota, i);
         if (watts !== undefined) pv.push(`PV${i} ${Math.round(watts)} W`);
       }
-      return `${name}: ${pv.length ? pv.join(', ') : 'no PV input reported'}`;
+      this.inputLabels.set(u.device.sn, `${name}: ${pv.length ? pv.join(', ') : this.homey.__('original_solar.noInput')}`);
     });
+    await this.showInputs(current?.members || units.filter((u) => u.mainSn === mainSn).map((u) => u.device.sn));
+  }
+
+  private async showInputs(members: string[]): Promise<void> {
+    const lines = members.map((sn) => this.inputLabels.get(sn)).filter(Boolean);
+    const count = members.length;
     await this.setSettings({
-      aggregation_source: `Whole STREAM system (${units.length || 1} unit${units.length === 1 ? '' : 's'})`,
-      pv_attribution: lines.length ? lines.join('\n') : 'No STREAM units found for this system yet.',
+      aggregation_source: count ? this.groupLabel(count) : this.homey.__('original_solar.waitingInputs'),
+      pv_attribution: lines.length ? lines.join('\n') : this.homey.__('original_solar.waitingInputs'),
     }).catch((e) => this.error('set PV attribution settings', e));
   }
 };

@@ -1,0 +1,82 @@
+{
+  "commits": {
+    "2.0.1": "b638c2e5a668d7081a4d35840feb286342226263",
+    "2.0.6": "a9dd131b594eb307f8fba4dc912b947cbd89208d"
+  },
+  "id": "uk.co.zarb.ecoflow",
+  "permissions": ["homey:manager:geolocation"],
+  "drivers": {
+    "smartmeter": {"class":"sensor","energy":{"cumulative":true,"cumulativeImportedCapability":"meter_power.imported","cumulativeExportedCapability":"meter_power.exported"},"capabilities":["measure_power","smartmeter_power_grid","smartmeter_power_import","smartmeter_power_export","meter_power.imported","meter_power.exported"],"settings":[["meter_source","dropdown"],["poll_interval","number"],["property_meter_role","dropdown"]]},
+    "smartmeter_dual_ct_energy": {"class":"sensor","energy":{"cumulative":true,"cumulativeImportedCapability":"meter_power.imported","cumulativeExportedCapability":"meter_power.exported"},"capabilities":["measure_power","meter_power.imported","meter_power.exported","dual_ct_preview_power.a_p1","dual_ct_preview_voltage.a_p1","dual_ct_preview_current.a_p1","dual_ct_preview_power.a_p2","dual_ct_preview_voltage.a_p2","dual_ct_preview_current.a_p2","dual_ct_preview_power.a_p3","dual_ct_preview_voltage.a_p3","dual_ct_preview_current.a_p3","dual_ct_preview_power.b_p1","dual_ct_preview_voltage.b_p1","dual_ct_preview_current.b_p1","dual_ct_preview_power.b_p2","dual_ct_preview_voltage.b_p2","dual_ct_preview_current.b_p2","dual_ct_preview_power.b_p3","dual_ct_preview_voltage.b_p3","dual_ct_preview_current.b_p3","dual_ct_preview_net.b"],"settings":[["paired_mode_summary","label"],["display_ct1","dropdown"],["ct2_flow_import_sign","dropdown"],["display_ct2","dropdown"],["property_meter_role","dropdown"]]},
+    "smartmeter_dual_ct_preview": {"class":"other","energy":null,"capabilities":["dual_ct_preview_status","dual_ct_preview_age","dual_ct_preview_net.a","dual_ct_preview_net_status.a","dual_ct_preview_net.b","dual_ct_preview_net_status.b","dual_ct_preview_power.a_p1","dual_ct_preview_voltage.a_p1","dual_ct_preview_current.a_p1","dual_ct_preview_power.a_p2","dual_ct_preview_voltage.a_p2","dual_ct_preview_current.a_p2","dual_ct_preview_power.a_p3","dual_ct_preview_voltage.a_p3","dual_ct_preview_current.a_p3","dual_ct_preview_power.b_p1","dual_ct_preview_voltage.b_p1","dual_ct_preview_current.b_p1","dual_ct_preview_power.b_p2","dual_ct_preview_voltage.b_p2","dual_ct_preview_current.b_p2","dual_ct_preview_power.b_p3","dual_ct_preview_voltage.b_p3","dual_ct_preview_current.b_p3","dual_ct_preview_total.a","dual_ct_preview_total.b","dual_ct_preview_fields.a_power","dual_ct_preview_fields.a_voltage","dual_ct_preview_fields.a_current","dual_ct_preview_fields.b_power","dual_ct_preview_fields.b_voltage","dual_ct_preview_fields.b_current","dual_ct_preview_counters","dual_ct_preview_trends"],"settings":[["preview_enabled","checkbox"],["ct1_role","dropdown"],["ct2_role","dropdown"],["display_ct1","dropdown"],["display_ct2","dropdown"],["display_diagnostics","dropdown"]]},
+    "stream": {"class":"battery","energy":{"homeBattery":true,"meterPowerImportedCapability":"meter_power.charged","meterPowerExportedCapability":"meter_power.discharged"},"capabilities":["measure_battery","battery_charging_state","operating_mode","backup_reserve_soc","charge_limit","discharge_limit","feed_in_control","measure_power.load","measure_power.pv","measure_power.grid","measure_power","charge_remaining","discharge_remaining","meter_power.charged","meter_power.discharged","measure_power.pv1","measure_power.pv2","measure_power.pv3","measure_power.pv4","measure_power.schuko1","measure_power.schuko2","measure_power.from_pv","measure_power.from_battery","measure_power.from_grid","measure_temperature","measure_voltage","battery_soh","battery_cycles","alarm_generic"],"settings":[["use_5000_reporter_trial","checkbox"],["poll_interval","number"],["enable_history","checkbox"],["history_prefix","text"],["solar_forecast","checkbox"],["solar_factor","number"],["price_unit","text"],["installed_capacity_kwh","number"],["discharge_efficiency_percent","number"]]},
+    "stream_5000_solar": {"class":"solarpanel","energy":{"meterPowerExportedCapability":"meter_power"},"capabilities":["measure_power","meter_power"],"settings":[]},
+    "stream_5000_system": {"class":"battery","energy":{"homeBattery":true,"meterPowerImportedCapability":"meter_power.charged","meterPowerExportedCapability":"meter_power.discharged"},"capabilities":["measure_battery","battery_charging_state","measure_power","meter_power.charged","meter_power.discharged","measure_power.load","measure_power.grid","measure_power.grid_import","measure_power.grid_export","measure_temperature","battery_soh"],"settings":[["reserve_request_enabled","checkbox"],["installed_capacity_kwh","number"],["discharge_efficiency_percent","number"],["model","label"],["serial_number","label"],["unavailable_after","number"],["diagnostic_capture_next","checkbox"],["experimental_notice","label"]]},
+    "stream_5000_unit": {"class":"battery","energy":{"batteries":["INTERNAL"]},"capabilities":["measure_battery","battery_charging_state","stream_unit_power_battery_flow","stream_5000_reading_status","measure_power.load","measure_power.grid","measure_power.grid_import","measure_power.grid_export","measure_temperature","battery_soh"],"settings":[["reserve_request_enabled","checkbox"],["model","label"],["serial_number","label"],["reading_scope","label"],["unavailable_after","number"],["diagnostic_capture_next","checkbox"],["experimental_notice","label"]]},
+    "stream_ac5000": {"class":"battery","energy":{"batteries":["INTERNAL"]},"capabilities":["measure_battery","battery_charging_state","stream_unit_power_battery_flow","stream_5000_reading_status","measure_power.load","measure_power.grid","measure_power.grid_import","measure_power.grid_export","measure_temperature","battery_soh"],"settings":[["reserve_request_enabled","checkbox"],["model","label"],["serial_number","label"],["reading_scope","label"],["unavailable_after","number"],["diagnostic_capture_next","checkbox"],["experimental_notice","label"]]},
+    "stream_micro": {"class":"solarpanel","energy":{"meterPowerExportedCapability":"meter_power"},"capabilities":["measure_power","stream_micro_power_solar","meter_power","measure_power.pv1","stream_micro_power_pv1","measure_power.pv2","stream_micro_power_pv2","measure_power.grid","stream_micro_power_grid_feed"],"settings":[["poll_interval","number"]]},
+    "stream_socket": {"class":"socket","energy":null,"capabilities":["onoff","measure_power"],"settings":[["poll_interval","number"]]},
+    "stream_solar": {"class":"solarpanel","energy":{"meterPowerExportedCapability":"meter_power"},"capabilities":["measure_power","meter_power"],"settings":[["poll_interval","number"],["aggregation_source","text"],["pv_attribution","text"]]},
+    "stream_unit": {"class":"battery","energy":{"batteries":["INTERNAL"]},"capabilities":["measure_battery","battery_charging_state","operating_mode","stream_unit_power_battery_flow","measure_power.load","stream_unit_power_grid","stream_unit_power_solar","stream_unit_power_from_solar","stream_unit_power_from_battery","stream_unit_power_from_grid","onoff.ac1","onoff.ac2","stream_unit_power_ac1","stream_unit_power_ac2","backup_reserve_soc","charge_limit","discharge_limit","feed_in_control","charge_remaining","discharge_remaining","stream_unit_power_pv1","stream_unit_power_pv2","stream_unit_power_pv3","stream_unit_power_pv4","measure_temperature","battery_soh","battery_cycles"],"settings":[["model","label"],["serial_number","label"],["system_role","label"],["power_source","label"],["ac_output","label"],["poll_interval","number"]]}
+  },
+  "flow": {
+    "triggers": {
+      "battery_level_crossed": [[["device","device","driver_id=stream",[]],["direction","dropdown","",["above","below"]],["level","number","",[]]],[["battery","number"]]],
+      "charging_started": [[["device","device","driver_id=stream",[]]],[["power","number"]]],
+      "coordination_assessment_changed": [[],[["state","string"],["reason","string"]]],
+      "coordination_readings_changed": [[],[["availability","string"],["reason","string"]]],
+      "device_came_online": [[["device","device","driver_id=stream",[]]],[]],
+      "device_went_offline": [[["device","device","driver_id=stream",[]]],[]],
+      "discharging_started": [[["device","device","driver_id=stream",[]]],[["power","number"]]],
+      "fault_cleared": [[["device","device","driver_id=stream",[]]],[]],
+      "fault_raised": [[["device","device","driver_id=stream",[]]],[["source","string"],["code","number"]]],
+      "grid_export_above": [[["device","device","driver_id=stream",[]],["watts","number","",[]]],[["power","number"]]],
+      "grid_export_started": [[["device","device","driver_id=stream",[]]],[["power","number"]]],
+      "grid_import_above": [[["device","device","driver_id=stream",[]],["watts","number","",[]]],[["power","number"]]],
+      "grid_import_started": [[["device","device","driver_id=stream",[]]],[["power","number"]]],
+      "grid_power_changed": [[["device","device","driver_id=stream",[]]],[["power","number"]]],
+      "operating_mode_changed": [[["device","device","driver_id=stream",[]]],[["mode","string"]]],
+      "smartmeter_dual_ct_power_below_sustained": [[["device","device","driver_id=smartmeter_dual_ct_energy",[]],["channel","dropdown","",["ct1","ct2"]],["direction","dropdown","",["import","export"]],["watts","number","",[]],["seconds","number","",[]],["hysteresis","number","",[]],["cooldown","number","",[]]],[["channel","string"],["direction","string"],["power","number"],["grid_power","number"]]],
+      "smartmeter_grid_power_sustained": [[["device","device","driver_id=smartmeter_dual_ct_energy",[]],["direction","dropdown","",["import","export"]],["watts","number","",[]],["seconds","number","",[]],["hysteresis","number","",[]],["cooldown","number","",[]]],[["direction","string"],["power","number"],["grid_power","number"]]],
+      "solar_power_changed": [[["device","device","driver_id=stream",[]]],[["power","number"]]],
+      "stream_unit_battery_level_crossed": [[["device","device","driver_id=stream_unit",[]],["direction","dropdown","",["above","below"]],["level","number","",[]]],[["battery","number"]]],
+      "stream_unit_charging_started": [[["device","device","driver_id=stream_unit",[]]],[["power","number"]]],
+      "stream_unit_discharging_started": [[["device","device","driver_id=stream_unit",[]]],[["power","number"]]]
+    },
+    "conditions": {
+      "battery_soc": [[["device","device","driver_id=stream",[]],["direction","dropdown","",["above","below"]],["level","number","",[]]],[]],
+      "charging_from_solar": [[["device","device","driver_id=stream",[]]],[]],
+      "coordination_circuit_power_sustained": [[["role","dropdown","",["solar_inverter","hybrid_inverter","load"]],["direction","dropdown","",["to_house","from_house"]],["watts","number","",[]],["seconds","number","",[]]],[]],
+      "coordination_external_priority": [[],[]],
+      "coordination_grid_export_sustained": [[["watts","number","",[]],["seconds","number","",[]]],[]],
+      "coordination_readings_current": [[],[]],
+      "electricity_price": [[["device","device","driver_id=stream",[]],["direction","dropdown","",["above","below"]],["price","number","",[]]],[]],
+      "electricity_price_negative": [[["device","device","driver_id=stream",[]]],[]],
+      "feed_in_enabled": [[["device","device","driver_id=stream",[]]],[]],
+      "is_charging": [[["device","device","driver_id=stream",[]]],[]],
+      "is_exporting": [[["device","device","driver_id=stream",[]]],[]],
+      "operating_mode_is": [[["device","device","driver_id=stream",[]],["mode","dropdown","",["self_powered","ai","scheduled","tou"]]],[]],
+      "smartmeter_grid_power_above": [[["device","device","driver_id=smartmeter|smartmeter_dual_ct_energy",[]],["direction","dropdown","",["import","export"]],["watts","number","",[]]],[]],
+      "solar_forecast_today": [[["device","device","driver_id=stream",[]],["direction","dropdown","",["above","below"]],["kwh","number","",[]]],[]],
+      "solar_forecast_tomorrow": [[["device","device","driver_id=stream",[]],["direction","dropdown","",["above","below"]],["kwh","number","",[]]],[]],
+      "solar_power_above": [[["device","device","driver_id=stream",[]],["watts","number","",[]]],[]],
+      "solar_power_below": [[["device","device","driver_id=stream",[]],["watts","number","",[]]],[]],
+      "stream_5000_mode_is": [[["device","device","driver_id=stream_5000_system|stream_5000_unit|stream_ac5000",[]],["mode","dropdown","",["self_powered","intelligent_plus","custom"]]],[]],
+      "stream_5000_reading_current": [[["device","device","driver_id=stream_5000_system|stream_5000_unit|stream_ac5000",[]],["field","dropdown","",["soc","state","power"]],["role","dropdown","",["unit","system"]]],[]],
+      "stream_5000_reserve_enabled": [[["device","device","driver_id=stream_5000_system|stream_5000_unit|stream_ac5000",[]]],[]]
+    },
+    "actions": {
+      "prepare_for_cheap_import": [[["device","device","driver_id=stream",[]],["reserve","number","",[]]],[]],
+      "prepare_for_peak_export": [[["device","device","driver_id=stream",[]],["reserve","number","",[]]],[]],
+      "refresh_now": [[["device","device","driver_id=stream",[]]],[]],
+      "release_for_export": [[["device","device","driver_id=stream",[]]],[]],
+      "set_backup_reserve": [[["device","device","driver_id=stream",[]],["level","number","",[]]],[]],
+      "set_charge_limit": [[["device","device","driver_id=stream",[]],["level","range","",[]]],[]],
+      "set_discharge_limit": [[["device","device","driver_id=stream",[]],["level","range","",[]]],[]],
+      "set_electricity_price": [[["device","device","driver_id=stream",[]],["price","number","",[]]],[]],
+      "set_feed_in": [[["device","device","driver_id=stream",[]],["state","dropdown","",["on","off"]]],[]],
+      "set_operating_mode": [[["device","device","driver_id=stream",[]],["mode","dropdown","",["self_powered","ai","scheduled","tou"]]],[]],
+      "stream_5000_request_backup_reserve": [[["device","device","driver_id=stream_5000_unit|stream_ac5000|stream_5000_system",[]],["percent","number","",[]]],[]]
+    }
+  }
+}

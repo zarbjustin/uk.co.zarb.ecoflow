@@ -32,6 +32,12 @@ Homey can display all four original STREAM modes. The **Set operating mode** act
 
 The Home Battery supplies the installation’s battery totals. Unit Monitors are optional and add no second battery to Homey Energy. Skip Solar if another Energy device already counts the same panels.
 
+### Original STREAM Solar after relinking
+
+Keep the existing Solar tile to retain its kWh, Insights history and Flows. If the same verified group of original units changes main, the tile follows the new main. When Homey cannot confirm that the group is unchanged, open the tile’s **Repair → Check original STREAM system**. Check the main unit suffix and number of units in EcoFlow. Confirm only if they match the system that owns this tile. Another Solar device already counting the same system must be resolved first.
+
+Only future generation counts. Missing readings stay unknown and the first fresh report starts a new interval. A STREAM 5000 conversion is a separate choice.
+
 ### STREAM 5000 Solar
 
 Pair **STREAM 5000 Solar** once per linked installation for EcoFlow’s reported system PV watts and estimated kWh from fresh readings. Pairing uses the app account and saved Developer API keys to resolve the reporting main. Linkage alone does not establish that a particular panel or third-party inverter is included in EcoFlow’s total. Per-unit, string and relayed measurements are never added to it. Missing generation stays unknown.

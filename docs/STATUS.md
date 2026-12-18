@@ -1,5 +1,12 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 18 December 2026 — Sprints 8–10, local 2.0.10
+
+- Original Solar keeps its paired anchor, precise Wh record and existing capabilities. `lib/originalSolarRoute.ts` and `lib/stream5000SolarSystems.ts` use fresh ownership and contributor checks. `drivers/stream_solar/device.ts` binds REST and MQTT to a single verified main, stores a digest of the original group separately, clears old watts at a source boundary and preserves history. A previous main that joined a different group, ambiguous ownership or an unrecognised group cannot silently move the balance. Review and confirm the same system in place with `drivers/stream_solar/driver.ts` and `repair/linked_solar.html`. The separate STREAM 5000 confirmation remains explicit. `lib/supportSnapshot.ts` follows the selected reporter.
+- `lib/dualCtGridEnergyDeviceAdapter.ts` withholds unprojected phase samples. `lib/dualCtMonitor.ts`, `lib/dualCtEnergyDetails.ts` and the Energy driver reconcile phase fields from one numeric snapshot and the published same-meter relay. Preserve direct-only grid accounting, trigger eligibility, five-second expiry, optional CT2 and three-phase restrictions. The replay proves a display mismatch is possible, without establishing the cause of individual field interruptions.
+- `test/originalSolarRoute.test.js`, the Solar Repair browser suite, developer MQTT, Dual CT driver and adapter suites cover relinking, source and account changes, missing samples, failed saves and in-flight delivery. `test/storeUpgrade.test.js` compares the public 2.0.1 and 2.0.6 contracts, including 12 driver identities and all 52 saved card IDs. Scheduled and Time-of-use actions remain saved but stop at the affected card. Set these modes in EcoFlow.
+- Engineering evidence only. No physical upgrade, ledger acceptance, counter backfill, tester contact, submission or change of store channel.
+
 ## 18 December 2026 — 2.0.9 Solar interval checks
 
 - Both 2.0.7 and 2.0.8 reproduced the same defects in synthetic replays. A queued converted Solar report added 20 Wh instead of 5 Wh. Changing the verified members with the same main could add 2.75 Wh across the change on either system tile.

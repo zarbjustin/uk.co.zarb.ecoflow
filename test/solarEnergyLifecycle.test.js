@@ -58,6 +58,7 @@ function harness(store = {}, values = {}) {
   const timers = new Map();
   let nextTimer = 0;
   device.homey = {
+    __: key => key,
     settings: { get: key => ['accessKey', 'secretKey'].includes(key) ? 'synthetic-offline' : undefined },
     app: { subscribeRealtime: async () => {}, unsubscribeRealtime() {} },
     setTimeout: fn => { timers.set(++nextTimer, fn); return nextTimer; },
@@ -66,6 +67,10 @@ function harness(store = {}, values = {}) {
     clearInterval: id => timers.delete(id),
   };
   device.client = new OfflineClient();
+  // These counter-only cases inject readings directly. Real route checks,
+  // subscription replacement and recovery run in originalSolarRoute.test.js.
+  device.originalCurrent = () => true;
+  device.pollOriginal = async () => {};
   device.poll = async () => {};
   device.setOnlineState = async () => {};
   return { device, timers };
@@ -497,7 +502,7 @@ test('solar teardown owns pending startup SDK and attribution work before a new 
     hold.resolve();
     await Promise.all([oldStart, stopping, newStart]);
     assert.equal(device.settingsWrites.length, 1);
-    assert.equal(timers.size, 4);
+    assert.equal(timers.size, 5);
     await device.onUninit();
     assert.equal(timers.size, 0);
     delete OfflineClient.discover;

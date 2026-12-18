@@ -144,7 +144,13 @@ function developerDelivery(homey: any) {
         try {
           // Match the realtime route. A meter's linked REST host can be different.
           let { sn } = device.getData();
-          if (driverId === 'stream_solar') sn = device.getStoreValue('originalSolarBinding')?.main || device.getStoreValue('mainSn') || sn;
+          if (driverId === 'stream_solar') {
+            const linked = device.getStoreValue('originalSolarBinding')?.main;
+            // Unverified original tiles have no current reporter. Looking up
+            // the old main could attribute a sibling's healthy subscription.
+            sn = linked || (typeof device.getOriginalSolarReporter === 'function'
+              ? device.getOriginalSolarReporter() : device.getStoreValue('mainSn') || sn);
+          }
           if (driverId === 'stream_5000_solar') sn = device.getStoreValue('solarSystemMain');
           if (!sn) return []; // Legacy unit Solar uses the app-account broker.
           const info = homey.app?.getDeveloperDelivery?.(sn);

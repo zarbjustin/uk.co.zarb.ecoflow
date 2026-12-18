@@ -110,7 +110,9 @@ export class DualCtGridEnergyDeviceAdapter {
     const view = this.session.view();
     if (view.candidateCapabilities.measure_power !== null || view.candidateCapabilities['meter_power.imported'] === null) return null;
     const sample = this.readLinked?.(view.projectionNow);
-    return sample?.phaseOne?.meter === meter && sample.host === this.publishedPower?.host ? sample.phaseOne : null;
+    return sample?.phaseOne?.meter === meter && this.session.acceptsRelayedPowerFrom(meter)
+      && this.hasPublishedLinkedSample(sample, view.projectionNow)
+      ? { ...sample.phaseOne, receivedAt: sample.receivedAt } : null;
   }
 
   private powerSourceStillCurrent(generation: number, previous: { host: string | null; relayQualified: boolean }): boolean {

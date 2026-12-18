@@ -1,5 +1,13 @@
 {
   "original_solar": {
+    "noInput": "No PV input reported",
+    "restoreHelp": "If your original STREAM units were relinked, check the main unit and group size before confirming. Only future generation is counted. Your existing kWh, history and Flows stay on this tile.",
+    "checkOriginal": "Check original STREAM system",
+    "useOriginal": "Use this STREAM system",
+    "restored": "System confirmed. Waiting for fresh solar readings.",
+    "group": "STREAM units in system — __count__",
+    "needsReview": "Solar membership has changed or needs confirmation. Review the original system in Repair. Your kWh total is kept.",
+    "waitingInputs": "Waiting for verified solar inputs.",
     "help": "Use future generation from the linked STREAM 5000 system on this Solar device. Your existing kWh, history and Flows are kept. Earlier generation is not added.",
     "review": "Check linked system",
     "main": "Verified system main ending in",

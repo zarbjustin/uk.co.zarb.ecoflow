@@ -1873,3 +1873,39 @@ for (const threePhase of [false, true]) {
     if (threePhase) assert.equal(d.getDualCtCommunityFeedback().hardwareValidated, false);
   });
 }
+
+test('an active same-meter relay replaces older CT1 details together and never leads the published Power tile', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => '1.0.0.52');
+  const host = 'ES21HOUSE0001';
+  let sample;
+  const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => sample };
+  d.resolveLinkedHost = async () => host;
+  d.homey.drivers = { getDriver: () => ({ getDevices: () => [unit] }) };
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const power = 'dual_ct_preview_power.a_p1';
+  const direct = async watts => { d.subscriptions[0](payload(watts, false), '/app/device/property/' + sn); await settle(); };
+  const tick = async () => { [...d.timers.values()].find(x => x.interval).fn(); await settle(); };
+  const linked = watts => ({ host, watts, receivedAt: now, until: now + 5000, phaseOne: { meter: sn, power: watts } });
+  now += 100; await direct(600);
+  const checkpoint = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  assert.equal(d.getCapabilityValue(power), 600);
+  now += 4999; sample = linked(-200); await tick();
+  assert.equal(d.getCapabilityValue(power), 600);
+  now++; await tick();
+  assert.equal(d.getCapabilityValue('measure_power'), -200);
+  assert.equal(d.getCapabilityValue(power), -200);
+  assert.throws(() => d.gridPowerAbove('export', 0));
+  now++; sample = linked(100);
+  assert.equal(d.adapter.currentLinkedPhaseOne(sn), null, 'a new cache entry has not been projected yet');
+  await tick();
+  assert.equal(d.getCapabilityValue('measure_power'), 100);
+  assert.equal(d.getCapabilityValue(power), 100);
+  now += 100; await direct(500);
+  assert.equal(d.getCapabilityValue('measure_power'), 100, 'boundary report cannot resume direct billing');
+  now += 1000; await direct(400);
+  assert.equal(d.getCapabilityValue('measure_power'), 400);
+  assert.equal(d.getCapabilityValue(power), 400);
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), checkpoint);
+});

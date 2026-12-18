@@ -1,5 +1,13 @@
 {
   "original_solar": {
+    "noInput": "Geen PV-ingang gemeld",
+    "restoreHelp": "Zijn je oorspronkelijke STREAM-apparaten opnieuw gekoppeld? Controleer het hoofdapparaat en het aantal voor je bevestigt. Alleen nieuwe opwekking telt mee. Je kWh-stand, geschiedenis en Flows blijven behouden.",
+    "checkOriginal": "Oorspronkelijk STREAM-systeem controleren",
+    "useOriginal": "Dit STREAM-systeem gebruiken",
+    "restored": "Systeem bevestigd. Wachten op nieuwe zonnemetingen.",
+    "group": "STREAM-apparaten in systeem — __count__",
+    "needsReview": "Controleer het oorspronkelijke systeem via Repareren. Je kWh-stand blijft behouden.",
+    "waitingInputs": "Wachten op bevestigde zonne-ingangen.",
     "help": "Gebruik dit zonneapparaat voor toekomstige opwekking van het gekoppelde STREAM 5000-systeem. Bestaande kWh, geschiedenis en Flows blijven behouden. Eerdere opwekking wordt niet achteraf toegevoegd.",
     "review": "Gekoppeld systeem controleren",
     "main": "Geverifieerde hoofdeenheid eindigt op",

@@ -513,3 +513,22 @@ test('a direct recovery during a delayed relay availability write is published b
   assert.equal(h.adapter.currentPower(), 300);
   assert.equal(h.saved().importedWh, 0);
 });
+
+test('phase detail rejects net-only, superseded and expired relay projections, including a same-value replacement', async t => {
+  let sample = { host: 'ES21HOUSE0001', watts: 300, receivedAt: 1000, until: 6000 };
+  const h = harness(false, 5000, () => sample, { ...contract, singlePhaseOnly: true });
+  t.after(() => h.adapter.close());
+  await h.adapter.start();
+  const read = () => h.adapter.currentLinkedPhaseOne(scope.device);
+  sample = { ...sample, phaseOne: { meter: scope.device, power: 300 } };
+  assert.equal(read(), null);
+  await h.adapter.refresh();
+  assert.equal(read().power, 300);
+  h.now(2000);
+  sample = { ...sample, receivedAt: 2000, until: 7000, phaseOne: { ...sample.phaseOne, current: 1 } };
+  assert.equal(read(), null);
+  await h.adapter.refresh();
+  assert.equal(read().current, 1);
+  h.now(7000);
+  assert.equal(read(), null);
+});

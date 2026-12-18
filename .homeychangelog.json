@@ -1,4 +1,9 @@
 {
+  "2.0.10": {
+    "en": "STREAM Solar follows verified main changes. Review links in Repair. Dual CT aligns phase and relay watts. Set Scheduled and Time-of-use in EcoFlow. Saved actions for these modes stop.",
+    "de": "STREAM Solar folgt dem Hauptgerät. Alte Zuordnung unter Reparieren prüfen. Dual CT zeigt passende Phasenwerte. Zeitpläne und Zeittarife in EcoFlow einstellen. Alte Aktionen dafür stoppen.",
+    "nl": "STREAM Solar volgt het hoofdapparaat. Gebruik Repareren na opnieuw koppelen. Dual CT toont bijpassende fasewaarden. Stel planning en tijdtarief in EcoFlow in. Oude acties hiervoor stoppen."
+  },
   "2.0.9": {
     "en": "Linked Solar now uses report arrival times and keeps your kWh total when linked units change. Set Scheduled and Time-of-use in EcoFlow. Saved Flow actions for those modes stop at that card.",
     "de": "Solar nutzt die Empfangszeit der Messwerte und behält beim Gerätewechsel den kWh-Stand. Geplant und zeitabhängigen Tarif in EcoFlow einstellen. Gespeicherte Flows stoppen bei diesen Aktionen.",

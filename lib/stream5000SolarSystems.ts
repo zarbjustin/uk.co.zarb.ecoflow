@@ -91,9 +91,11 @@ async function verifiedGroups(
 
 // Never fall back to a member's own serial for Energy. A monitor can still use
 // collectStreamUnits independently when a system lookup is unavailable.
-export async function developerSolarSystems(context: Context, family: 'original' | 'micro') {
+export async function developerSolarSystems(context: Context, family: 'original' | 'micro', except?: Homey.Device) {
   const api = clientFromSettings(context);
   const inventory = await api.getDeviceList({ fresh: true });
+  if (except && (inventory.some((d) => typeof d.sn !== 'string' || !d.sn || d.sn !== d.sn.trim())
+    || new Set(inventory.map((d) => d.sn)).size !== inventory.length)) throw Error('Ambiguous Solar inventory');
   const owned = new Map(inventory.filter((d) => d.sn && !(d as { shared?: boolean }).shared).map((d) => [d.sn, d]));
   const candidates = await mapWithConcurrency([...owned.values()], 4, async (device) => {
     const role = classifyDevice(device);
@@ -104,7 +106,7 @@ export async function developerSolarSystems(context: Context, family: 'original'
     return quotaIsStreamUnit(quota) && classifyDevice(device, quota) === 'stream_unit';
   });
   const units = [...owned.keys()].filter((_, i) => candidates[i]).sort();
-  const groups = await verifiedGroups(context, family, units, new Set(owned.keys()));
+  const groups = await verifiedGroups(context, family, units, new Set(owned.keys()), except);
   return { groups, owned };
 }
 

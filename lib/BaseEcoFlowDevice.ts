@@ -685,7 +685,7 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
     await this.applyChain;
   }
 
-  private unsubscribeSupportedRealtime(): void {
+  protected unsubscribeSupportedRealtime(): void {
     if (!this.subscribedSn) return;
     this.realtimeApp?.unsubscribeRealtime(this.subscribedSn, this.quotaHandler, this.statusHandler);
     this.subscribedSn = undefined;

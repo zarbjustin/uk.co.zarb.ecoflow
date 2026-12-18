@@ -1,5 +1,11 @@
 # Codex cross-machine handover
 
+## 18 December 2026 — 2.0.10 original Solar and Dual CT review
+
+The separate local branch `candidate/2.0.10-original-solar` starts at [2.0.9 f90821a](https://github.com/zarbjustin/uk.co.zarb.ecoflow/commit/f90821a7b01cbe3756c7ac1e98a46e3ebfc9c428). The working changes are local and pending review. Keep the scheduled 2.0.9 maintenance, ongoing 2.0.6 observation, shared diagnostic work, Store submission and battery settings separate. Never substitute this archive into the 2.0.9 procedure.
+
+Read [status](STATUS.md) and [remaining checks](FEATURE_BACKLOG.md). A changed original main can strand the prior Solar listener. This failure was reproduced offline with synthetic units. The actual cause of the [community report](https://community.homey.app/t/app-pro-ecoflow-stream-series-solar-battery-smart-meter-and-homey-energy-automation/157399/112) is unverified. Keep the existing tile. When prior group membership cannot be established, review the original system in Repair rather than converting to the 5000 family or starting a new counter.
+
 ## 18 December 2026 — 2.0.9 Solar candidate
 
 This branch builds Sprint 7 on [2.0.8 source 86991ad](https://github.com/zarbjustin/uk.co.zarb.ecoflow/commit/86991ad0e3e5923bf60552ce4f2537cccb51e7fa). It includes the earlier bounded Dual CT recovery and saved Flow compatibility changes. Do not reapply either patch. See [the current daylight procedure](STREAM_5000_SOLAR_ENERGY.md) before collecting evidence. Keep the existing 2.0.7 package, its separate plan and any older runtime observations distinct.

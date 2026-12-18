@@ -452,7 +452,9 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
           }
           if (!result.accepted || !delivery) return;
           this.ct1BelowDelivery = delivery;
-          adapter.observe(payload, topic, delivery.receivedAt).catch(() => this.recover(generation, dependencies.enabled).catch(() => {}));
+          adapter.observe(payload, topic, delivery.receivedAt).then(() => {
+            if (generation === this.generation && this.adapter === adapter) this.details.render().catch(() => {});
+          }).catch(() => this.recover(generation, dependencies.enabled).catch(() => {}));
         }
       };
       if (!relayOnly) {
@@ -491,6 +493,8 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         this.tickBelowNotifications('ct2', this.currentBelowObservation('ct2', now), now);
         this.details.render().catch(() => {});
         adapter.refresh().then(() => {
+          if (generation !== this.generation || this.adapter !== adapter) return;
+          if (adapter.diagnostics().status === 'linked_grid_display') this.details.render().catch(() => {});
           if (!this.identityRefresh) checkLinkedHost();
           if (generation === this.generation && !adapter.diagnostics().active) this.recover(generation, dependencies.enabled).catch(() => {});
         }).catch(() => this.recover(generation, dependencies.enabled).catch(() => {}));

@@ -112,10 +112,31 @@ export class DualCtMonitor {
     return reject(reason);
   }
 
-  snapshot(now: number, translate: (key: string) => string, roles: DualCtDisplayRoles = {}) {
+  private currentView(now: number) {
     if (!Number.isFinite(now) || now < 0 || (this.lastNow !== null && now < this.lastNow)) this.clear();
     if (Number.isFinite(now)) this.lastNow = now;
-    const view = this.adapter.snapshot(now);
+    return this.adapter.snapshot(now);
+  }
+
+  // A single numeric view for the optional Energy fields. Do not rebuild
+  // localized counter/status text for every capability on every packet.
+  detailReadings(now: number) {
+    const values = new Map<string, { value: number | null; at: number | null }>();
+    for (const bank of this.currentView(now).banks) {
+      const put = (id: string, row: { value: number | null; receiptAgeSec: number | null }) => {
+        values.set(id, { value: row.value, at: row.receiptAgeSec === null ? null : now - Math.round(row.receiptAgeSec * 1000) });
+      };
+      if (bank.bank === 'B') put('dual_ct_preview_net.b', bank.phaseSum);
+      for (const row of bank.readings) {
+        const display = DUAL_CT_PHASE_DISPLAYS.find((item) => item.field === row.field);
+        if (display) put(display.capability, row);
+      }
+    }
+    return values;
+  }
+
+  snapshot(now: number, translate: (key: string) => string, roles: DualCtDisplayRoles = {}) {
+    const view = this.currentView(now);
     const rows = view.banks.flatMap((bank) => bank.readings);
     const ages = rows.filter((row) => row.status === 'recent_receipt').map((row) => 90000 - row.receiptAgeSec! * 1000);
     for (const bank of view.banks) {

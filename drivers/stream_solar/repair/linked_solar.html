@@ -1,35 +1,48 @@
+<p data-i18n="original_solar.restoreHelp"></p>
+<button type="button" id="original" data-i18n="original_solar.checkOriginal"></button>
+<hr>
 <p data-i18n="original_solar.help"></p>
 <button type="button" id="review" data-i18n="original_solar.review"></button>
 <p id="status" role="status"></p>
-<button type="button" id="confirm" hidden data-i18n="solar5000.upgrade"></button>
+<button type="button" id="confirm" hidden></button>
 <script>
+  const original = document.getElementById('original');
   const review = document.getElementById('review');
   const confirm = document.getElementById('confirm');
   const status = document.getElementById('status');
-  review.onclick = async () => {
-    review.disabled = true;
+  let kind;
+  function busy(disabled) {
+    original.disabled = review.disabled = disabled;
     confirm.hidden = true;
+  }
+  function unavailable() {
+    status.textContent = Homey.__('original_solar.unavailable');
+    busy(false);
+  }
+  async function check(which) {
+    busy(true);
+    status.textContent = '';
     try {
-      const result = await Homey.emit('review_solar_source');
+      const result = await Homey.emit(which === 'original' ? 'review_original_source' : 'review_solar_source');
       if (result.selected) {
         status.textContent = Homey.__('original_solar.selected');
         return;
       }
-      status.textContent = Homey.__('original_solar.main') + ' ' + result.suffix;
+      kind = which;
+      status.textContent = Homey.__('original_solar.main') + ' ' + result.suffix
+        + (kind === 'original' ? ' · ' + Homey.__('original_solar.group', { count: String(result.count) }) : '');
+      confirm.textContent = Homey.__(kind === 'original' ? 'original_solar.useOriginal' : 'solar5000.upgrade');
+      busy(false);
       confirm.hidden = false;
-    } catch {
-      status.textContent = Homey.__('original_solar.unavailable');
-      review.disabled = false;
-    }
-  };
+    } catch { unavailable(); }
+  }
+  original.onclick = () => check('original');
+  review.onclick = () => check('linked');
   confirm.onclick = async () => {
-    confirm.hidden = true;
+    busy(true);
     try {
-      await Homey.emit('confirm_solar_source');
-      status.textContent = Homey.__('solar5000.upgraded');
-    } catch {
-      status.textContent = Homey.__('original_solar.unavailable');
-      review.disabled = false;
-    }
+      await Homey.emit(kind === 'original' ? 'confirm_original_source' : 'confirm_solar_source');
+      status.textContent = Homey.__(kind === 'original' ? 'original_solar.restored' : 'solar5000.upgraded');
+    } catch { unavailable(); }
   };
 </script>
