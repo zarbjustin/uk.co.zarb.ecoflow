@@ -1,5 +1,13 @@
 # Codex cross-machine handover
 
+## 20 December 2026 — Sprint 4, 2.1.0 native energy comparison
+
+The 2.1.0 candidate on `candidate/2.1.0-modbus-readonly` builds on 2.0.10 `af4fdbb`. Sprints 1–3 are in `adfd934`. For Sprint 4 read [the local guide](STREAM_5000_LOCAL_MODBUS.md), `lib/stream5000CounterComparison.ts`, `lib/stream5000LocalSession.ts`, `lib/stream5000LocalComparison.ts`, `lib/Stream5000UnitDevice.ts` and the system driver's Repair view. The prior uncommitted checkpoints below are historical.
+
+**Decision** — Retain Homey's existing charge and discharge accounting. Keep the native totals as read-only evidence. The short ES21 observation showed different lifetime origins and insufficient movement for calibration. No fixed offset, energy backfill or stored counter replacement. The opt-in diagram remains independent from the two explicit counter reads.
+
+Check exact-commit CI separately from local validation. Do not substitute this work for any scheduled 2.0.10 installation. New approval and fresh preservation checks are needed before any Development delivery, local access change or hardware trial. No release or hardware acceptance follows from the automated checks.
+
 ## 20 December 2026 — Sprints 2 and 3, 2.1.0 local monitoring
 
 The uncommitted implementation lives only on the separate `candidate/2.1.0-modbus-readonly` worktree based on `af4fdbb`. Find it with `git worktree list`. Read that tree’s `docs/STREAM_5000_LOCAL_MODBUS.md`, `lib/stream5000LocalSession.ts` and `lib/stream5000LocalMonitor.ts`. Preserve the independent 2.0.10 maintenance plan.

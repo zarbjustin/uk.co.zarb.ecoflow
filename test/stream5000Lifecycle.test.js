@@ -2558,3 +2558,72 @@ test('only one fresh verified Solar route can corroborate the main, and uninit c
   assert.ok(active.aborted);
   assert.deepEqual(h.resources(), {timers:0,subscriptions:0});
 });
+
+test('system counter checks compare only the paired main, without enabling monitoring or changing energy', async t => {
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  const {CounterComparison} = require('../.homeybuild/lib/stream5000CounterComparison');
+  const sn = 'ES21SYNTHETIC001', main = 'ES21SYNTHETIC002';
+  const phase = new CounterComparison();
+  const calls = [];
+  let now = 500000, groupKey = 'group1', account = 'account1';
+  t.mock.method(Date,'now',()=>now);
+  const unit = {getData:()=>({sn:main})};
+  const h = await harness(classes.Stream5000UnitDevice,{chargedWh:200000,dischargedWh:100000},sn,{},d=>{
+    d.homey.settings={get:()=>account};
+    d.homey.app.latestStream5000Report=()=>({main,fields:{systemSoc:{value:10,receivedAt:now}}});
+    d.homey.drivers={getDriver:id=>({getDevices:()=>id==='stream_5000_unit'?[unit]:[]})};
+    d.homey.discovery={getStrategy:()=>({getDiscoveryResults:()=>[sn,main].map((id,i)=>({
+      id,txt:{serial:id},address:'192.168.1.'+(20+i),port:502,
+    }))})};
+  });
+  t.mock.method(local,'readLocalMonitor',async (_,serial,signal,connect,port,memberOnly)=>{
+    assert.equal(serial,sn);
+    assert.equal(memberOnly,true);
+    calls.push('member');
+    return {fields:{},groupKey};
+  });
+  t.mock.method(local,'readLocalCounters',async (_,serial)=>{
+    assert.equal(serial,main);
+    calls.push('main');
+    return {groupKey,version:'1.1.7.34',counters:{
+      charged:{kWh:now===500000 ? 100 : 100.01,at:now},discharged:{kWh:50,at:now},
+    }};
+  });
+  const {device}=h;
+  const check=op=>phase.run(op,signal=>device.readCounterComparison(signal));
+  try {
+    assert.equal((await check('start')).status,'unavailable');
+    assert.deepEqual(calls,[]);
+    await device.queueTelemetry({measure_power:600},now,true);
+    const untouched=()=>JSON.stringify([device.values,device.settings,device.store,device.getEnergyDiagnostics(),h.resources()]);
+    const before=untouched();
+    assert.equal((await check('start')).status,'started');
+    assert.equal(untouched(),before);
+    assert.equal(device.getLocalMonitoring(),null);
+    for(let i=0;i<6;i++){now+=10000;await device.queueTelemetry({measure_power:600},now,true);}
+    const after=untouched();
+    const result=await check('finish');
+    assert.equal(result.status,'compared');
+    assert.ok(Math.abs(result.rows[0].integratedWh-10)<1e-8);
+    assert.ok(Math.abs(result.rows[0].differenceWh)<1e-8);
+    assert.equal(untouched(),after);
+    assert.deepEqual(calls,['member','main','member','member','main','member']);
+    assert.equal(device.store.localMonitorBindingV1,undefined);
+    for(const change of ['group','account']) {
+      assert.equal((await check('start')).status,'started');
+      now+=70000;
+      await device.queueTelemetry({measure_power:0},now,true);
+      if(change==='group')groupKey='group2';
+      else account='account2';
+      assert.equal((await check('finish')).status,'scope');
+    }
+    assert.equal((await check('start')).status,'started');
+    await device.resetDeliverySession();
+    now+=70000;
+    await device.queueTelemetry({measure_power:600},now,true);
+    assert.equal((await check('finish')).status,'gap');
+    device.values['meter_power.charged']=0;
+    assert.equal((await check('start')).status,'unavailable');
+  } finally { await device.onUninit(); }
+  assert.deepEqual(h.resources(),{timers:0,subscriptions:0});
+});

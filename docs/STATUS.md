@@ -1,5 +1,12 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 20 December 2026 — Sprint 4, 2.1.0 native energy comparison
+
+- Separate 2.1.0 candidate, based on `af4fdbb` and the Sprints 1–3 checkpoint `adfd934`. **Repair → Compare energy counters** on the Home Battery takes two voluntary snapshots. It verifies the paired main, firmware and group, compares native charged and discharged Wh changes with published Homey values and the underlying power estimate, and reports the other four native deltas separately.
+- The first sample is confined to the open session. The feature never changes a Homey balance or opens a control path. Unknown or stale readings, disconnect, incomplete integration, changes of account, group or firmware, decreases and implausible increments cannot trigger a correction. The local trial is not a validation of this candidate.
+- Node 22 locked installation, 2,092 passing tests including 13 Sprint 4 additions, lint with five existing timer warnings, release consistency, zero audit findings on retry, CLI 4.5.3 verified validation, packaged views and notice checks passed locally. Tests include synthetic ES21/ES22 Modbus responses, the real Home Battery class with a fake SDK, clock and scope changes, and mobile Repair in English, Dutch and German. See `test/stream5000CounterComparison.test.js` and the local support, lifecycle and Repair workflow suites.
+- Homey hardware discovery, opt-in and fallback, native counter update cadence, independent measurements, physical ES22 and natural charge, discharge and idle comparisons remain open. No installation or channel change in this engineering step.
+
 ## 20 December 2026 — Sprints 2 and 3, 2.1.0 local monitoring
 
 - Source only on `candidate/2.1.0-modbus-readonly`, starting at 2.0.10 `af4fdbb`. The optional display verifies the serial, main and linked group, reads selected live data only and backs off on failure. Per-field expiry, aligned battery comparison, cache-only Repair and the Energy Flow widget remain isolated from device and Energy accounting.

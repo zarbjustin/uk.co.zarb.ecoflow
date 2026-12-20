@@ -234,6 +234,80 @@
 })();
 </script>
 
+<details class="account-repair" id="energy-check">
+  <summary></summary>
+  <p class="help"></p>
+  <button type="button"></button>
+  <p role="status" aria-live="polite"></p>
+  <dl style="margin:0;overflow-wrap:anywhere"></dl>
+  <p class="limits"></p>
+</details>
+<script type="text/javascript">
+(function () {
+  const panel = document.getElementById('energy-check');
+  const tr = key => Homey.__('counter_check.' + key);
+  const button = panel.querySelector('button'), message = panel.querySelector('[role=status]');
+  const rows = panel.querySelector('dl');
+  const seconds = value => Math.round(value) + ' s';
+  const wh = value => value.toLocaleString(undefined, {maximumFractionDigits: 3}) + ' Wh';
+  const time = value => new Date(value).toLocaleTimeString();
+  panel.querySelector('summary').textContent = tr('title');
+  panel.querySelector('.help').textContent = tr('help');
+  panel.querySelector('.limits').textContent = tr('limits');
+  let phase = 'start', windowText = '';
+  button.textContent = tr(phase);
+  function row(item) {
+    const title = document.createElement('dt'), detail = document.createElement('dd');
+    title.textContent = Homey.__('local_support.fields.' + item.name);
+    title.style.fontWeight = '600';
+    const lines = [];
+    if (Number.isFinite(item.nativeWh)) {
+      lines.push('EcoFlow ' + wh(item.nativeWh) + ' · ' + seconds(item.elapsedSec));
+      if (Number.isFinite(item.homeyWh)) {
+        lines.push('Homey ' + wh(item.homeyWh), tr('integrated') + ' ' + wh(item.integratedWh));
+        lines.push(tr('delta') + ' ' + wh(item.differenceWh));
+        lines.push(tr('skew') + ' ' + seconds(item.skewSec));
+      }
+      lines.push(tr('precision') + ' ' + (item.resolutionWh < 0.001 ? '< 0.001 Wh' : wh(item.resolutionWh)));
+    }
+    if (item.status !== 'measured' && item.status !== 'native') lines.push(tr(item.status));
+    detail.textContent = lines.join('\n');
+    detail.style.cssText = 'white-space:pre-line;margin:0 0 14px';
+    rows.append(title, detail);
+  }
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    rows.replaceChildren();
+    message.textContent = tr('checking');
+    try {
+      const result = await Homey.emit('compare_system_counters', phase);
+      if (result.status === 'started') {
+        phase = 'finish';
+        windowText = tr('started') + ' ' + time(result.earliest) + ' – ' + time(result.latest);
+        message.textContent = windowText;
+      } else if (result.status === 'busy' || result.status === 'early') {
+        message.textContent = [tr(result.status), windowText].filter(Boolean).join(' ');
+      } else {
+        phase = 'start';
+        windowText = '';
+        message.textContent = tr(result.status);
+        if (result.status === 'compared') {
+          message.textContent += ' ' + seconds(result.homeySec) + ' · ' + result.samples + ' ' + tr('samples');
+          result.rows.forEach(row);
+        }
+      }
+    } catch {
+      rows.replaceChildren();
+      message.textContent = tr('retry');
+    } finally {
+      button.disabled = false;
+      button.textContent = tr(phase);
+    }
+  });
+})();
+</script>
+
 <!-- Local support panel. Keep identical across all three 5000 battery views. -->
 <details class="account-repair" id="local-support">
   <summary data-support="title"></summary>

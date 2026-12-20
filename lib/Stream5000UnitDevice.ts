@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import type { BatteryInterval } from './stream5000CounterComparison';
 import { LocalSession, settingKey } from './stream5000LocalSession';
 import { streamPairingHint } from './stream5000PairingAccess';
 import { StreamReporterObservations, StreamOwnUnitObservations } from './streamReporterEvidence';
@@ -154,6 +155,8 @@ export class Stream5000UnitDevice extends Homey.Device {
   private energySamples = 0;
   private skippedEnergySamples = 0;
   private ignoredEnergyGaps = 0;
+  // Session evidence for voluntary Repair comparisons only, never persisted.
+  private coveredEnergyMs = 0;
   private topologyTracker?: Stream5000TopologyTracker;
   private configurationTracker?: Stream5000ConfigurationTracker;
   private timeObserver?: Stream5000TimeObserver;
@@ -185,6 +188,29 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private localSession?: LocalSession;
+
+  async readCounterComparison(signal: AbortSignal): Promise<BatteryInterval> {
+    const { localSession, deliveryGeneration } = this;
+    if (!localSession || this.energyReadOnly || !this.isEnergyAggregate() || !this.getAvailable()
+      || !this.monitoringReadingCurrent('power', 'system')) throw Error('unavailable');
+    const sample = await localSession.counterSample(signal);
+    if (signal.aborted || this.localSession !== localSession || this.deliveryGeneration !== deliveryGeneration
+      || !this.getAvailable() || this.energyReadOnly || !this.monitoringReadingCurrent('power', 'system')
+      || this.lastEnergySampleAt !== this.readingAges.appliedReceiptAt('measure_power')) throw Error('unavailable');
+    return {
+      ...sample,
+      at: this.lastEnergySampleAt,
+      generation: deliveryGeneration,
+      samples: this.energySamples,
+      gaps: this.ignoredEnergyGaps,
+      skipped: this.skippedEnergySamples,
+      coveredMs: this.coveredEnergyMs,
+      chargedWh: this.chargedWh,
+      dischargedWh: this.dischargedWh,
+      chargedTile: this.getCapabilityValue('meter_power.charged'),
+      dischargedTile: this.getCapabilityValue('meter_power.discharged'),
+    };
+  }
 
   getLocalMonitoring() {
     return this.localSession?.snapshot() ?? null;
@@ -1001,6 +1027,9 @@ export class Stream5000UnitDevice extends Homey.Device {
       negWh: this.dischargedWh,
       lastSampleAt: this.lastEnergySampleAt,
     }, batteryPowerW, sampleAt);
+    if (this.lastEnergySampleAt > 0 && next.lastSampleAt > this.lastEnergySampleAt) {
+      this.coveredEnergyMs += next.lastSampleAt - this.lastEnergySampleAt;
+    }
     this.lastEnergySampleAt = next.lastSampleAt;
     if (next.posWh !== this.chargedWh || next.negWh !== this.dischargedWh) {
       this.chargedWh = next.posWh;

@@ -185,3 +185,45 @@ test('live comparison reads the cache only while opened and reports receipt skew
     }
   } finally { await browser.close(); }
 });
+
+test('energy counter comparison makes two deliberate, translated reads with no credentials or settings', async () => {
+  const browser = await chromium.launch();
+  try {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'drivers/stream_5000_system/repair/app_account_repair.html'), 'utf8');
+    for (const language of ['en','de','nl']) {
+      const page = await browser.newPage({viewport:{width:320,height:730}});
+      const t = require('../locales/' + language + '.json');
+      await page.setContent('<div id="root"></div>');
+      await page.evaluate(translations=>{
+        window.calls=[];
+        window.Homey={
+          __:key=>key.split('.').reduce((v,k)=>v?.[k], translations),
+          emit:async(name,phase)=>{
+            window.calls.push([name,phase]);
+            if(phase==='start')return {status:'started',earliest:60000,latest:1860000};
+            return {status:'compared',samples:31,homeySec:1800,rows:[
+              {name:'charged',nativeWh:12,elapsedSec:1800,homeyWh:10,integratedWh:10.2,differenceWh:2,resolutionWh:0.03,skewSec:2,status:'measured'},
+              {name:'discharged',nativeWh:0,elapsedSec:1800,homeyWh:0,integratedWh:0,differenceWh:0,resolutionWh:0,skewSec:0,status:'stationary'},
+              {name:'imported',status:'missing'},{name:'consumed',status:'decreased'},
+            ]};
+          },
+        };
+      },t);
+      await page.locator('#root').evaluate((root,content)=>{root.innerHTML=content;},source);
+      for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({content:script[1]});
+      const panel = page.locator('#energy-check');
+      await panel.locator('summary').click();
+      assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+      await panel.getByText(t.counter_check.start,{exact:true}).click();
+      assert.match(await panel.locator('[role=status]').innerText(),/\d/);
+      await panel.getByText(t.counter_check.finish,{exact:true}).click();
+      const result = await panel.innerText();
+      assert.match(result,/EcoFlow 12 Wh[\s\S]*Homey 10 Wh/);
+      for (const key of ['decreased','stationary','missing','delta']) assert.ok(result.includes(t.counter_check[key]));
+      assert.doesNotMatch(result,/undefined|NaN|counter_check\.|local_support\./);
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      assert.deepEqual(await page.evaluate(()=>window.calls),['start','finish'].map(phase=>['compare_system_counters',phase]));
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

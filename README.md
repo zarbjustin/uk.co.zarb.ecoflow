@@ -29,6 +29,12 @@ each source and how long ago Homey received it. Local and cloud battery watts ca
 differ. Neither tells you how much power reached each cell. Your Homey Energy
 counters, device tiles and Flow cards keep their existing data sources.
 
+To compare battery energy, open **Repair → Compare energy counters** on a STREAM
+5000 Home Battery. Take two readings while the system runs normally. Allow up to
+30 minutes and keep the screen open. This compares the change in charged and
+discharged energy with Homey's existing totals. It needs local discovery and
+View only access. It works with the live widget option off. No totals are replaced.
+
 ### STREAM (Ultra / Pro / AC Pro / Max / Ultra X)
 - **Home Battery device:** one per STREAM installation (main SN) — battery level & health, battery/solar/grid/home power, temperature, voltage, charge/discharge limits, backup reserve and operating mode. Appears in **Homey Energy** as home storage with charged/discharged meters.
 - **Solar device:** a `solarpanel` device per system showing PV generation + cumulative solar energy.

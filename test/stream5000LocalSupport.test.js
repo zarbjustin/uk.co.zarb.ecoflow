@@ -57,7 +57,8 @@ function fixture(options = {}) {
   const run = () => check(host, options.serial || sn, connect, 1502);
   const live = (signal = new AbortController().signal, member = false) =>
     reader.readLocalMonitor(host, options.serial || sn, signal, connect, 1502, member);
-  return { requests, run, socket, live };
+  const energy = () => reader.readLocalCounters(host, options.serial || sn, new AbortController().signal, connect, 1502);
+  return { requests, run, socket, live, energy };
 }
 test('only requested FC03 points for ES21 and ES22, wire identity first, no private IDs, controls or heartbeat', async () => {
   for (const serial of [sn, 'ES22SYNTHETIC001']) {
@@ -305,4 +306,32 @@ test('cancellation ends a stalled read immediately and an already cancelled poll
   const next = fixture();
   await assert.rejects(next.live(abort.signal), /cancelled/);
   assert.deepEqual(next.requests, []);
+});
+
+test('explicit counter check isolates exceptions, uses six official lifetime registers and brackets firmware', async () => {
+  const f = fixture({exception:{[0x870]:2}, change(offset, data) {
+    if (offset === 0x8b0) data.writeFloatBE(123.75);
+    if (offset === 0x8c0) data.writeFloatBE(0);
+    if (offset === 0x1200) data.writeFloatBE(-1);
+  }});
+  const sample = await f.energy();
+  assert.deepEqual(f.requests, [3, ...final, 11, 0x8b0, 0x8c0, 0x870, 0x880, 0x8d0, 0x1200, 11, ...final]);
+  assert.equal(sample.version, '1.1.7.34');
+  assert.equal(sample.counters.charged.kWh, 123.75);
+  assert.equal(sample.counters.discharged.kWh, 0);
+  assert.ok(sample.counters.charged.at > 0);
+  assert.equal(sample.counters.imported, undefined);
+  assert.equal(sample.counters.consumed, undefined);
+  assert.ok(f.socket.closed);
+});
+
+test('counter read fails closed on member echoes, malformed replies, mid-read firmware or topology change', async () => {
+  let firmware = 0;
+  for (const options of [{role:0},{endRole:0},{relink:true},{identity:'ES21SYNTHETIC002'},
+    {serial:'ES22SYNTHETIC001',close:0x870},{corrupt:0x8c0},{exception:{[0x8b0]:2,[0x8c0]:2}},
+    {exception:{11:2}}, {change(offset,data) { if (offset === 11 && firmware++) data.writeUInt32BE(0x01010723); }}]) {
+    const f = fixture(options);
+    await assert.rejects(f.energy());
+    assert.equal(f.socket.closed, true);
+  }
 });

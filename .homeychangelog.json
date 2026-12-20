@@ -1,8 +1,8 @@
 {
   "2.1.0": {
-    "en": "Check local Modbus support in Repair. STREAM 5000 and AC 5000 Home Batteries can opt into local readings in the Energy Flow widget. Compare power sources without changing Homey Energy or Flows.",
-    "de": "Lokale Modbus-Unterstützung unter Reparieren prüfen. Das Energiefluss-Widget kann lokale Werte von STREAM 5000 und AC 5000 Heimspeichern nutzen. Quellenvergleich ohne Änderung an Homey Energy oder Flows.",
-    "nl": "Controleer lokale Modbus-ondersteuning via Repareren. Bekijk optioneel lokale waarden van STREAM 5000 en AC 5000 thuisbatterijen in de energiestroomwidget. Vergelijk bronnen zonder Homey Energy of Flows te wijzigen."
+    "en": "Check local Modbus support in Repair. STREAM 5000 and AC 5000 Home Batteries can opt into local readings in the Energy Flow widget. Compare energy counter changes in Repair without changing Homey Energy or Flows.",
+    "de": "Lokale Modbus-Unterstützung unter Reparieren prüfen. Das Energiefluss-Widget kann lokale Werte von STREAM 5000 und AC 5000 Heimspeichern nutzen. Zähleränderungen unter Reparieren vergleichen. Homey Energy und Flows bleiben unverändert.",
+    "nl": "Controleer lokale Modbus-ondersteuning via Repareren. Bekijk optioneel lokale waarden van STREAM 5000 en AC 5000 thuisbatterijen in de energiestroomwidget. Vergelijk tellerwijzigingen via Repareren zonder Homey Energy of Flows te wijzigen."
   },
   "2.0.10": {
     "en": "STREAM Solar follows verified main changes. Review links in Repair. Dual CT aligns phase and relay watts. Set Scheduled and Time-of-use in EcoFlow. Saved actions for these modes stop.",

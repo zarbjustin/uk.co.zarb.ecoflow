@@ -34,6 +34,21 @@ A short ES21 comparison showed a small positive local reading alongside a larger
 
 The comparison displays local minus cloud only when battery receipts are within ten seconds. It flags opposite signs. The cloud label uses the app's existing threshold, above +5 W for charging or below −5 W for discharging. This describes reported system flow. No new cell-charging claim is made. Direct household load at 40519 failed plausibility checks during the trial, so the live view omits that register entirely. The one-off check still rejects out-of-range replies.
 
+## Compare energy counters
+
+Use the existing **STREAM 5000 Home Battery → Repair → Compare energy counters**. This is separate from account login and the optional widget. It requires discovery of the existing main battery and, for an aggregate paired through a member, that member as well. The same identity and membership checks apply. An enabled widget's saved binding must match. Starting a comparison with the widget off does not create a binding.
+
+1. With View only access already available, select **Take first reading**. Leave this screen open. The check reads the six lifetime totals listed below, with role, group and main firmware checks around the reads. Only the main supplies totals. A member may confirm the group. No counter is polled in the background.
+2. Select **Compare now** after one to 31 minutes. Aim for 30 minutes during ordinary use. The results show changes in Wh for each direction. Homey shows the change in its published capability. From power shows the change in its unrounded integral. EcoFlow minus Homey compares the two reported changes. Other local counters are context only. Never add them to a Solar device or treat them as independent proof of the property meter.
+3. Read the intervals and largest receipt time difference before interpreting a discrepancy. Up to ten seconds of endpoint skew is allowed. Register spacing describes the smallest adjacent stored number at this level. It does not establish transmission cadence or measurement accuracy. A stationary counter cannot establish agreement. A decrease might be a reset or delayed data. No negative increment or implausible jump is applied.
+4. A reconnect, missed integration time, failed projection, stale power, new main, group, account or firmware change invalidates the relevant comparison. Only the first sample is held in memory in this Repair session. An early or busy check may be retried within the window. Closing Repair ends the session. Two endpoints cannot exclude an intervening reset that subsequently caught up.
+
+### Accounting decision
+
+Keep the existing power integration for Homey Energy. The documented lifetime counter and the Homey installation can start at different times. A short ES21 trial showed differing origins and no visible change in the native charge total during low positive system power. It did not establish accuracy or a reset policy. Neither replacing the displayed balance nor adding a native increment to already integrated energy is safe. The comparison never writes a balance, fills downtime, updates persisted readings or changes the source of Flow cards.
+
+Before considering an accounting change, compare both directions over longer natural intervals, including idle, against an independently qualified reference. Establish update cadence, rounding, direction, source boundaries, restart continuity and reset behaviour on each firmware and model. A future migration would need an explicit per-direction handover that preserves the existing balance and assigns each interval to at most one source. No such migration is enabled here.
+
 ## Read scope
 
 Uses the [EcoFlow Local API](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/local-api.html) and [EcoFlow’s register catalogue](https://github.com/ecoflow-oasis-official/ha-ecoflow-official/blob/main/custom_components/ha_ecoflow_official/registers_schema.py). Numbers below are decimal start addresses on the wire, including the 40001 base. Unit ID 1, function 03, high word and byte first. The catalogue combines products. Availability, timing, scale and physical meaning must be checked on each model.

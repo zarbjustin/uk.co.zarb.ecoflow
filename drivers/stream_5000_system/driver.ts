@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { CounterComparison } from '../../lib/stream5000CounterComparison';
 import { registerLocalSupport, withLocalBattery } from '../../lib/stream5000LocalRepair';
 import { registerAppAuthRepair } from '../../lib/appAuthRepair';
 import { registerStream5000Pairing } from '../../lib/stream5000Pairing';
@@ -21,7 +22,9 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
   }
 
   async onRepair(session: any, device: any): Promise<void> {
-    registerAppAuthRepair(this, session, device);
+    const counters = new CounterComparison();
+    registerAppAuthRepair(this, session, device, Date.now, () => counters.cancel());
+    session.setHandler('compare_system_counters', (phase: unknown) => counters.run(phase, (signal) => device.readCounterComparison(signal)));
     registerLocalSupport(this.homey, session, device);
     session.setHandler('local_monitor_snapshot', () => device.getLocalMonitoring?.() ?? null);
     const interval = new DaylightComparison();

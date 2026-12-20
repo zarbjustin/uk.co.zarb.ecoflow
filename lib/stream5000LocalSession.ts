@@ -3,7 +3,7 @@ import { appAuthCredentialsRevision } from './appAuthPairing';
 import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
 import { selectedSolar } from './stream5000Comparison';
-import { readLocalMonitor } from './stream5000LocalComparison';
+import { readLocalCounters, readLocalMonitor } from './stream5000LocalComparison';
 import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
 } from './stream5000LocalMonitor';
@@ -52,19 +52,23 @@ function mainUnit(device: Owner, serial: string) {
 
 // An aggregate paired to a member may follow only a separately paired, confirmed
 // main. Check the member on both sides of the main reading, never add its echo.
-export async function readLinked(homey: Owner['homey'], device: Battery, main: Battery, signal: AbortSignal) {
+async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], device: Battery, main: Battery,
+  signal: AbortSignal, read: (address: unknown, sn: string, signal: AbortSignal, port?: number) => Promise<T>) {
   if (signal.aborted) throw Error('unavailable');
   const abort = new AbortController();
   const cancel = () => abort.abort();
   const timeout = homey.setTimeout(cancel, 8000);
   signal.addEventListener('abort', cancel, { once: true });
   try {
-    const inspect = (unit: Battery, member: boolean) => withLocalBattery(homey, unit, '',
-      (address, sn, port) => readLocalMonitor(address, sn, abort.signal, undefined, port, member));
-    if (main === device) return await inspect(device, false);
-    const first = await inspect(device, true);
-    const result = await inspect(main, false);
-    if (first.groupKey !== result.groupKey || (await inspect(device, true)).groupKey !== first.groupKey) throw Error('scope');
+    const inspectMember = () => withLocalBattery(homey, device, '',
+      (address, sn, port) => readLocalMonitor(address, sn, abort.signal, undefined, port, true));
+    const first = main === device ? null : await inspectMember();
+    const result = await withLocalBattery(homey, main, '',
+      (address, sn, port) => read(address, sn, abort.signal, port));
+    if (first && (first.groupKey !== result.groupKey || (await inspectMember()).groupKey !== first.groupKey)) {
+      throw Error('scope');
+    }
+    if (abort.signal.aborted) throw Error('unavailable');
     return result;
   } finally {
     signal.removeEventListener('abort', cancel);
@@ -72,11 +76,18 @@ export async function readLinked(homey: Owner['homey'], device: Battery, main: B
   }
 }
 
-/** Scoped to one paired aggregate. All network operations run outside the widget and Repair reads. */
+export function readLinked(homey: Owner['homey'], device: Battery, main: Battery, signal: AbortSignal) {
+  return readGroup(homey, device, main, signal,
+    (address, sn, active, port) => readLocalMonitor(address, sn, active, undefined, port, false));
+}
+
+/** Scoped to one paired aggregate. Widget and live panel reads use the cache. */
 export class LocalSession {
   private monitor?: LocalMonitor;
   private timer?: NodeJS.Timeout;
   private verifying?: AbortController;
+  private comparing?: AbortController;
+  private liveMain?: string;
 
   private readonly device: Owner;
 
@@ -85,6 +96,8 @@ export class LocalSession {
   }
 
   stop() {
+    this.comparing?.abort();
+    this.liveMain = undefined;
     this.verifying?.abort();
     this.monitor?.stop();
     this.monitor = undefined;
@@ -143,14 +156,44 @@ export class LocalSession {
         return result;
       },
       (key) => this.scope(main, key));
+    this.liveMain = main;
     this.monitor = monitor;
     const tick = () => {
+      if (this.comparing) return; // Do not create a busy failure against our own explicit read.
       if (device.getSetting(settingKey) === true) monitor.tick().catch(() => monitor.stop());
       else this.stop();
     };
     // Homey commits the new setting after onSettings resolves.
     this.timer = device.homey.setInterval(tick, 10000);
     if (device.getSetting(settingKey) === true) tick();
+  }
+
+  /** No opt-in, binding or setting is created by a one-off read. */
+  async counterSample(signal: AbortSignal) {
+    if (this.comparing || this.verifying) throw Error('busy');
+    if (signal.aborted) throw Error('unavailable');
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    this.comparing = request;
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const { device } = this;
+      const serial = this.liveMain ?? freshMain(cloud(device), Date.now()) ?? generation(device)?.main ?? device.getData().sn;
+      const main = mainUnit(device, serial);
+      const target = this.scope(serial, '')?.target;
+      const enabled = device.getSetting(settingKey) === true;
+      const saved: LocalPin | null = enabled ? device.getStoreValue(storeKey) : null;
+      if (!target || (enabled && (!this.liveMain || saved?.target !== target))) throw Error('scope');
+      const result = await readGroup(device.homey, device, main, request.signal,
+        (address, sn, active, port) => readLocalCounters(address, sn, active, undefined, port));
+      const pin = this.scope(serial, result.groupKey);
+      if (request.signal.aborted || !pin || pin.target !== target || mainUnit(device, serial) !== main
+        || enabled !== (device.getSetting(settingKey) === true) || (enabled && saved?.scope !== pin.scope)) throw Error('scope');
+      return { scope: pin.scope, firmware: result.version, counters: result.counters };
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      if (this.comparing === request) this.comparing = undefined;
+    }
   }
 
   snapshot() {

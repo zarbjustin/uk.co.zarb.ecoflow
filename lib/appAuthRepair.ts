@@ -35,7 +35,7 @@ function references(homey: any, current: any) {
 
 type RepairHandler = (input: any) => Promise<any>;
 
-export function registerAppAuthRepair(driver: any, pairing: any, current: any, now = Date.now) {
+export function registerAppAuthRepair(driver: any, pairing: any, current: any, now = Date.now, onDisconnect?: () => void) {
   let generation = 0;
   let busy = false;
   let review: { token: string; at: number; account: string; inventory: string; revision: string; credentials: string } | null = null;
@@ -127,6 +127,6 @@ export function registerAppAuthRepair(driver: any, pairing: any, current: any, n
     generation++; review = null; return true;
   });
   pairing.setHandler('disconnect', async () => {
-    generation++; review = null; auth.dispose();
+    generation++; review = null; auth.dispose(); onDisconnect?.();
   });
 }

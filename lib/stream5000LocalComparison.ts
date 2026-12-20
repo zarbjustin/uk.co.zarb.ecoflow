@@ -266,9 +266,8 @@ const liveKeys: Readonly<Record<string, ReportField>> = {
 };
 const livePoints = points.filter((p) => Object.prototype.hasOwnProperty.call(liveKeys, p.key));
 
-export async function readLocalMonitor(host: unknown, expectedSerial: string, signal: AbortSignal,
-  connect: Connect = createConnection, port = 502, memberOnly = false) {
-  const selected = memberOnly ? [] : livePoints;
+async function readScoped(host: unknown, expectedSerial: string, signal: AbortSignal, connect: Connect,
+  port: number, memberOnly: boolean, selected: readonly Point[]) {
   const plan = [role, group, ...selected, role, group];
   const { replies, stopped } = await readPaired(host, expectedSerial, connect, port, plan, true, signal);
   if (signal.aborted || stopped || replies.length !== plan.length) throw Error(stopped ?? 'unavailable');
@@ -278,14 +277,45 @@ export async function readLocalMonitor(host: unknown, expectedSerial: string, si
   });
   if (values[0] !== (memberOnly ? 'member' : 'main') || values[0] !== values[values.length - 2]
     || !values[1] || values[1] !== values[values.length - 1]) throw Error('scope');
+  return {
+    groupKey: createHash('sha256').update(String(values[1])).digest('hex'),
+    items: selected.map((point, i) => {
+      const reply = replies[i + 2];
+      return { key: point.key, value: values[i + 2], receivedAt: typeof reply === 'object' ? reply.receivedAt : null };
+    }),
+  };
+}
+
+export async function readLocalMonitor(host: unknown, expectedSerial: string, signal: AbortSignal,
+  connect: Connect = createConnection, port = 502, memberOnly = false) {
+  const selected = memberOnly ? [] : livePoints;
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, memberOnly, selected);
   const fields: Report = {};
-  for (const [i, point] of selected.entries()) {
-    const reply = replies[i + 2];
-    const value = values[i + 2];
-    if (typeof reply === 'object' && typeof value === 'number') {
-      fields[liveKeys[point.key]] = { value, receivedAt: reply.receivedAt };
-    }
+  for (const { key, value, receivedAt } of items) {
+    if (receivedAt !== null && typeof value === 'number') fields[liveKeys[key]] = { value, receivedAt };
   }
   if (!memberOnly && !Object.keys(fields).length) throw Error('unavailable');
-  return { fields, groupKey: createHash('sha256').update(String(values[1])).digest('hex') };
+  return { fields, groupKey };
+}
+
+export const counterNames = ['charged', 'discharged', 'imported', 'exported', 'generated', 'consumed'] as const;
+export type CounterName = typeof counterNames[number];
+export type NativeCounters = Partial<Record<CounterName, { kWh: number; at: number }>>;
+const firmware = points.find((p) => p.key === 'firmware')!;
+const totals = counterNames.map((name) => points.find((p) => p.key === name)!);
+
+/** Explicit Repair action only. A changed firmware invalidates the interval. */
+export async function readLocalCounters(host: unknown, expectedSerial: string, signal: AbortSignal,
+  connect: Connect = createConnection, port = 502) {
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false,
+    [firmware, ...totals, firmware]);
+  const version = items[0].value;
+  if (typeof version !== 'string' || version !== items[items.length - 1].value) throw Error('scope');
+  const counters: NativeCounters = {};
+  for (const [i, name] of counterNames.entries()) {
+    const { value, receivedAt } = items[i + 1];
+    if (typeof value === 'number' && receivedAt !== null) counters[name] = { kWh: value, at: receivedAt };
+  }
+  if (!counters.charged && !counters.discharged) throw Error('unavailable');
+  return { groupKey, version, counters };
 }

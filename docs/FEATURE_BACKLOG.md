@@ -5,6 +5,12 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 20 December 2026 — Sprint 4, 2.1.0 native energy comparison
+
+1. Review the 2.1.0 commits and exact-commit CI separately from the earlier 2.0.10 delivery plan. Keep Test, Live, the existing installation and household configuration separate.
+2. On a separately approved candidate, compare the same Home Battery during natural charging, discharge and idle with two explicit reads per interval. Capture receipt skew, effective resolution, native Wh, Homey Wh, integrated estimates, gaps and an independent reference if available. Verify unchanged counters, Insights and saved Flows.
+3. Do not adopt native totals until reset handling, firmware, member/main changes, continuity after a restart and a single-source transition have been qualified per model. A short static sample cannot meet these requirements. The next hardware pass should also check default-off monitoring, member confirmation, widget source labels, fresh fallback and stopping.
+
 ## 20 December 2026 — Sprints 2 and 3, 2.1.0 local monitoring
 
 1. Review the separate `candidate/2.1.0-modbus-readonly` changes. For an approved candidate trial, check Homey discovery and linked ownership with View only and existing Cloud mode. Verify default off, opt-in, provider labels, fresh fallback and stopping. Preserve the independent 2.0.10 maintenance bundle.
