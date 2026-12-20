@@ -147,3 +147,140 @@
   });
 })();
 </script>
+
+<details class="account-repair" id="live-system">
+  <summary></summary>
+  <p class="monitor-help"></p>
+  <p role="status"></p>
+  <dl style="margin:0;overflow-wrap:anywhere"></dl>
+</details>
+<script type="text/javascript">
+(function () {
+  const panel = document.getElementById('live-system');
+  const tr = key => Homey.__('local_monitor.' + key);
+  const title = panel.querySelector('summary'), message = panel.querySelector('[role=status]');
+  const rows = panel.querySelector('dl');
+  title.textContent = tr('title');
+  panel.querySelector('.monitor-help').textContent = tr('help');
+  const signed = n => (n > 0 ? '+' : '') + n.toLocaleString() + ' W';
+  const add = (label, text) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = label;
+    dd.textContent = text;
+    dd.style.cssText = 'font-weight:600;margin:2px 0 12px';
+    rows.append(dt, dd);
+  };
+  function render(view) {
+    rows.replaceChildren();
+    message.textContent = tr(view ? view.status : 'off');
+    if (!view || !view.validMs) return;
+    const source = reading => Homey.__('local_battery_comparison.' + reading.source);
+    for (const [key, name] of [['systemSoc','soc'], ['systemBatteryW','battery'], ['systemGridW','grid'],
+      ['systemPvW','pv'], ['systemLoadW','load']]) {
+      const reading = view.readings[key];
+      const label = name === 'battery' ? tr(name) : Homey.__('local_support.fields.' + name);
+      if (!reading) { add(label, '—'); continue; }
+      const value = name === 'soc' ? reading.value + ' %' : signed(reading.value);
+      add(label, [value, source(reading), reading.ageSec + ' s'].join(' · '));
+    }
+    if (view.reference) {
+      const state = Homey.__('widgets.common.' + view.reportedState);
+      add(source(view.reference), [signed(view.reference.value), state, view.reference.ageSec + ' s'].join(' · '));
+      if (view.readings.systemBatteryW?.source === 'local') {
+        const delta = view.differenceW == null ? tr('unaligned') : signed(view.differenceW);
+        add(tr('delta'), view.opposite ? delta + ' · ' + tr('opposite') : delta);
+      }
+    }
+  }
+  let generation = 0, refresh, deadline, expiry;
+  const clear = () => { rows.replaceChildren(); message.textContent = tr('waiting'); };
+  function stop() {
+    generation++;
+    clearTimeout(refresh); clearTimeout(deadline); clearTimeout(expiry);
+    clear();
+  }
+  async function update() {
+    if (!panel.isConnected || !panel.open || document.hidden) return stop();
+    const ticket = ++generation, started = Date.now();
+    deadline = setTimeout(() => {
+      if (ticket !== generation) return;
+      stop();
+      refresh = setTimeout(update, 5000);
+    }, 5000);
+    try {
+      const view = await Homey.emit('local_monitor_snapshot', {});
+      if (generation !== ticket) return;
+      clearTimeout(expiry);
+      const elapsed = Date.now() - started;
+      if (view?.validMs && (elapsed < 0 || elapsed >= view.validMs)) clear();
+      else {
+        render(view);
+        if (view?.validMs) expiry = setTimeout(clear, view.validMs - elapsed);
+      }
+    } catch {
+      if (ticket === generation) clear();
+    } finally {
+      if (ticket === generation) {
+        clearTimeout(deadline);
+        refresh = setTimeout(update, 5000);
+      }
+    }
+  }
+  function restart() { stop(); if (panel.open && !document.hidden) update(); }
+  panel.addEventListener('toggle', restart);
+  document.addEventListener('visibilitychange', restart);
+  window.addEventListener('pagehide', stop);
+  window.addEventListener('pageshow', restart);
+})();
+</script>
+
+<!-- Local support panel. Keep identical across all three 5000 battery views. -->
+<details class="account-repair" id="local-support">
+  <summary data-support="title"></summary>
+  <p data-support="help"></p>
+  <form>
+    <label for="support-address" data-support="address"></label>
+    <input id="support-address" autocomplete="off" maxlength="15" spellcheck="false">
+    <button type="submit" data-support="check"></button>
+  </form>
+  <p role="status" style="white-space:pre-line;overflow-wrap:anywhere"></p>
+</details>
+<script type="text/javascript">
+(function () {
+  const root = document.getElementById('local-support');
+  const tr = key => Homey.__('local_support.' + key);
+  root.querySelectorAll('[data-support]').forEach(el => { el.textContent = tr(el.dataset.support); });
+  const host = root.querySelector('input'), button = root.querySelector('button'), output = root.querySelector('[role=status]');
+  let revision = 0;
+  const clear = () => { revision++; output.textContent = ''; };
+  host.addEventListener('input', clear);
+  root.addEventListener('toggle', () => { if (!root.open) clear(); });
+  window.addEventListener('pagehide', () => { clear(); host.value = ''; });
+  root.querySelector('form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const request = ++revision;
+    button.disabled = host.disabled = true;
+    output.textContent = tr('checking');
+    try {
+      const report = await Homey.emit('check_local_support', host.value.trim());
+      if (request !== revision) return;
+      if (report.error) { output.textContent = tr('errors.' + report.error); return; }
+      const lines = [tr('verified') + ' · ' + new Date(report.receivedAt).toLocaleTimeString()];
+      if (report.stopped) lines.push(tr('partial') + ' ' + tr('errors.' + report.stopped));
+      if (!report.showSystem) lines.push(tr('withheld'));
+      lines.push(tr('scope'));
+      for (const row of report.rows) {
+        if (['firmware', 'soc', 'packs', 'input1'].includes(row.key)) lines.push('');
+        const value = row.status !== 'read' ? tr(row.status)
+          : row.key === 'role' ? tr(row.value)
+          : Number.isFinite(row.value) ? row.value.toLocaleString(undefined, { maximumFractionDigits: 4 }) + (row.unit ? ' ' + row.unit : '')
+          : row.value;
+        lines.push(tr('fields.' + row.key) + ' · ' + value);
+      }
+      output.textContent = lines.join('\n');
+    } catch { if (request === revision) output.textContent = tr('errors.unavailable'); }
+    finally { button.disabled = host.disabled = false; }
+  });
+})();
+</script>

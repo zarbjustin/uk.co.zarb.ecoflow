@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { registerLocalSupport } from '../../lib/stream5000LocalRepair';
 import { registerAppAuthRepair } from '../../lib/appAuthRepair';
 import { streamAc5000Devices } from '../../lib/appDevices';
 import { registerStream5000Pairing } from '../../lib/stream5000Pairing';
@@ -26,5 +27,6 @@ module.exports = class StreamAc5000Driver extends Homey.Driver {
 
   async onRepair(session: any, device: any): Promise<void> {
     registerAppAuthRepair(this, session, device);
+    registerLocalSupport(this.homey, session, device);
   }
 };

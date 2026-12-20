@@ -11,6 +11,7 @@ export interface EcoFlowAppApi {
   /** Revoke pending local reserve work; cannot cancel an already submitted vendor request. */
   cancelStream5000ReserveRequests?(): void;
   configureStream5000ReserveMain?(device: Homey.Device, enabled: boolean): Promise<void>;
+  latestStream5000Report?(sn: string): import('./stream5000Monitoring').CloudReport | undefined;
   /** Optional public-API SOC fallback. Receipt time is not device measurement time. */
   readStream5000SystemSoc?(sn: string, signal: AbortSignal): Promise<Stream5000OfficialSocSample | null>;
   subscribeRealtime(sn: string, onQuota: QuotaHandler, onStatus?: StatusHandler, active?: () => boolean): Promise<boolean>;

@@ -5,6 +5,17 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 20 December 2026 — Sprints 2 and 3, 2.1.0 local monitoring
+
+1. Review the separate `candidate/2.1.0-modbus-readonly` changes. For an approved candidate trial, check Homey discovery and linked ownership with View only and existing Cloud mode. Verify default off, opt-in, provider labels, fresh fallback and stopping. Preserve the independent 2.0.10 maintenance bundle.
+2. Compare aligned system readings through natural idle, charging and discharge. Establish the meaning of the battery reading and the implausible load register with an independent reference. Repeat qualification for ES22 before any parity claim. Never offset watts based on a short idle sample.
+3. Keep native counter deltas and reset behaviour as separate future work. No counter replacement, controls, forced outages or new Energy contributor.
+
+## 2.1.0 local Modbus follow-up · 20 December 2026
+
+1. Review the source-only support check on `candidate/2.1.0-modbus-readonly`. Obtain separate approval for any access change. Verify local identity, firmware, role, group and available fields per endpoint with existing cloud connectivity preserved.
+2. Compare signed system watts and native counter deltas before planning any polling or source selection. Exercise natural gaps, stale data, duplicate member reports and relinking. Validate ES22 separately. Keep Homey Energy, settings, controls and Dual CT accounting unchanged.
+
 ## 2.0.10 qualification · 18 December 2026
 
 1. Review in-place original Solar on a real original linked system. Compare native system PV, Solar watts, verified main, device identity, history, counters and Flow references before and after a natural main change. Check that an old unverified link requires review. A 5000 daylight comparison cannot cover the original system.

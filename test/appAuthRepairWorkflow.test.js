@@ -2,7 +2,7 @@
 const test = require('node:test'); const assert = require('node:assert/strict');
 const fs = require('node:fs'); const path = require('node:path'); const { chromium } = require('playwright');
 const drivers = ['stream_5000_unit', 'stream_5000_system', 'stream_ac5000', 'stream_unit', 'smartmeter_dual_ct_preview', 'smartmeter_dual_ct_energy'];
-const html = fs.readFileSync(path.join(__dirname, '..', 'drivers', drivers[0], 'repair/app_account_repair.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'drivers', 'stream_unit', 'repair/app_account_repair.html'), 'utf8');
 test('paired Home Battery local comparison is one explicit read and never submits account repair', async () => {
   const browser = await chromium.launch();
   try {
@@ -33,12 +33,19 @@ test('paired Home Battery local comparison is one explicit read and never submit
   } finally { await browser.close(); }
 });
 test('every app-connected role offers the same source-preserving account repair view', () => {
+  const support = name => fs.readFileSync(path.join(__dirname, '..', 'drivers', name, 'repair/app_account_repair.html'), 'utf8')
+    .split('<!-- Local support panel')[1];
+  const expected = support('stream_5000_unit');
+  assert.ok(expected.includes("Homey.emit('check_local_support'"));
   for (const driver of drivers) {
     const manifest = require(`../drivers/${driver}/driver.compose.json`);
     assert.deepEqual(manifest.repair, [{ id: 'app_account_repair' }]);
     const view = fs.readFileSync(path.join(__dirname, '..', 'drivers', driver, 'repair/app_account_repair.html'), 'utf8');
-    if (driver === 'stream_5000_system') assert.equal(view.split('<!-- Local meter comparison')[0].trimEnd(), html.trimEnd());
-    else assert.equal(view, html);
+    if (['stream_5000_system', 'stream_5000_unit', 'stream_ac5000'].includes(driver)) {
+      assert.equal(support(driver), expected);
+      const account = view.split('<!-- Local support panel')[0].split('<!-- Local meter comparison')[0];
+      assert.equal(account.trimEnd(), html.trimEnd());
+    } else assert.equal(view, html);
   }
 });
 test('desktop/mobile repair has no automatic requests, clears passwords, requires confirmation and never creates a device', async () => {
@@ -124,6 +131,56 @@ test('local comparison and both daylight endpoints are explicit, translated and 
         ['compare_solar_endpoint', { address: '', phase: 'finish' }],
       ]);
       assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('live comparison reads the cache only while opened and reports receipt skew on small screens', async () => {
+  const browser = await chromium.launch();
+  try {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'drivers/stream_5000_system/repair/app_account_repair.html'), 'utf8');
+    for (const language of ['en','de','nl']) {
+      const t = require('../locales/' + language + '.json');
+      const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
+      await page.setContent('<div id="root"></div>');
+      await page.evaluate(translations => {
+        window.calls = [];
+        window.Homey = {
+          __: key => key.split('.').reduce((value, part) => value?.[part], translations),
+          emit: async name => {
+            window.calls.push(name);
+            if (window.calls.length === 1) return null;
+            return { validMs: 18000, status: 'ready', readings: {
+              systemSoc: { value: 0, ageSec: 2, source: 'local' },
+              systemBatteryW: { value: 6, ageSec: 2, source: 'local' } },
+            reference: { value: 33, ageSec: 0, source: 'app' }, reportedState: 'charging',
+            differenceW: window.calls.length === 2 ? -27 : null };
+          },
+        };
+      }, t);
+      await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
+      for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
+      const panel = page.locator('#live-system');
+      const toggle = panel.locator('summary');
+      assert.deepEqual(await page.evaluate(() => window.calls), []);
+      await toggle.click();
+      await panel.getByText(t.local_monitor.off).waitFor({timeout: 2000});
+      await toggle.click();
+      await toggle.click();
+      await panel.getByText('-27 W', {exact:true}).waitFor({timeout: 2000});
+      const display = await panel.innerText();
+      assert.match(display, /0 %[\s\S]*\+6 W[\s\S]*\+33 W/);
+      assert.ok(display.includes(t.widgets.common.charging));
+      assert.doesNotMatch(display,/undefined|NaN|local_monitor\.|SYNTHETIC/);
+      assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth));
+      await toggle.click();
+      await toggle.click();
+      await panel.getByText(t.local_monitor.unaligned).waitFor({timeout: 2000});
+      assert.deepEqual(await page.evaluate(() => window.calls), Array(3).fill('local_monitor_snapshot'));
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      assert.equal(await panel.locator('dd').count(), 0);
+      assert.deepEqual(await page.evaluate(() => window.calls), [...Array(3).fill('local_monitor_snapshot'), 'app_account_repair_cancel']);
       await page.close();
     }
   } finally { await browser.close(); }

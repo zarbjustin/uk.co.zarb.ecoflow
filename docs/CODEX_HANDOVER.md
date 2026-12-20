@@ -1,5 +1,19 @@
 # Codex cross-machine handover
 
+## 20 December 2026 — Sprints 2 and 3, 2.1.0 local monitoring
+
+The uncommitted implementation lives only on the separate `candidate/2.1.0-modbus-readonly` worktree based on `af4fdbb`. Find it with `git worktree list`. Read that tree’s `docs/STREAM_5000_LOCAL_MODBUS.md`, `lib/stream5000LocalSession.ts` and `lib/stream5000LocalMonitor.ts`. Preserve the independent 2.0.10 maintenance plan.
+
+Local monitoring is off by default and display-only. The linked system’s main supplies local readings. A member can confirm membership but never contributes another system total. Transient gaps allow recent cloud readings, while a change of identity or system blocks the display for review. The existing Homey Energy source, device state, controls, counters, pairing and saved Flows remain separate.
+
+A short earlier view-only ES21 trial found lower battery watts locally than in the app and API. The local household load reading also failed plausibility checks. Access was switched off again. The native app’s later system charge label does not establish cell current. Verify the exact candidate on Homey separately with permission. Never infer a correction factor or use the difference to relax installation safety checks. No release, device or credential action follows from these notes.
+
+## 20 December 2026 — separate 2.1.0 local Modbus review
+
+Sprint 1 is local, uncommitted work on `candidate/2.1.0-modbus-readonly`, based on [2.0.10 af4fdbb](https://github.com/zarbjustin/uk.co.zarb.ecoflow/commit/af4fdbb277e42fc0a7d512d9616e2ae0a5d5e863). Locate it with `git worktree list`. [Local register guide](STREAM_5000_LOCAL_MODBUS.md).
+
+The optional Repair check verifies the paired serial before diagnostics. Local access was disabled at review. No wire firmware, register support or Homey hardware result was established. No new Energy source, control or automatic polling. Preserve the separate scheduled 2.0.10 plan and store state. Review view-only access separately before any change to EcoFlow.
+
 ## 18 December 2026 — 2.0.10 original Solar and Dual CT review
 
 The separate local branch `candidate/2.0.10-original-solar` starts at [2.0.9 f90821a](https://github.com/zarbjustin/uk.co.zarb.ecoflow/commit/f90821a7b01cbe3756c7ac1e98a46e3ebfc9c428). The working changes are local and pending review. Keep the scheduled 2.0.9 maintenance, ongoing 2.0.6 observation, shared diagnostic work, Store submission and battery settings separate. Never substitute this archive into the 2.0.9 procedure.

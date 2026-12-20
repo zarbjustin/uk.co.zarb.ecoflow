@@ -11,6 +11,24 @@ installed Homey candidate and store releases are separate states.
 
 ## Features
 
+### Local monitoring for STREAM 5000 and STREAM AC 5000
+
+On a paired 5000 Home Battery or Unit Monitor, open **Repair → Check local Modbus support**.
+Leave the address blank for discovery, or enter the paired unit’s private IPv4 address
+for port 502. Select **Check once**. The check needs an existing Modbus TCP connection
+with view access. Keep your current connection mode and leave the account form alone.
+The results are diagnostic snapshots. They do not change Homey Energy, automations or
+battery settings. See the [register guide and limits](docs/STREAM_5000_LOCAL_MODBUS.md).
+
+For a live display, open the existing **STREAM 5000 Home Battery → Advanced settings**
+and enable **Use local readings in the Energy Flow widget**. This is off by default.
+It requires EcoFlow **Modbus TCP → View only** and local discovery. Leave Cloud mode
+selected. The widget uses recent readings for the linked system and falls back to
+cloud data when a local value is missing. **Repair → Live system readings** shows
+each source and how long ago Homey received it. Local and cloud battery watts can
+differ. Neither tells you how much power reached each cell. Your Homey Energy
+counters, device tiles and Flow cards keep their existing data sources.
+
 ### STREAM (Ultra / Pro / AC Pro / Max / Ultra X)
 - **Home Battery device:** one per STREAM installation (main SN) — battery level & health, battery/solar/grid/home power, temperature, voltage, charge/discharge limits, backup reserve and operating mode. Appears in **Homey Energy** as home storage with charged/discharged meters.
 - **Solar device:** a `solarpanel` device per system showing PV generation + cumulative solar energy.

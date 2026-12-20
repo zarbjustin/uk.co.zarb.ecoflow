@@ -1,10 +1,12 @@
+import { createHash } from 'crypto';
 import { createConnection, isIPv4, Socket } from 'net';
+import type { Report, ReportField } from './stream5000Monitoring';
 import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
 import { isSupportedStream5000Sn } from './stream5000Models';
 
 // Offsets, base address and high-word-first encoding from EcoFlow's official
 // HA register schema and Modbus client at 7744eb167c07ed25a1b371835c894d505a47af5b.
-// D1 identity, S2 telemetry and (only for a requested daylight endpoint) S4 lifetime PV.
+// The existing quick comparison and daylight endpoint retain their exact read sets.
 const reads = [{ offset: 3, words: 8 }, { offset: 0x0208, words: 7 }, { offset: 0x08d0, words: 2 }] as const;
 const addressBase = 40001;
 const unit = 1;
@@ -38,73 +40,252 @@ export function discoveredBatteryEndpoint(service: Service | undefined, serial: 
   return { host: service.address, port };
 }
 
-/** A single owner-initiated comparison. No scan, polling, retry, heartbeat or write command. */
-export async function readLocalStream5000(host: unknown, expectedSerial: string,
-  connect: (options: Endpoint) => Socket = createConnection, port = 502, withTotal = false): Promise<LocalReading> {
+type Connect = (options: Endpoint) => Socket;
+type Read = { readonly offset: number; readonly words: number };
+type Response = { data: Buffer; receivedAt: number } | 'unsupported' | 'unavailable';
+type Stop = 'timeout' | 'unavailable' | 'protocol' | 'busy';
+type Result = { replies: Response[]; stopped?: Stop };
+
+/** Only the fixed plans in this module can reach the wire. D1 is always first. */
+async function readPaired(host: unknown, expectedSerial: string, connect: Connect, port: number,
+  plan: readonly Read[], diagnostic: boolean, signal?: AbortSignal): Promise<Result> {
+  if (signal?.aborted) throw Error('cancelled');
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !privateAddress(host) || typeof expectedSerial !== 'string'
     || !/^[A-Z0-9]{8,16}$/.test(expectedSerial) || !isSupportedStream5000Sn(expectedSerial)) throw Error('invalid');
   return new Promise((resolve, reject) => {
     const socket = connect({ host, port });
+    const replies: Response[] = [];
     let step = 0;
-    let reading: LocalReading;
+    let done = false;
     let buffer = Buffer.alloc(0);
-    const fail = (reason: string) => {
-      reject(Error(reason)); socket.destroy();
+    let deadline: NodeJS.Timeout;
+    let cancel: () => void;
+    const finish = (reason?: Stop | 'identity') => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener('abort', cancel);
+      clearTimeout(deadline);
+      socket.destroy();
+      if (!reason) resolve({ replies });
+      else if (!diagnostic || !step || reason === 'identity' || reason === 'protocol') reject(Error(reason));
+      else resolve({ replies, stopped: reason });
     };
-    const deadline = setTimeout(() => fail('timeout'), 4000);
+    cancel = () => finish('unavailable');
+    signal?.addEventListener('abort', cancel, { once: true });
+    deadline = setTimeout(() => finish('timeout'), diagnostic ? 8000 : 4000);
     const request = () => {
-      const frame = Buffer.from([0, step + 1, 0, 0, 0, 6, unit, 3, 0, 0, 0, reads[step].words]);
-      frame.writeUInt16BE(addressBase + reads[step].offset, 8);
+      if (done) return;
+      const block = step === 0 ? reads[0] : plan[step - 1];
+      const frame = Buffer.from([0, step + 1, 0, 0, 0, 6, unit, 3, 0, 0, 0, block.words]);
+      frame.writeUInt16BE(addressBase + block.offset, 8);
       socket.write(frame);
     };
     socket.once('connect', request);
-    socket.on('error', () => fail('unavailable'));
-    socket.once('close', () => {
-      clearTimeout(deadline); reject(Error('unavailable'));
-    });
+    socket.on('error', () => finish('unavailable'));
+    socket.once('close', () => finish('unavailable'));
     socket.on('data', (chunk: Buffer) => {
-      if (socket.destroyed) return;
-      const bytes = reads[step].words * 2;
+      if (done) return;
+      const bytes = (step === 0 ? reads[0] : plan[step - 1]).words * 2;
       if (buffer.length + chunk.length > bytes + 9) {
-        fail('protocol'); return;
+        finish('protocol'); return;
       }
       buffer = Buffer.concat([buffer, chunk]);
       if (buffer.length < 8) return;
-      if (buffer.readUInt16BE(0) !== step + 1 || buffer.readUInt16BE(2) !== 0
-        || buffer.readUInt16BE(4) !== bytes + 3 || buffer[6] !== unit || buffer[7] !== 3) {
-        fail('protocol'); return;
+      if (buffer.readUInt16BE(0) !== step + 1 || buffer.readUInt16BE(2) !== 0 || buffer[6] !== unit) {
+        finish('protocol'); return;
       }
-      if (buffer.length < bytes + 9) return;
-      if (buffer[8] !== bytes) {
-        fail('protocol'); return;
-      }
-      if (step === 0) {
-        if (buffer.toString('latin1', 9).replace(/\0+$/, '') !== expectedSerial) {
-          fail('identity'); return;
+      if (diagnostic && buffer[7] === 0x83) {
+        if (buffer.readUInt16BE(4) !== 3 || buffer.length > 9) {
+          finish('protocol'); return;
         }
-        step++; buffer = Buffer.alloc(0); request(); return;
-      }
-      if (step === 1) {
-        const soc = buffer.readUInt16BE(21);
-        reading = {
-          systemGridW: boundedWatts(buffer.readFloatBE(9)),
-          systemPvW: boundedWatts(buffer.readFloatBE(13), false),
-          systemBatteryW: boundedWatts(buffer.readFloatBE(17)),
-          systemSoc: soc <= 100 ? soc : null,
-          receivedAt: Date.now(),
-        };
-        if (withTotal === true) {
-          step++; buffer = Buffer.alloc(0); request(); return;
+        if (buffer.length < 9) return;
+        const exception = buffer[8];
+        if (exception === 6) {
+          finish('busy'); return;
         }
+        if (!step || (exception !== 2 && exception !== 3)) {
+          finish('unavailable'); return;
+        }
+        // Only an illegal address establishes this exact read was unsupported.
+        replies.push(exception === 2 ? 'unsupported' : 'unavailable');
       } else {
-        const total = buffer.readFloatBE(9);
-        // Reject corrupted floats. Even 100 kW continuously for a century is below this ceiling.
-        reading.solarKwh = Number.isFinite(total) && total >= 0 && total < 100000000 ? total : null;
-        reading.totalReceivedAt = Date.now();
+        if (buffer.readUInt16BE(4) !== bytes + 3 || buffer[7] !== 3) {
+          finish('protocol'); return;
+        }
+        if (buffer.length < bytes + 9) return;
+        if (buffer[8] !== bytes) {
+          finish('protocol'); return;
+        }
+        if (step === 0) {
+          if (buffer.toString('latin1', 9).replace(/\0+$/, '') !== expectedSerial) {
+            finish('identity'); return;
+          }
+        } else {
+          replies.push({ data: buffer.subarray(9), receivedAt: Date.now() });
+        }
       }
-      clearTimeout(deadline);
-      resolve(reading);
-      socket.destroy();
+      if (step === plan.length) {
+        finish(); return;
+      }
+      step++;
+      buffer = Buffer.alloc(0);
+      request();
     });
   });
+}
+
+function boundedTotal(total: number): number | null {
+  // Even 100 kW continuously for a century is below this ceiling.
+  return Number.isFinite(total) && total >= 0 && total < 100000000 ? total : null;
+}
+
+/** Preserve the original two/three requests and their individual receipt times. */
+export async function readLocalStream5000(host: unknown, expectedSerial: string,
+  connect: Connect = createConnection, port = 502, withTotal = false): Promise<LocalReading> {
+  const plan = withTotal === true ? [reads[1], reads[2]] : [reads[1]];
+  const { replies: [sample, total] } = await readPaired(host, expectedSerial, connect, port, plan, false);
+  if (typeof sample !== 'object') throw Error('unavailable');
+  const soc = sample.data.readUInt16BE(12);
+  const reading: LocalReading = {
+    systemGridW: boundedWatts(sample.data.readFloatBE(0)),
+    systemPvW: boundedWatts(sample.data.readFloatBE(4), false),
+    systemBatteryW: boundedWatts(sample.data.readFloatBE(8)),
+    systemSoc: soc <= 100 ? soc : null,
+    receivedAt: sample.receivedAt,
+  };
+  if (typeof total === 'object') {
+    reading.solarKwh = boundedTotal(total.data.readFloatBE(0));
+    reading.totalReceivedAt = total.receivedAt;
+  }
+  return reading;
+}
+
+// EcoFlow Local API and ha-ecoflow-official registers_schema.py, D1/D2/D4 and S2/S4.
+// One read per field so a missing address cannot hide its neighbours.
+type Point = Read & {
+  key: string; unit?: 'W' | 'kWh' | '%'; system?: boolean;
+  decode: (bytes: Buffer) => string | number | null;
+};
+const role: Point = {
+  key: 'role',
+  offset: 0x1001,
+  words: 1,
+  decode: (b) => ['member', 'main'][b.readUInt16BE()] ?? null,
+};
+const group: Point = {
+  key: 'group',
+  offset: 0x1004,
+  words: 2,
+  decode: (b) => {
+    const n = b.readUInt32BE();
+    return n && n !== 0xffffffff ? n : null;
+  },
+};
+const percentage = (b: Buffer) => (b.readUInt16BE() <= 100 ? b.readUInt16BE() : null);
+const power = (key: string, offset: number, signed: boolean, system = true): Point => ({
+  key, offset, words: 2, unit: 'W', system, decode: (b) => boundedWatts(b.readFloatBE(), signed),
+});
+const counter = (key: string, offset: number): Point => ({
+  key, offset, words: 2, unit: 'kWh', system: true, decode: (b) => boundedTotal(b.readFloatBE()),
+});
+const packCount: Point = {
+  key: 'packs',
+  offset: 0x0820,
+  words: 1,
+  decode: (b) => (b.readUInt16BE() <= 3 ? b.readUInt16BE() : null),
+};
+const points: readonly Point[] = [
+  {
+    key: 'firmware',
+    offset: 0x000b,
+    words: 2,
+    decode: (b) => (b.readUInt32BE() && b.readUInt32BE() !== 0xffffffff ? [...b].join('.') : null),
+  },
+  role, group,
+  {
+    key: 'soc', offset: 0x020e, words: 1, unit: '%', system: true, decode: percentage,
+  },
+  power('battery', 0x020c, true), power('grid', 0x0208, true),
+  power('load', 0x0206, false), power('pv', 0x020a, false),
+  counter('charged', 0x08b0), counter('discharged', 0x08c0),
+  counter('imported', 0x0870), counter('exported', 0x0880),
+  counter('generated', 0x08d0), counter('consumed', 0x1200),
+  packCount,
+  ...[1, 2, 3].map((n): Point => ({
+    key: `pack${n}`, offset: 0x0820 + n, words: 1, unit: '%', decode: percentage,
+  })),
+];
+const inputs = [1, 2, 3, 4].map((n) => power(`input${n}`, 0x2102 + 2 * n, false, false));
+
+export type LocalSupportRow = {
+  key: string; status: 'read' | 'unsupported' | 'unavailable' | 'invalid' | 'untested' | 'readable';
+  value?: string | number; unit?: Point['unit'];
+};
+
+/** Standalone diagnostics only. Never publish a member's echo as another system. */
+export async function checkLocalStream5000(host: unknown, expectedSerial: string,
+  connect: Connect = createConnection, port = 502) {
+  const list = typeof expectedSerial === 'string' && expectedSerial.startsWith('ES21') ? [...points, ...inputs] : points;
+  const { replies, stopped } = await readPaired(host, expectedSerial, connect, port, [...list, role, group], true);
+  const decode = (p: Point, i: number) => {
+    const r = replies[i];
+    return typeof r === 'object' ? p.decode(r.data) : null;
+  };
+  const firstRole = decode(role, list.indexOf(role));
+  const firstGroup = decode(group, list.indexOf(group));
+  const stableRole = firstRole !== null && firstRole === decode(role, list.length);
+  const stableGroup = firstGroup !== null && firstGroup === decode(group, list.length + 1);
+  const showSystem = stableRole && stableGroup && firstRole === 'main';
+  const packs = decode(packCount, list.indexOf(packCount));
+  const rows: LocalSupportRow[] = [];
+  for (const [i, point] of list.entries()) {
+    const { key, unit: symbol } = point;
+    const reply = replies[i];
+    const value = decode(point, i);
+    if (/^pack[1-3]$/.test(key) && (typeof packs !== 'number' || Number(key.slice(-1)) > packs)) continue;
+    if (typeof reply !== 'object') rows.push({ key, status: reply ?? 'untested' });
+    else if (value === null) rows.push({ key, status: 'invalid' });
+    else if (point === group) rows.push({ key, status: stableGroup ? 'readable' : 'unavailable' });
+    else if (point === role && !stableRole) rows.push({ key, status: 'unavailable' });
+    else if (point.system && !showSystem) rows.push({ key, status: 'readable' });
+    else {
+      rows.push({
+        key, status: 'read', value, unit: symbol,
+      });
+    }
+  }
+  return {
+    rows, showSystem, stopped, receivedAt: Date.now(),
+  };
+}
+
+// The continuous reader deliberately omits totals, pack data and the unqualified load point.
+// A member may verify membership but must never supply system values.
+const liveKeys: Readonly<Record<string, ReportField>> = {
+  soc: 'systemSoc', battery: 'systemBatteryW', grid: 'systemGridW', pv: 'systemPvW',
+};
+const livePoints = points.filter((p) => Object.prototype.hasOwnProperty.call(liveKeys, p.key));
+
+export async function readLocalMonitor(host: unknown, expectedSerial: string, signal: AbortSignal,
+  connect: Connect = createConnection, port = 502, memberOnly = false) {
+  const selected = memberOnly ? [] : livePoints;
+  const plan = [role, group, ...selected, role, group];
+  const { replies, stopped } = await readPaired(host, expectedSerial, connect, port, plan, true, signal);
+  if (signal.aborted || stopped || replies.length !== plan.length) throw Error(stopped ?? 'unavailable');
+  const values = plan.map((p, i) => {
+    const r = replies[i];
+    return typeof r === 'object' ? p.decode(r.data) : null;
+  });
+  if (values[0] !== (memberOnly ? 'member' : 'main') || values[0] !== values[values.length - 2]
+    || !values[1] || values[1] !== values[values.length - 1]) throw Error('scope');
+  const fields: Report = {};
+  for (const [i, point] of selected.entries()) {
+    const reply = replies[i + 2];
+    const value = values[i + 2];
+    if (typeof reply === 'object' && typeof value === 'number') {
+      fields[liveKeys[point.key]] = { value, receivedAt: reply.receivedAt };
+    }
+  }
+  if (!memberOnly && !Object.keys(fields).length) throw Error('unavailable');
+  return { fields, groupKey: createHash('sha256').update(String(values[1])).digest('hex') };
 }

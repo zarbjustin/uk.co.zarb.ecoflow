@@ -194,3 +194,26 @@ test('narrow dashboard shows complete localised guidance instead of the old batt
     }
   } finally { await browser.close(); }
 });
+
+test('live widget labels local watts separately and clears the display on expiry or suspension', async () => {
+  const h = harness('stream_flow');
+  const local = { ...response('System'), battery: 6, soc: 2, home: 200, grid: 233, solar: 0,
+    localView: { source: 'mixed', batteryLocal: true, gridLocal: true, solarLocal: true, validMs: 10000, referenceW: 33 } };
+  h.requests[0].resolve(local);
+  await flush();
+  assert.equal(h.elements.get('battery').textContent, '6 W');
+  assert.equal(h.elements.get('batterySub').textContent, 'local_monitor.local · local_monitor.input');
+  assert.equal(h.elements.get('flowGridSource').textContent, 'local_monitor.local');
+  assert.equal(h.elements.get('flowHomeSource').textContent, 'local_monitor.remote');
+  assert.equal(h.elements.get('flowSolarSource').textContent, 'local_monitor.local');
+  assert.match(h.elements.get('foot').textContent, /battery · local_monitor.remote \+33 W/);
+  h.timeout();
+  assert.equal(h.elements.get('battery').textContent, '—');
+  h.tick();
+  h.requests[1].resolve({ ...local, battery: 0 });
+  await flush();
+  assert.match(h.elements.get('batterySub').textContent, /zero/);
+  h.listeners.pagehide();
+  assert.equal(h.elements.get('soc').textContent, '—');
+  assert.equal(h.timers.size, 0);
+});

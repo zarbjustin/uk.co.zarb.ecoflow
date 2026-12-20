@@ -32,11 +32,13 @@
     }
     .node { text-align: center; min-width: 0; }
     .node .name { font-size: 10px; color: #9bb3c4; text-transform: uppercase; letter-spacing: .35px; }
+    .node .source { font-size: 10px; color: #9bb3c4; }
     .node .power { font-size: 15px; font-weight: 800; margin-top: 2px; white-space: nowrap; }
     .arrow { color: #9bb3c4; font-size: 16px; text-align: center; font-weight: 800; }
     @media (max-width: 320px) {
       .flowline { gap: 4px; }
-      .node .power { font-size: 13px; }
+      .node .source { font-size: 10px; color: #9bb3c4; }
+    .node .power { font-size: 13px; }
     }
     .grid {
       flex: 1;
@@ -75,11 +77,11 @@
       <div class="soc" id="socWrap"><span class="dot" id="socDot"></span><span id="soc">—</span></div>
     </div>
     <div class="flowline">
-      <div class="node"><div class="name" data-i18n="widgets.flow.solar">Solar</div><div class="power solar" id="flowSolar">—</div></div>
+      <div class="node"><div class="name" data-i18n="widgets.flow.solar">Solar</div><div class="power solar" id="flowSolar">—</div><div class="source" id="flowSolarSource"></div></div>
       <div class="arrow" id="solarArrow"></div>
-      <div class="node"><div class="name" data-i18n="widgets.flow.home">Home</div><div class="power home" id="flowHome">—</div></div>
+      <div class="node"><div class="name" data-i18n="widgets.flow.home">Home</div><div class="power home" id="flowHome">—</div><div class="source" id="flowHomeSource"></div></div>
       <div class="arrow" id="gridArrow"></div>
-      <div class="node"><div class="name" data-i18n="widgets.flow.grid">Grid</div><div class="power import" id="flowGrid">—</div></div>
+      <div class="node"><div class="name" data-i18n="widgets.flow.grid">Grid</div><div class="power import" id="flowGrid">—</div><div class="source" id="flowGridSource"></div></div>
     </div>
     <div class="grid">
       <div class="stat battery"><div class="label" data-i18n="widgets.flow.battery">Battery</div><div class="value" id="battery">—</div><div class="sub" id="batterySub"></div></div>
@@ -120,16 +122,34 @@
         try {
           const selected = selection();
           if (selected === null) return unavailable('select_device');
+          const started = Date.now();
           const d = await Homey.api('GET', '/?' + selected, {});
           if (stopped || requestGeneration !== generation) return;
           if (selected !== selection()) return unavailable('select_device');
           if (!d || !d.ok || d.available === false) return unavailable(d && d.reason);
+          clearTimeout(expiry);
+          expiry = null;
+          const live = d.localView;
+          if (live) {
+            const elapsed = Date.now() - started;
+            if (!Number.isFinite(live.validMs) || elapsed < 0 || live.validMs <= elapsed) return unavailable('unavailable');
+            expiry = setTimeout(function () {
+              expiry = null;
+              unavailable('unavailable');
+              scheduledRefresh();
+            }, live.validMs - elapsed);
+          }
           set('title', d.name || 'STREAM');
 
           // Grid: positive = importing, negative = exporting.
           set('grid', fmtPower(d.grid == null ? null : Math.abs(d.grid)));
           set('gridSub', d.grid < -5 ? tr('widgets.flow.exporting') : (d.grid > 5 ? tr('widgets.flow.importing') : ''));
 
+          const source = (value, direct) => live && value != null
+            ? tr(direct ? 'local_monitor.local' : 'local_monitor.remote') : '';
+          set('flowSolarSource', source(d.solar, live && live.solarLocal));
+          set('flowHomeSource', source(d.home, false));
+          set('flowGridSource', source(d.grid, live && live.gridLocal));
           set('flowSolar', fmtPower(d.solar));
           set('solarArrow', d.solar > 0 ? '→' : '');
           set('flowHome', fmtPower(d.home));
@@ -141,7 +161,10 @@
           // Battery power magnitude + state.
           set('battery', fmtPower(d.battery == null ? null : Math.abs(d.battery)));
           const stateLabel = ['charging', 'discharging', 'idle'].includes(d.state) ? tr('widgets.common.' + d.state) : '';
-          set('batterySub', stateLabel);
+          const direction = d.battery > 0 ? 'input' : d.battery < 0 ? 'output' : 'zero';
+          const label = live && live.batteryLocal ? tr('local_monitor.' + direction) : stateLabel;
+          const origin = source(d.battery, live && live.batteryLocal);
+          set('batterySub', [origin, label].filter(Boolean).join(' · '));
 
           // SoC badge.
           set('soc', d.soc == null ? '—' : Math.round(d.soc) + '%');
@@ -152,7 +175,10 @@
             : d.solarToday == null ? '' : tr('widgets.flow.solar_today') + ' ' + d.solarToday.toFixed(2) + ' kWh';
           const age = d.battery == null ? tr('widgets.common.waiting')
             : d.powerAgeSec == null ? '' : tr('widgets.common.power_age') + ' ' + d.powerAgeSec + ' s';
-          set('foot', [age, detail].filter(Boolean).join(' · '));
+          const compare = live && live.referenceW != null
+            ? tr('local_monitor.remote') + ' ' + (live.referenceW > 0 ? '+' : '') + fmtPower(live.referenceW) : '';
+          const info = live ? (compare ? [tr('local_monitor.battery'), compare] : [tr('local_monitor.' + live.source), age]) : [age, detail];
+          set('foot', info.filter(Boolean).join(' · '));
 
           document.querySelector('.card').classList.toggle('muted', false);
         } catch (e) {
@@ -168,6 +194,7 @@
       let generation = 0;
       let deadline = null;
       let timer = null;
+      let expiry = null;
       function unavailable(reason) {
         let key = 'widgets.common.data_unavailable';
         if (reason === 'no_device') key = 'widgets.common.pair_home_battery';
@@ -175,7 +202,7 @@
         if (reason === 'device_not_found' || reason === 'select_device') key = 'widgets.common.select_device';
         if (reason === 'unavailable') key = 'widgets.common.waiting';
         document.getElementById('title').textContent = tr(key);
-        for (const id of ['soc', 'flowSolar', 'solarArrow', 'flowHome', 'gridArrow', 'flowGrid', 'battery', 'batterySub', 'grid', 'gridSub', 'foot']) {
+        for (const id of ['flowSolarSource', 'flowHomeSource', 'flowGridSource', 'soc', 'flowSolar', 'solarArrow', 'flowHome', 'gridArrow', 'flowGrid', 'battery', 'batterySub', 'grid', 'gridSub', 'foot']) {
           document.getElementById(id).textContent = '—';
         }
         document.getElementById('socDot').style.background = '#9bb3c4';
@@ -208,6 +235,9 @@
         timer = setInterval(scheduledRefresh, 3000);
       }
       window.addEventListener('pagehide', function () {
+        if (expiry !== null) unavailable('unavailable');
+        clearTimeout(expiry);
+        expiry = null;
         stopped = true;
         generation += 1;
         busy = false;

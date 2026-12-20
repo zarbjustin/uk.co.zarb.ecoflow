@@ -2376,3 +2376,185 @@ test('one ES21 aggregate accumulates both directions once alongside two physical
   await device.queueTelemetry({ measure_power: 3600 }, now, true);
   check();
 });
+
+test('local monitoring is default off and a Unit Monitor cannot start a system poll', async () => {
+  const manifest = require('../app.json');
+  const enabled = 'local_monitoring_enabled';
+  assert.deepEqual(manifest.drivers.filter(d => d.settings?.some(s => s.id === enabled)).map(d => d.id),
+    ['stream_5000_system']);
+  assert.equal(manifest.drivers.find(d => d.id === 'stream_5000_system').settings.find(s => s.id === enabled).value, false);
+  for (const Model of [classes.Stream5000UnitDevice, classes.Stream5000PhysicalUnitDevice]) {
+    const h = await harness(Model);
+    const before = h.resources();
+    assert.equal(h.device.getLocalMonitoring(), null);
+    await assert.rejects(h.device.onSettings({ changedKeys: [enabled, 'reserve_request_enabled'],
+      newSettings: { [enabled]: true, reserve_request_enabled: true } }), /local_monitor.separate/);
+    await assert.rejects(h.device.onSettings({ changedKeys: [enabled], newSettings: { [enabled]: true } }),
+      /local_monitor.(separate|verify)/);
+    assert.deepEqual(h.resources(), before);
+    assert.equal(h.device.store.localMonitorBindingV1, undefined);
+    await h.device.onUninit();
+  }
+});
+
+test('real aggregate opt-in verifies once, resumes only the stored group and never writes local values to Homey', async t => {
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  const sn = 'ES21SYNTHETIC001';
+  let calls = 0, group = 'one', account = 'initial';
+  const key = 'local_monitoring_enabled';
+  const setup = device => {
+    device.homey.settings = { get: () => account };
+    device.homey.discovery = { getStrategy: () => ({ getDiscoveryResults: () => ({
+      a: { id: sn, txt: { serial: sn }, address: '192.168.1.10', port: 502 },
+    }) }) };
+  };
+  t.mock.method(local, 'readLocalMonitor', async (_, serial, signal) => {
+    calls++;
+    assert.equal(signal.aborted, false);
+    assert.equal(serial, sn);
+    return { fields: { systemBatteryW: { value: 6, receivedAt: Date.now() } }, groupKey: group };
+  });
+  const h = await harness(classes.Stream5000UnitDevice, {}, sn, {}, setup);
+  const before = structuredClone(h.device.values);
+  assert.equal(calls, 0);
+  await h.device.onSettings({ newSettings: { [key]: true }, changedKeys: [key] });
+  h.device.settings[key] = true;
+  assert.equal(calls, 1);
+  const pin = structuredClone(h.device.store.localMonitorBindingV1);
+  assert.doesNotMatch(JSON.stringify(pin), /SYNTHETIC|initial|192\.168|one/);
+  const poll = [...h.intervals.values()].find(x => x.ms === 10000);
+  poll.callback();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.device.getLocalMonitoring().readings.systemBatteryW.value, 6);
+  assert.equal(calls, 2);
+  assert.deepEqual(h.device.values, before);
+  assert.equal(h.device.getAvailable(), false);
+  await h.device.onUninit();
+  assert.deepEqual(h.resources(), { timers: 0, subscriptions: 0 });
+  const resume = () => harness(classes.Stream5000UnitDevice, {localMonitorBindingV1: pin}, sn, {}, d => {
+    setup(d); d.settings[key] = true;
+  });
+  const restored = await resume();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(restored.device.getLocalMonitoring().source, 'local');
+  account = 'changed';
+  assert.equal(restored.device.getLocalMonitoring().status, 'scope');
+  await restored.device.onUninit();
+  const unverified = await resume();
+  assert.equal(unverified.device.getLocalMonitoring().validMs, 0);
+  assert.equal(calls, 3);
+  await unverified.device.onUninit();
+  account = 'initial';
+  group = 'different';
+  const linked = await resume();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(linked.device.getLocalMonitoring().status, 'scope');
+  assert.deepEqual(linked.device.store.localMonitorBindingV1, pin);
+  await linked.device.onSettings({ newSettings: { [key]: false }, changedKeys: [key] });
+  linked.device.settings[key] = false;
+  assert.equal(linked.device.getLocalMonitoring(), null);
+  assert.ok(![...linked.intervals.values()].some(x => x.ms === 10000));
+  await linked.device.onUninit();
+});
+
+test('member-paired battery follows only one paired API-confirmed main in the same group on both checks', async t => {
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  const sn = 'ES21SYNTHETIC001', main = 'ES21SYNTHETIC002';
+  const key = 'local_monitoring_enabled';
+  const device = { getData: () => ({ sn: main }) };
+  const calls = [];
+  let units = [], changed = false, reported = main;
+  const h = await harness(classes.Stream5000UnitDevice, {}, sn, {}, d => {
+    d.homey.settings = { get: () => null };
+    d.homey.app.latestStream5000Report = () => ({ main: reported, fields: {systemSoc: { value: 2, receivedAt: Date.now() }} });
+    d.homey.drivers = { getDriver: id => ({ getDevices: () => id === 'stream_5000_unit' ? units : [] }) };
+    d.homey.discovery = { getStrategy: () => ({ getDiscoveryResults: () => [sn,main].map((id,i) => ({
+      id, txt:{serial:id}, address:'192.168.1.' + (20+i), port:502,
+    })) }) };
+  });
+  t.mock.method(local, 'readLocalMonitor', async (_, serial, signal, connect, port, memberOnly) => {
+    calls.push([serial,memberOnly]);
+    return { fields: memberOnly ? {} : {systemSoc: { value: 2, receivedAt: Date.now() }},
+      groupKey: changed && calls.length === 3 ? 'relinked' : 'group' };
+  });
+  const enable = () => h.device.onSettings({ changedKeys:[key], newSettings:{[key]:true} });
+  await assert.rejects(enable(), /local_monitor.verify/);
+  units = [device, device];
+  await assert.rejects(enable(), /local_monitor.verify/);
+  assert.equal(calls.length, 0);
+  units = [device];
+  changed = true;
+  await assert.rejects(enable(), /local_monitor.verify/);
+  assert.equal(h.device.store.localMonitorBindingV1, undefined);
+  changed = false;
+  calls.length = 0;
+  await enable();
+  h.device.settings[key] = true;
+  assert.deepEqual(calls, [[sn,true],[main,false],[sn,true]]);
+  [...h.intervals.values()].find(x => x.ms === 10000).callback();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.device.getLocalMonitoring().readings.systemSoc.source, 'local');
+  reported = sn;
+  assert.equal(h.device.getLocalMonitoring().status, 'scope');
+  assert.equal(h.device.getLocalMonitoring().validMs, 0);
+  await h.device.onUninit();
+});
+
+test('only one fresh verified Solar route can corroborate the main, and uninit cancels a stalled check', async t => {
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  const sn = 'ES21SYNTHETIC001', main = 'ES21SYNTHETIC002';
+  const key = 'local_monitoring_enabled';
+  const target = { getData: () => ({ sn: main }) };
+  let route = main, age = 0, stall = false, active, entered;
+  const checking = new Promise(resolve => { entered = resolve; });
+  const solar = { getSolarComparison(address) {
+    assert.equal(address, sn);
+    return { main:route, watts:202, receivedAt:Date.now() - age };
+  } };
+  let solarDevices = [solar, solar];
+  const h = await harness(classes.Stream5000UnitDevice, {}, sn, {}, d => {
+    d.homey.settings = { get: () => null };
+    d.homey.drivers = { getDriver: id => ({ getDevices: () => {
+      if (id === 'stream_5000_unit') return [target];
+      if (id === 'stream_5000_solar') return solarDevices;
+      return [];
+    } }) };
+    d.homey.discovery = { getStrategy: () => ({ getDiscoveryResults: () => [sn,main].map((id,i) => ({
+      id, txt:{serial:id}, address:'192.168.1.' + (20+i), port:502,
+    })) }) };
+  });
+  t.mock.method(local, 'readLocalMonitor', async (_, serial, signal, connect, port, memberOnly) => {
+    if (stall) return new Promise((resolve,reject) => {
+      active = signal;
+      signal.addEventListener('abort',() => reject(Error('cancelled')), {once:true});
+      entered();
+    });
+    if (memberOnly !== (serial === sn)) throw Error('scope');
+    return { fields: memberOnly ? {} : {systemBatteryW: { value: 7, receivedAt: Date.now() }}, groupKey: 'group' };
+  });
+  const enable = () => h.device.onSettings({changedKeys:[key],newSettings:{[key]:true}});
+  await assert.rejects(enable(), /local_monitor.verify/);
+  solarDevices = [solar]; age = 31000;
+  await assert.rejects(enable(), /local_monitor.verify/);
+  age = 5;
+  await enable();
+  h.device.settings[key] = true;
+  [...h.intervals.values()].find(x => x.ms === 10000).callback();
+  await new Promise(resolve => setImmediate(resolve));
+  const result = h.device.getLocalMonitoring();
+  assert.equal(result.readings.systemPvW.value, 202);
+  assert.equal(result.readings.systemBatteryW.value, 7);
+  assert.doesNotMatch(JSON.stringify(result),/SYNTHETIC|192\.168|group/);
+  route = sn;
+  assert.equal(h.device.getLocalMonitoring().status, 'scope');
+  await h.device.onSettings({changedKeys:[key],newSettings:{[key]:false}});
+  h.device.settings[key] = false;
+  route = main;
+  stall = true;
+  const pending = assert.rejects(enable(), /local_monitor.verify/);
+  await checking;
+  await h.device.onUninit();
+  await pending;
+  assert.ok(active.aborted);
+  assert.deepEqual(h.resources(), {timers:0,subscriptions:0});
+});

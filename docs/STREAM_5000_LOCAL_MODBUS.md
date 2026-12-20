@@ -1,0 +1,58 @@
+# STREAM 5000 local Modbus monitoring
+
+## Using the 2.1.0 candidate
+
+Start from an **existing** STREAM 5000 Home Battery, 5000 Unit Monitor or legacy AC 5000 monitor. Open **Repair → Check local Modbus support**. Leave the separate account login and confirmation alone. No pairing, new device or migration is needed.
+
+1. In EcoFlow, check **Third-Party Control → Modbus TCP**. The check is for owners who already use this feature. View-only permission suffices. Leave **Cloud/Local Connection Mode** unchanged. Switching to Local Mode can interrupt cloud reporting and history.
+2. Leave the address blank for discovery on Homey’s network. If needed, supply the verified private IPv4 address of that exact paired unit on port 502. The check also accepts the port advertised by an automatically discovered service. It never saves the address.
+3. Select **Check once**. The check first verifies the unit’s serial number. If you have a linked system, open each existing Unit Monitor separately to compare device support. A member may have no local endpoint.
+4. A main unit with matching role and group at both checks can show system readings. A member can show its own pack data. **Readable** means the device returned a plausible response, with the value withheld for identity privacy or system scope. Never add the system figures from two units together.
+
+EcoFlow lists [app 6.18.0 or later and system firmware 1.1.7.28 or later](https://forum.ecoflow.com/post/2130863516698513409) for STREAM 5000 and STREAM AC 5000. See [EcoFlow UK’s explanation of the separate connection and permission settings](https://www.ecoflow.com/uk/blog/ecoflow-app-local-mode). Cloud package metadata cannot prove local support. No firmware version substitutes for a verified response.
+
+## Optional live display
+
+This feature is off by default. It is separate from the one-off checks and from reserve requests. It requires Homey to discover the battery on the local network. A manual address used for a one-off check is never retained or reused.
+
+1. For an existing **STREAM 5000 Home Battery**, use **Advanced settings → Use local readings in the Energy Flow widget**. The setting is available only on the system device. Save it separately from any reserve request option. The initial verification must succeed. No change to Cloud/Local Connection Mode is needed.
+2. Select that Home Battery in **STREAM Energy Flow**. The battery value is labelled with its source. When local watts are available the widget shows power in, out or zero. Solar, home load and grid have separate source labels. When comparable, the footer shows the cloud battery reading.
+3. **Repair → Live system readings** shows the source and receipt age of each available value. The app feed is the existing cloud telemetry. Developer API readings come from previous system lookups. Opening this panel reads only the display cache. No login or account repair is necessary.
+4. Turn the Home Battery option off to stop polling and return to the original widget. No re-pair or reset is needed. Homey never changes EcoFlow permissions.
+
+### Scope and failure behaviour
+
+- Homey must find exactly one matching private service for each selected endpoint. The service identity and the serial read directly from the device must agree. The main must report a valid and stable group and main role. An aggregate anchored on a member can use one **already paired** main Unit Monitor. Initial selection requires the existing account lookup or a uniquely verified Solar device to identify that main. The member is checked before and after each main reading. Member system values are never included.
+- Homey retains a private binding to the account revision, paired device, main and linked group. It does not retain an IP, plaintext group or last local watts in this feature. An identity, role or group conflict blocks the live view. Verify the installation before switching the option off and back on. No silent reassignment.
+- A successful cycle reads the fixed identity, role, group, system SOC, battery, grid and solar registers. It rechecks role and group. A member verification reads only identity, role and group. Each cycle has an eight-second deadline. The normal interval is ten seconds, increasing to 20, 40 and 60 seconds on successive connection failures. Concurrent requests for the same unit are excluded. Teardown cancels pending work.
+- A failed cycle withdraws the local sample. Missing fields fall back individually to available system telemetry, including one verified Solar reading for PV, then cached Developer API values. Local values expire after 20 seconds and other values after 30 seconds. Invalid, future or missing readings are unavailable. Zero is a reading. These limits apply only to this view and measure receipt time.
+- The existing devices, Homey Energy, counters, Insights, automation triggers and actions, availability, estimated runtime and Dual CT data sources do not consume the local projection. An unavailable device remains unavailable even if the separate diagram has direct readings. No Modbus writes, heartbeat, control register reads, additional cloud polling or endpoint scanning.
+
+### Interpreting battery power
+
+A short ES21 comparison showed a small positive local reading alongside a larger positive cloud reading. System grid import minus household load agreed with the reported system flow in the sampled no-solar interval. These readings may share an underlying calculation. There is no independent measurement of stored energy or cell current. Do not apply a fixed offset or assume a constant conversion loss. A four-unit system percentage cannot be reconstructed from just two pack percentages.
+
+The comparison displays local minus cloud only when battery receipts are within ten seconds. It flags opposite signs. The cloud label uses the app's existing threshold, above +5 W for charging or below −5 W for discharging. This describes reported system flow. No new cell-charging claim is made. Direct household load at 40519 failed plausibility checks during the trial, so the live view omits that register entirely. The one-off check still rejects out-of-range replies.
+
+## Read scope
+
+Uses the [EcoFlow Local API](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/local-api.html) and [EcoFlow’s register catalogue](https://github.com/ecoflow-oasis-official/ha-ecoflow-official/blob/main/custom_components/ha_ecoflow_official/registers_schema.py). Numbers below are decimal start addresses on the wire, including the 40001 base. Unit ID 1, function 03, high word and byte first. The catalogue combines products. Availability, timing, scale and physical meaning must be checked on each model.
+
+| Scope | Start addresses | Interpretation |
+| --- | --- | --- |
+| Device identity | 40004 | Eight words. Exact paired serial required before any other read. Never returned to the panel. |
+| Local firmware | 40012 | Four version components in a 32-bit word. |
+| Role and group | 44098, 44101 | Checked before and after the readings. No raw group identifier leaves the reader. |
+| System watts | 40519, 40521, 40523, 40525 | Consumption, grid (+ import), solar, battery (+ charging). System battery power alone cannot establish cell charging or per-unit power. |
+| System SOC | 40527 | 0–100%, including zero. |
+| System energy | 42161, 42177, 42225, 42241, 42257, 44609 | Import, export, battery charged, battery discharged, solar generation and home consumption in kWh. Origins and reset behaviour remain unverified. |
+| Device packs | 42081, 42082–42084 | Online count and up to three pack charge levels. Pack slots are separate from linked devices. |
+| Device PV | 48453, 48455, 48457, 48459 | ES21 only in this check. A zero reading does not prove panels are fitted. |
+
+The one-off diagnostic uses a single connection, with up to 25 requests on ES21 or 21 on ES22 within eight seconds. No scan, background polling, retry, heartbeat or Modbus write. No Homey capabilities, Energy sources, counters, settings, Insights, Flows or credentials are updated. A missing address is isolated from adjacent readings. A rejected value, invalid float, unfinished request, busy reply and failed identity are distinct. Malformed responses discard the check. Nothing is silently replaced with zero.
+
+## Evidence still needed
+
+- On a consenting installation with view access, compare the exact unit’s advertised endpoint, wire firmware, role and group stability with the native app. Check each endpoint independently. Record only sanitised field availability.
+- Compare system SOC and signed watts during naturally occurring import, export, charging and idle. Compare counter **changes** over equal time windows. Record gaps, group changes and firmware separately. Keep mixed-generation, ES22 and three-phase evidence independent.
+- On the exact installed candidate, verify native Homey discovery, opt-in, the widget and Repair panel, timeout and natural recovery, switch-off and preservation of existing counters. Do not force device silence or change tasks to manufacture an observation. Keep Energy migration separate until counter continuity, firmware behaviour and source boundaries are qualified. Never use system grid power to qualify direct Dual CT readings.

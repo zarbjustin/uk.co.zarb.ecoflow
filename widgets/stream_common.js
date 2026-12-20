@@ -149,10 +149,37 @@ function pickDevice(homey, query, originalOnly) {
   return devices.length === 1 ? { device: devices[0] } : { error: 'select_device' };
 }
 
-function streamData(homey, query = {}, { originalOnly = false } = {}) {
+// Only the live diagram is allowed to use local readings. Forecasts, control
+// inputs and accounting must never consume this display projection.
+function liveDiagram(d, view) {
+  if (!view || !view.validMs || !view.readings) return { ok: false, reason: 'unavailable' };
+  const r = view.readings;
+  const local = r.systemBatteryW?.source === 'local';
+  return {
+    ok: true, name: d.getName(), available: true,
+    battery: finite(r.systemBatteryW?.value),
+    powerAgeSec: finite(r.systemBatteryW?.ageSec),
+    soc: finite(r.systemSoc?.value),
+    home: finite(r.systemLoadW?.value),
+    solar: finite(r.systemPvW?.value),
+    grid: finite(r.systemGridW?.value),
+    state: local ? null : view.reportedState,
+    localView: {
+      source: view.source, batteryLocal: local, validMs: view.validMs,
+      gridLocal: r.systemGridW?.source === 'local', solarLocal: r.systemPvW?.source === 'local',
+      referenceW: local && view.differenceW != null ? finite(view.reference?.value) : null,
+    },
+  };
+}
+
+function streamData(homey, query = {}, { originalOnly = false, liveMonitor = false } = {}) {
   const picked = pickDevice(homey, query, originalOnly);
   if (picked.error) return { ok: false, reason: picked.error };
   const d = picked.device;
+  if (liveMonitor && !originalOnly && typeof d.getLocalMonitoring === 'function'
+    && setting(d, 'local_monitoring_enabled') === true) {
+    try { return liveDiagram(d, d.getLocalMonitoring()); } catch { return { ok: false, reason: 'unavailable' }; }
+  }
   if (!d.getAvailable()) return { ok: false, reason: 'unavailable' };
   let diagnostics;
   try { diagnostics = d.getReadingDiagnostics?.(); } catch { diagnostics = null; }

@@ -340,7 +340,7 @@ module.exports = class EcoFlowApp extends Homey.App {
       () => !this.stopping && account === this.reserveCredentialsFingerprint(this.getCredentials()));
   }
 
-  // Used only by the explicitly opened comparison. Does not start a cloud lookup.
+  // Read-only display and comparison cache. Does not start a cloud lookup.
   latestStream5000Report(sn: string) {
     if (this.stopping) return undefined;
     return this.streamMonitor.latest(this.reserveCredentialsFingerprint(this.getCredentials()), sn);

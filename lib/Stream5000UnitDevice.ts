@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { LocalSession, settingKey } from './stream5000LocalSession';
 import { streamPairingHint } from './stream5000PairingAccess';
 import { StreamReporterObservations, StreamOwnUnitObservations } from './streamReporterEvidence';
 import type { WithholdLinkedPower } from './dualCtLinkedEs21';
@@ -183,7 +184,15 @@ export class Stream5000UnitDevice extends Homey.Device {
     return values;
   }
 
+  private localSession?: LocalSession;
+
+  getLocalMonitoring() {
+    return this.localSession?.snapshot() ?? null;
+  }
+
   async onInit(): Promise<void> {
+    this.localSession?.stop();
+    this.localSession = undefined;
     this.linkedGrid = null;
     this.relayTrace = newRelayTrace();
     this.reporterObservations = new StreamReporterObservations();
@@ -366,6 +375,14 @@ export class Stream5000UnitDevice extends Homey.Device {
 
     await this.subscribe();
     if (this.isStopped()) return;
+    if (this.isEnergyAggregate()) {
+      this.localSession = new LocalSession(this);
+      try {
+        this.localSession.resume();
+      } catch {
+        this.localSession.stop();
+      }
+    }
     this.refreshOfficialSystemSoc().catch(() => {});
     this.watchdog = this.homey.setInterval(() => {
       this.refreshOfficialSystemSoc().catch(() => {});
@@ -1189,6 +1206,18 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   async onSettings({ newSettings, changedKeys }: { newSettings: any; changedKeys: string[] }): Promise<void> {
+    if (changedKeys.includes(settingKey)) {
+      if (!this.localSession || changedKeys.includes('reserve_request_enabled')) {
+        throw Error(this.homey.__('local_monitor.separate'));
+      }
+      if (newSettings[settingKey] === true) {
+        try {
+          await this.localSession.enable();
+        } catch {
+          throw Error(this.homey.__('local_monitor.verify'));
+        }
+      } else this.localSession.stop();
+    }
     if (changedKeys.includes('reserve_request_enabled')) {
       const app = getApp(this.homey);
       app?.cancelStream5000ReserveRequests?.();
@@ -1256,6 +1285,8 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private async teardown(): Promise<void> {
+    this.localSession?.stop();
+    this.localSession = undefined;
     this.linkedGrid = null;
     this.relayTrace = newRelayTrace();
     getApp(this.homey)?.cancelStream5000ReserveRequests?.();

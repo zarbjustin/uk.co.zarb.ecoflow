@@ -1,5 +1,17 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 20 December 2026 — Sprints 2 and 3, 2.1.0 local monitoring
+
+- Source only on `candidate/2.1.0-modbus-readonly`, starting at 2.0.10 `af4fdbb`. The optional display verifies the serial, main and linked group, reads selected live data only and backs off on failure. Per-field expiry, aligned battery comparison, cache-only Repair and the Energy Flow widget remain isolated from device and Energy accounting.
+- The prior temporary trial verified distinct ES21 main/member roles on firmware 1.1.7.34. The native dashboard separately showed low positive system power. Neither establishes cell-level energy, the reason for the local difference, or candidate behaviour on Homey. A failed load plausibility check excludes that register from continuous monitoring. All physical release decisions remain separate.
+- Local checks cover 2,079 passing tests including 19 additions, Node 22, locked install, lint with five existing warnings, release consistency, zero audit findings and Homey 4.5.3 verified validation. No source publication, exact-commit CI, hardware installation, store or battery changes for this work.
+
+## 20 December 2026 — Sprint 1, 2.1.0 local support check
+
+- Source in the separate `candidate/2.1.0-modbus-readonly` worktree. `lib/stream5000LocalComparison.ts` shares a bounded function-03 reader between the existing comparisons and the fixed local register list. `lib/stream5000LocalRepair.ts` serialises access by paired unit. The system, unit and legacy AC 5000 Repair handlers and views provide an explicit translated check. No account submission, automatic polling or changes to counters, device capabilities or saved Flows.
+- `test/stream5000LocalSupport.test.js` and `test/appAuthRepairWorkflow.test.js` cover identity, partial responses, register exceptions, corrupted data, role and group changes, contention and translated mobile views. Node 22.23.4, locked install, 2,060 passing tests, lint (five existing timer warnings), release consistency, audit (zero on retry), Homey CLI 4.5.3 verified validation and notice comparison. No remote CI or delivery for this work.
+- The local service was unavailable for the read-only check. Package metadata alone does not validate wire access. All physical gates remain open. Keep the 2.0.10 procedure separate.
+
 ## 18 December 2026 — Sprints 8–10, local 2.0.10
 
 - Original Solar keeps its paired anchor, precise Wh record and existing capabilities. `lib/originalSolarRoute.ts` and `lib/stream5000SolarSystems.ts` use fresh ownership and contributor checks. `drivers/stream_solar/device.ts` binds REST and MQTT to a single verified main, stores a digest of the original group separately, clears old watts at a source boundary and preserves history. A previous main that joined a different group, ambiguous ownership or an unrecognised group cannot silently move the balance. Review and confirm the same system in place with `drivers/stream_solar/driver.ts` and `repair/linked_solar.html`. The separate STREAM 5000 confirmation remains explicit. `lib/supportSnapshot.ts` follows the selected reporter.

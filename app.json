@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.0.10",
+  "version": "2.1.0",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -4379,6 +4379,21 @@
         "xlarge": "/drivers/stream_ac5000/assets/images/xlarge.png"
       },
       "settings": [
+        {
+          "id": "local_monitoring_enabled",
+          "type": "checkbox",
+          "value": false,
+          "label": {
+            "en": "Use local readings in the Energy Flow widget",
+            "de": "Lokale Werte im Energiefluss-Widget verwenden",
+            "nl": "Lokale waarden in de energiestroomwidget gebruiken"
+          },
+          "hint": {
+            "en": "Reads the linked system every 10 seconds. Enable Modbus TCP with View only in EcoFlow first. Leave Cloud mode on. Repair shows the source of each reading. Homey Energy and Flows stay unchanged.",
+            "de": "Liest das System alle 10 Sekunden. Zuerst Modbus TCP in EcoFlow mit reinem Lesezugriff aktivieren. Cloud-Modus beibehalten. Reparieren zeigt die Datenquellen. Homey Energy und Flows bleiben unverändert.",
+            "nl": "Leest het systeem elke 10 seconden. Zet eerst Modbus TCP in EcoFlow aan met alleen leesrechten. Houd de cloudmodus aan. Repareren toont de bron per waarde. Homey Energy en Flows blijven ongewijzigd."
+          }
+        },
         {
           "id": "reserve_request_enabled",
           "type": "checkbox",
