@@ -253,3 +253,29 @@ test('30 minutes of linked generation integrate once alongside an ignored relay,
   }
   assert.equal(generation.wh, 850);
 });
+
+test('signed comparison accepts nested system watts only alongside verified SOC and rejects mixed-shape conflicts',async()=>{
+  const h=pending();
+  const a=h.read(member);
+  await tick();
+  h.requests[0].resolve({
+    'sysEnergyStreamReport-bpSoc':0, 'sysEnergyStreamReport-gridPwr':-900,
+    'sysEnergyStreamReport-bpPwr':100, 'sysEnergyStreamReport-loadPwr':false,
+    sysEnergyStreamReport:{bpSoc:0,gridPwr:-900,bpPwr:-100,pvPwr:0,loadPwr:0},
+    unitEnergyStreamReport:{bpPwr:9900}, watts:1234,
+  });
+  assert.equal((await a).percent,0);
+  const {fields}=h.monitor.latest('A',member);
+  assert.deepEqual(Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])),{
+    systemSoc:0,systemPvW:0,systemGridW:-900,
+  });
+  for (const raw of [{sysEnergyStreamReport:{bpSoc:90,bpPwr:10}},
+    {'sysEnergyStreamReport-bpSoc':0,sysEnergyStreamReport:{bpSoc:99}},
+    {data:{batterySoc:0,batteryPower:10,online:1}}]) {
+    const b=h.read(member);
+    await tick(); h.requests.at(-1).resolve(raw);
+    assert.equal(await b,null);
+    assert.equal(h.monitor.latest('A',member),undefined);
+  }
+  assert.deepEqual(cloudFields({sysEnergyStreamReport:{gridPwr:'0',bpPwr:null,pvPwr:-1,loadPwr:Infinity}},start),{});
+});

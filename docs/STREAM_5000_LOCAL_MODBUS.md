@@ -1,6 +1,6 @@
 # STREAM 5000 local Modbus monitoring
 
-## Using the 2.1.0 candidate
+## Features shared by 2.1.0 and 2.1.1
 
 Start from an **existing** STREAM 5000 Home Battery, 5000 Unit Monitor or legacy AC 5000 monitor. Open **Repair → Check local Modbus support**. Leave the separate account login and confirmation alone. No pairing, new device or migration is needed.
 
@@ -49,6 +49,32 @@ Keep the existing power integration for Homey Energy. The documented lifetime co
 
 Before considering an accounting change, compare both directions over longer natural intervals, including idle, against an independently qualified reference. Establish update cadence, rounding, direction, source boundaries, restart continuity and reset behaviour on each firmware and model. A future migration would need an explicit per-direction handover that preserves the existing balance and assigns each interval to at most one source. No such migration is enabled here.
 
+## Grid and battery limits in Sprint 7
+
+This panel is included in the 2.1.1 candidate. The separate 2.1.0 archive excludes it.
+
+In a build that includes Sprint 7, open **STREAM 5000 Home Battery → Maintenance → Repair → Grid and battery limits**. Choose **Check readings** for one local snapshot. The network needs to advertise the required units and Modbus TCP needs at least View only access. There is no need to submit the account form or enable the live widget. No device is added. Opening the panel alone does nothing on the network.
+
+Read the first section as the main unit's view of its grid connection and how many watts it can currently accept or supply. For actual signed battery power use live readings. For stored charge use SOC. An off-grid report does not by itself establish a utility outage, internet failure or EcoFlow connection mode. The backup percentage alone cannot establish whether backup is enabled.
+
+The [EcoFlow Local API register catalogue](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/local-api.html) and [official Home Assistant schema](https://github.com/ecoflow-oasis-official/ha-ecoflow-official/blob/main/custom_components/ha_ecoflow_official/registers_schema.py) list these distinct values. The dedicated check uses the following decimal wire addresses with function 03. It reads each value separately.
+
+| Reading in display order | Address | Interpretation |
+| --- | --- | --- |
+| Grid connection | 49217 | Unsigned 16-bit enum, 0 off grid, 1 on grid. Other values are invalid. |
+| Available charging and discharging power | 45121, 45122 | Unsigned 16-bit W. All bits set is withheld. |
+| Battery charge and discharge limits | 45633, 45635 | Unsigned 32-bit W. The app rejects values above its 100 kW sanity bound. |
+| Discharge floor and charge ceiling | 48705, 48706 | Unsigned 16-bit %, 0–100. Reject both if the floor exceeds the ceiling. |
+| Backup reserve level | 40536 | Unsigned 16-bit %, 0–100. Zero is valid. |
+| Grid port input and output limits | 45647, 45645 | Unsigned 32-bit W. Output has the lower address. |
+| Property meter import and export limits | 45637, 45639 | Unsigned 32-bit W. Import has the lower address. |
+
+The two connection points stay separate. The electrical relationship between them and the native app's labels still needs verification. No change to any ceiling, reserve, task, target, mode or permission is sent. The new plan excludes command, target, heartbeat and feed-in mode registers. It leaves existing support, widget, quick comparison, counter and daylight read plans unchanged.
+
+- One tap has a shared eight-second read budget. The main receives 19 requests including paired identity and checks of role, group and firmware before and after the measurements. A member anchor must match a separately paired main and be verified in the same group on both sides. A member never supplies the displayed values. Another in-progress read by the same widget or comparison session prevents a second check.
+- Each missing, unsupported or implausible field has its own status. A protocol error, scope conflict, firmware change or interrupted sequence discards the snapshot. A new check clears the prior values. Closing or hiding the screen removes them. The display expires 20 seconds from the tap, including transit time. No automatic refresh, subscription, store, new Flow, Energy contribution or cloud fallback is involved.
+- Before broader use, compare main-unit firmware, connectivity, available watts and each limit against the native app during normal operation. Keep ES21 and ES22 evidence separate. Record a missing native counterpart as unverified. Never change a limit or disconnect the grid to provoke a reading. If a member lacks discovery, keep the scope check and record the gap.
+
 ## Read scope
 
 Uses the [EcoFlow Local API](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/local-api.html) and [EcoFlow’s register catalogue](https://github.com/ecoflow-oasis-official/ha-ecoflow-official/blob/main/custom_components/ha_ecoflow_official/registers_schema.py). Numbers below are decimal start addresses on the wire, including the 40001 base. Unit ID 1, function 03, high word and byte first. The catalogue combines products. Availability, timing, scale and physical meaning must be checked on each model.
@@ -64,7 +90,28 @@ Uses the [EcoFlow Local API](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2
 | Device packs | 42081, 42082–42084 | Online count and up to three pack charge levels. Pack slots are separate from linked devices. |
 | Device PV | 48453, 48455, 48457, 48459 | ES21 only in this check. A zero reading does not prove panels are fitted. |
 
-The one-off diagnostic uses a single connection, with up to 25 requests on ES21 or 21 on ES22 within eight seconds. No scan, background polling, retry, heartbeat or Modbus write. No Homey capabilities, Energy sources, counters, settings, Insights, Flows or credentials are updated. A missing address is isolated from adjacent readings. A rejected value, invalid float, unfinished request, busy reply and failed identity are distinct. Malformed responses discard the check. Nothing is silently replaced with zero.
+The original **Check local Modbus support** diagnostic uses a single connection, with up to 25 requests on ES21 or 21 on ES22 within eight seconds. No scan, background polling, retry, heartbeat or Modbus write. No Homey capabilities, Energy sources, counters, settings, Insights, Flows or credentials are updated. A missing address is isolated from adjacent readings. A rejected value, invalid float, unfinished request, busy reply and failed identity are distinct. Malformed responses discard the check. Nothing is silently replaced with zero.
+
+## Sprint 8 recovery and API compatibility
+
+These changes are in the 2.1.1 candidate. Follow the [hardware checklist](STREAM_5000_211_VALIDATION.md) for a future approved validation. The separate 2.1.0 package excludes them.
+
+### Two different switches
+
+- EcoFlow controls its own Modbus TCP service under **Third-Party Control**. Its [Modbus setup guide](https://www.ecoflow.com/nl/blog/home-assistant) describes **View only** and **View and control**. View only is sufficient for this integration. The [connection mode](https://www.ecoflow.com/uk/blog/ecoflow-app-local-mode) is separate. Neither the local register catalogue nor the reviewed cloud reference provided a documented permission switch for Homey.
+- Homey's **Use local readings in the Energy Flow widget** starts or stops the existing Home Battery reader. Switching it off cancels an active poll and releases ownership. It cannot disable EcoFlow's network service. No part of this reader sends a Modbus write, including when the battery allows control. A discovery failure cannot tell us which permission the owner chose.
+
+### Recovery and polling
+
+On startup the reader waits for the saved main to appear in Homey's driver registry. It never picks another main. Only one poller per main can run in a Homey instance. A member anchor still needs its own identity and group checked on both sides of every sample. The reader resolves the address and port from discovery on each connection. Loss of service, a missing driver or an incomplete scope reply discards the sample and backs off. Positive evidence of a mismatched identity, group, role or ambiguous main stops the reader and releases its timer. Never infer zero or a grid outage from silence.
+
+The normal ten-second cycle reads grid, PV, battery power and SOC together from 40521 through 40527. Each value is validated separately. The main uses six FC03 requests instead of nine, and a member-anchored cycle uses 16 instead of 19. These are synthetic protocol counts, not measured hardware performance. A rejected range (exception 2 or 3) falls back to the four original fields once within the same connection and eight-second budget. The session then uses individual reads. Busy, timeout, disconnect and malformed frames never trigger this fallback. The dedicated support, limits, counter, daylight and comparison plans are unchanged. No new background settings reads.
+
+### Cloud boundary
+
+The existing signed quota path still requires a valid flat system SOC and both checks of the current main. For its comparison display, the app can also read individual power fields under a nested system report. Conflicting versions are withheld. Never use a pack reading in place of a system reading.
+
+EcoFlow's [Cloud V3 reference](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/cloud-api.html) describes a per-device telemetry snapshot, which can be historical for an offline device. It recommends at least 30 seconds between reads and describes telemetry refreshes up to a minute apart. The separate offline fixture checker in `scripts/stream5000-v3-compatibility.mjs` requires the expected serial, explicit online flag, UTC device timestamp and age below 30 seconds. It has no HTTP client and is excluded from the app. Neither account eligibility nor equivalence to linked-system telemetry has been established. No endpoint migration or new permissions.
 
 ## Evidence still needed
 

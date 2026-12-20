@@ -162,3 +162,153 @@ test('identity conflicts block cached values and future reads until a new verifi
     assert.equal(reads, 2);
   }
 });
+
+test('minor interval jitter never skips a live refresh or permits back-to-back polls', async () => {
+  let time = now, count = 0;
+  const monitor = new LocalMonitor(pin('system'), async () => ({
+    fields: {systemSoc:{value:++count,receivedAt:time}}, groupKey:'system',
+  }),pin,()=>time);
+  for (const at of [0, 9999, 20001, 30000]) {
+    time=now+at;
+    await monitor.tick();
+    await monitor.tick();
+  }
+  assert.equal(count,4);
+  assert.equal(monitor.view({}).readings.systemSoc.value,4);
+});
+
+test('clock rollback during a pending read cannot install a long backoff or resurrect its sample', async () => {
+  let time = now, calls = 0, release;
+  const monitor = new LocalMonitor(pin('system'), async () => {
+    if (++calls === 1) await new Promise(resolve=>{release=resolve;});
+    return {fields:{systemSoc:{value:calls,receivedAt:time}},groupKey:'system'};
+  },pin,()=>time);
+  const pending = monitor.tick();
+  time-=50000;
+  assert.equal(monitor.view({}).validMs,0);
+  release();
+  await pending;
+  assert.equal(monitor.view({}).validMs,0);
+  time+=10000;
+  await monitor.tick();
+  assert.equal(monitor.view({}).readings.systemSoc?.value,2);
+});
+
+function localRig(t) {
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  const {LocalSession} = require('../.homeybuild/lib/stream5000LocalSession');
+  const {appAuthCredentialsRevision} = require('../.homeybuild/lib/appAuthPairing');
+  let time=now;
+  t.mock.method(Date,'now',()=>time);
+  const calls=[],timers=new Set(), main='ES21SYNTHETIC001', member='ES21SYNTHETIC002';
+  const services={};
+  const advertise=(id,n,port)=>{services[id]={id,txt:{serial:id},address:'192.168.20.'+n,port};};
+  advertise(main,4,'502');advertise(member,5,502);
+  const unit = {getData:()=>({sn:main})};
+  const units = [unit];
+  const homey = {
+    setTimeout,clearTimeout,
+    setInterval(fn,ms){assert.equal(ms,10000);timers.add(fn);return fn;},
+    clearInterval(fn){timers.delete(fn);},
+    settings:{get:()=>null},
+    drivers:{getDriver:id=>({getDevices:()=>id==='stream_5000_unit'?units:[]})},
+    discovery:{getStrategy:()=>({getDiscoveryResults:()=>services})},
+  };
+  function make(sn) {
+    const saved=localPin(sn,main,appAuthCredentialsRevision(homey),'linked');
+    const owner={homey,getSetting:()=>true,getStoreValue:()=>saved,getData:()=>({sn}),getComparisonReadings:()=>({})};
+    const s=new LocalSession(owner);
+    t.after(()=>s.stop());
+    return s;
+  }
+  const rig={calls,services,timers,main,member,advertise,make,units,async step(ms=10000){
+    time+=ms;
+    for(const fn of [...timers])fn();
+    await new Promise(resolve=>setImmediate(resolve));
+  }};
+  t.mock.method(local,'readLocalMonitor',async (host,sn,signal,connect,port,memberOnly,plan)=>{
+    calls.push({host,sn,port,memberOnly,plan});
+    if (rig.handle) await rig.handle(signal);
+    return {fields:memberOnly?{}:{systemBatteryW: {value:0,receivedAt:time}},groupKey:'linked'};
+  });
+  return rig;
+}
+
+test('discovery loss withdraws data and retries a moved service only after backoff, then cancels a pending read on stop',async t=>{
+  const rig=localRig(t), session=rig.make(rig.main);
+  session.resume();await rig.step(0);
+  assert.equal(session.snapshot().readings.systemBatteryW.value,0);
+  assert.equal(rig.calls.length,1);
+  assert.deepEqual(rig.calls[0].plan,{individual:false});
+  delete rig.services[rig.main];
+  await rig.step();
+  assert.equal(session.snapshot().status,'discovery');
+  assert.equal(session.snapshot().validMs,0);
+  rig.advertise(rig.main,12,'1502');
+  await rig.step();
+  assert.equal(rig.calls.length,1);
+  await rig.step();
+  assert.equal(rig.calls[1].port,1502);
+  assert.equal(rig.calls[1].host,'192.168.20.12');
+  assert.equal(session.snapshot().status,'ready');
+  let pending,release;
+  rig.handle=signal=>new Promise(resolve=>{pending=signal;release=resolve;});
+  await rig.step();
+  const lateTick=[...rig.timers][0];
+  session.stop();
+  assert.ok(pending.aborted);
+  release();lateTick();
+  await rig.step();
+  assert.equal(rig.calls.length,3);
+  assert.equal(rig.timers.size,0);
+  assert.equal(session.snapshot().validMs,0);
+});
+
+test('different anchors of a single linked system cannot run competing pollers, and a waiting owner rechecks membership',async t=>{
+  const rig=localRig(t), a=rig.make(rig.main), b=rig.make(rig.member);
+  a.resume();await rig.step(0);
+  b.resume();await rig.step(0);
+  assert.equal(b.snapshot().status,'busy');
+  assert.equal(rig.calls.length,1);
+  b.stop();b.resume();b.stop();
+  await rig.step();
+  assert.equal(rig.calls.length,2);
+  b.resume();await rig.step(0);
+  assert.equal(b.snapshot().status,'busy');
+  a.stop();
+  await rig.step(20000);
+  assert.deepEqual(rig.calls.slice(2).map(x=>[x.sn,x.memberOnly]),[
+    [rig.member,true],[rig.main,false],[rig.member,true],
+  ]);
+  assert.equal(b.snapshot().status,'ready');
+  b.stop();
+  assert.equal(rig.timers.size,0);
+});
+
+test('a temporarily absent Unit Monitor can return, while ambiguity stops polling and releases its timer',async t=>{
+  const rig=localRig(t),session=rig.make(rig.member);
+  session.resume();await rig.step(0);
+  assert.equal(session.snapshot().status,'ready');
+  const main=rig.units.pop();
+  await rig.step();
+  assert.equal(session.snapshot().status,'discovery');
+  assert.equal(session.snapshot().validMs,0);
+  assert.equal(rig.calls.length,3);
+  rig.units.push(main);
+  await rig.step(20000);
+  assert.equal(session.snapshot().status,'ready');
+  assert.equal(rig.calls.length,6);
+  rig.units.push(main);
+  await rig.step();
+  assert.equal(rig.timers.size,0);
+  assert.equal(session.snapshot().status,'scope');
+  assert.equal(session.snapshot().validMs,0);
+  rig.units.pop();
+  await rig.step(60000);
+  assert.equal(rig.calls.length,6);
+  // An independently verified main can now resume. The blocked tile stays stopped.
+  const independent=rig.make(rig.main);
+  independent.resume();await rig.step(0);
+  assert.equal(independent.snapshot().status,'ready');
+  assert.equal(session.snapshot().status,'scope');
+});

@@ -1,0 +1,42 @@
+{
+  "id": "stream_5000_reserve_at_least",
+  "title": {
+    "en": "Backup reserve !{{is at least|is below}}",
+    "de": "Notstromreserve !{{beträgt mindestens|liegt unter}}",
+    "nl": "Noodreserve !{{is minstens|is lager dan}}"
+  },
+  "titleFormatted": {
+    "en": "Backup reserve !{{is at least|is below}} [[percent]]%",
+    "de": "Notstromreserve !{{beträgt mindestens|liegt unter}} [[percent]] %",
+    "nl": "Noodreserve !{{is minstens|is lager dan}} [[percent]]%"
+  },
+  "hint": {
+    "en": "Checks the configured reserve on the main unit. Evaluation stops if the reserve is off or readings are missing, outdated or conflicting. Battery charge is checked separately.",
+    "de": "Prüft die eingestellte Reserve der Haupteinheit. Bei deaktivierter Reserve, fehlenden, veralteten oder widersprüchlichen Daten stoppt die Prüfung. Der Ladestand wird separat geprüft.",
+    "nl": "Controleert de ingestelde reserve van de hoofdunit. De controle stopt bij een uitgeschakelde reserve of ontbrekende, verouderde of tegenstrijdige gegevens. Controleer de acculading apart."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "number",
+      "name": "percent",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "title": {
+        "en": "Reserve",
+        "de": "Reserve",
+        "nl": "Reserve"
+      },
+      "placeholder": {
+        "en": "%",
+        "de": "%",
+        "nl": "%"
+      }
+    }
+  ]
+}

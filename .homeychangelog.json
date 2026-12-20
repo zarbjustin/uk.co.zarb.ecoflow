@@ -1,4 +1,9 @@
 {
+  "2.1.1": {
+    "en": "STREAM 5000 and AC 5000 Home Battery now shows system settings in Repair. Check reserve and grid feed-in limits in Flows. Optional local monitoring uses fewer requests and recovers after connection loss.",
+    "de": "Der STREAM 5000 und AC 5000 Heimspeicher zeigt Systemeinstellungen unter Reparieren. Prüfe Reserve und Einspeisebegrenzung in Flows. Lokale Messungen benötigen weniger Abfragen und werden nach Verbindungsabbrüchen fortgesetzt.",
+    "nl": "Bekijk de systeeminstellingen van de STREAM 5000 en AC 5000 thuisbatterij via Repareren. Controleer de reserve en terugleverlimiet in Flows. Lokale metingen vragen minder gegevens op en hervatten na verbindingsverlies."
+  },
   "2.1.0": {
     "en": "Check local Modbus support in Repair. STREAM 5000 and AC 5000 Home Batteries can opt into local readings in the Energy Flow widget. Compare energy counter changes in Repair without changing Homey Energy or Flows.",
     "de": "Lokale Modbus-Unterstützung unter Reparieren prüfen. Das Energiefluss-Widget kann lokale Werte von STREAM 5000 und AC 5000 Heimspeichern nutzen. Zähleränderungen unter Reparieren vergleichen. Homey Energy und Flows bleiben unverändert.",

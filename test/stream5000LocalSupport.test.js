@@ -22,7 +22,9 @@ function fixture(options = {}) {
   socket.destroy = () => { socket.closed = true; socket.emit('close'); };
   socket.write = frame => {
     const offset = frame.readUInt16BE(8) - 40001;
-    const words = offset === 3 ? 8 : [0x1001, 0x20e, 0x820, 0x821, 0x822, 0x823].includes(offset) ? 1 : 2;
+    const grouped = offset === 0x208 && frame.readUInt16BE(10) === 7;
+    const words = grouped ? 7 : offset === 3 ? 8 : [0x1001, 0x20e, 0x820, 0x821, 0x822, 0x823,
+      0x2400, 0x1400, 0x1401, 0x217, 0x2200, 0x2201].includes(offset) ? 1 : 2;
     const repeat = requests.includes(offset);
     requests.push(offset);
     assert.equal(frame.length, 12);
@@ -30,14 +32,17 @@ function fixture(options = {}) {
     assert.equal(frame.readUInt16BE(10), words);
     const data = Buffer.alloc(words * 2);
     if (offset === 3) data.write(options.identity || options.serial || sn);
+    else if (grouped) {
+      data.writeFloatBE(-680); data.writeFloatBE(0,4); data.writeFloatBE(251.5,8); data.writeUInt16BE(42,12);
+    }
     else if (offset === 11) data.writeUInt32BE(0x01010722);
     else if (offset === 0x1001) data.writeUInt16BE(repeat ? options.endRole ?? options.role ?? 1 : options.role ?? 1);
     else if (offset === 0x1004) data.writeUInt32BE(repeat && options.relink ? 987654320 : 987654321);
     else if (offset === 0x820) data.writeUInt16BE(options.packs ?? 2);
     else if (words === 1) data.writeUInt16BE(offset === 0x20e ? 0 : 52);
     else data.writeFloatBE(offset === 0x20c ? -35.5 : offset === 0x880 ? 0 : 123.125);
-    options.change?.(offset, data);
-    const code = options.exception?.[offset];
+    options.change?.(offset, data, repeat);
+    const code = grouped ? options.blockError : options.exception?.[offset];
     const header = Buffer.from([0, requests.length, 0, 0, 0, 3, 1, 0x83, code || 0]);
     if (!code) { header[5] += data.length; header[7] = 3; header[8] = data.length; }
     const reply = Buffer.concat(code ? [header] : [header, data]);
@@ -55,10 +60,11 @@ function fixture(options = {}) {
     return socket;
   };
   const run = () => check(host, options.serial || sn, connect, 1502);
-  const live = (signal = new AbortController().signal, member = false) =>
-    reader.readLocalMonitor(host, options.serial || sn, signal, connect, 1502, member);
+  const live = (signal = new AbortController().signal, member = false, poll) =>
+    reader.readLocalMonitor(host, options.serial || sn, signal, connect, 1502, member, poll);
   const energy = () => reader.readLocalCounters(host, options.serial || sn, new AbortController().signal, connect, 1502);
-  return { requests, run, socket, live, energy };
+  const limits = (signal = new AbortController().signal) => reader.readLocalLimits(host, options.serial || sn, signal, connect, 1502);
+  return { requests, run, socket, live, energy, limits };
 }
 test('only requested FC03 points for ES21 and ES22, wire identity first, no private IDs, controls or heartbeat', async () => {
   for (const serial of [sn, 'ES22SYNTHETIC001']) {
@@ -151,7 +157,7 @@ test('one global deadline ends a partial read without retries or late socket act
   assert.deepEqual(f.requests,[3,11,0x1001]);
 });
 
-async function handlers(id, getData, services = {}) {
+async function handlers(id, getData, services = {}, methods = {}) {
   const Module = require('node:module');
   const original = Module._load;
   let Driver;
@@ -167,7 +173,7 @@ async function handlers(id, getData, services = {}) {
     return { getDiscoveryResults: () => services };
   } } };
   const map = {};
-  await driver.onRepair({ setHandler: (name, fn) => { map[name] = fn; } }, {getData});
+  await driver.onRepair({ setHandler: (name, fn) => { map[name] = fn; } }, {getData, ...methods});
   return map;
 }
 
@@ -334,4 +340,152 @@ test('counter read fails closed on member echoes, malformed replies, mid-read fi
     await assert.rejects(f.energy());
     assert.equal(f.socket.closed, true);
   }
+});
+
+// Expected wire addresses from EcoFlow's Local API catalogue, independent of the offset table.
+const example = {
+  49217: 1, 45121: 0, 45122: 2750, 45633: 66001, 45635: 0,
+  48705: 12, 48706: 100, 40536: 0, 45647: 2800, 45645: 800, 45637: 3700, 45639: 600,
+};
+const dataFor = values => (offset, data) => {
+  const address = offset + 40001;
+  if (address in values) data.writeUIntBE(values[address], 0, data.length);
+};
+
+test('ES21 and ES22 limits use exact FC03 words and distinguish capability, battery caps, port and meter directions', async () => {
+  for (const serial of [sn, 'ES22SYNTHETIC001']) {
+    const f = fixture({ serial, change: dataFor(example) });
+    const r = await f.limits();
+    assert.deepEqual(f.requests.map(n => n + 40001), [
+      40004, 44098, 44101, 40012, 49217, 45121, 45122, 45633, 45635, 48705, 48706, 40536,
+      45647, 45645, 45637, 45639, 40012, 44098, 44101,
+    ]);
+    assert.equal(r.version, '1.1.7.34');
+    assert.equal(r.rows.length, 12);
+    assert.ok(r.rows.every(row => row.status === 'read'));
+    assert.deepEqual(Object.fromEntries(r.rows.map(row => [row.key, [row.value,row.unit]])), {
+      connection:['onGrid',undefined], availableCharge:[0,'W'], availableDischarge:[2750,'W'],
+      chargeLimit:[66001,'W'], dischargeLimit:[0,'W'], floor:[12,'%'], ceiling:[100,'%'], reserve:[0,'%'],
+      portInput:[2800,'W'], portOutput:[800,'W'], meterInput:[3700,'W'], meterOutput:[600,'W'],
+    });
+    assert.ok(f.socket.closed);
+  }
+});
+
+test('grid status comes only from its enum and unsupported, refused or invalid limits never masquerade as zero', async () => {
+  const off = await fixture({ change:dataFor({...example,49217:0,45121:900}) }).limits();
+  assert.equal(byKey(off,'connection').value,'offGrid');
+  assert.equal(byKey(off,'availableCharge').value,900);
+  const r = await fixture({
+    change:dataFor({...example,49217:2,45121:65535,45635:0xffffffff,45633:100001,40536:101,48705:91,48706:90}),
+    exception:{ [0x1401]:2, [0x160c]:3 },
+  }).limits();
+  for (const key of ['connection','availableCharge','chargeLimit','dischargeLimit','reserve','floor','ceiling']) {
+    assert.deepEqual(byKey(r,key), {key,status:'invalid'});
+  }
+  assert.deepEqual(byKey(r,'availableDischarge'),{key:'availableDischarge',status:'unsupported'});
+  assert.deepEqual(byKey(r,'portOutput'),{key:'portOutput',status:'unavailable'});
+  assert.equal(byKey(r,'meterOutput').value,600);
+  const partial = await fixture({exception:{[0x2400]:2,[0x2200]:2},change:dataFor(example)}).limits();
+  assert.equal(byKey(partial,'connection').status,'unsupported');
+  assert.equal(byKey(partial,'ceiling').value,100);
+  assert.equal(byKey(partial,'reserve').value,0);
+});
+
+test('limits discard incomplete, relinked, unverified and mismatched firmware samples without a retry', async () => {
+  for (const options of [{endRole:0},{role:0},{relink:true},{exception:{11:2}},
+    {change(offset,b,repeat) { if (offset === 11 && repeat) b.writeUInt32BE(0x01010723); }},
+    {close:0x1602}, {corrupt:0x2400}, {exception:{[0x1400]:6}}, {identity:'ES21SYNTHETIC002'}]) {
+    const f = fixture(options);
+    await assert.rejects(f.limits(), /scope|identity|unavailable|protocol|busy/);
+    assert.ok(f.socket.closed);
+    assert.equal(f.requests.filter(x=>x===3).length,1);
+    if (options.identity) assert.deepEqual(f.requests,[3]);
+  }
+  const f = fixture({silent:0x1600});
+  const request = new AbortController();
+  const pending = f.limits(request.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  request.abort();
+  await assert.rejects(pending,/unavailable/);
+  assert.ok(f.socket.closed);
+  assert.equal(f.requests.at(-1),0x1600);
+});
+
+test('only Home Battery exposes the fixed limits request and disconnect cancels pending work without leaking errors', async () => {
+  for (const id of ['stream_5000_unit','stream_ac5000']) {
+    assert.equal((await handlers(id, () => ({sn}))).read_local_limits,undefined);
+  }
+  let active, release, calls = 0;
+  const api = await handlers('stream_5000_system', () => ({sn}), {}, {
+    async readLocalLimits(signal, ...extra) {
+      assert.deepEqual(extra, []);
+      calls++;
+      if (calls === 1) throw Error('PRIVATE raw response');
+      if (calls === 2) throw Error('identity');
+      active = signal;
+      return new Promise(resolve => { release = resolve; });
+    },
+  });
+  assert.equal(calls,0);
+  assert.deepEqual(await api.read_local_limits({host,offset:0}),{error:'unavailable'});
+  assert.deepEqual(await api.read_local_limits(),{error:'scope'});
+  const pending = api.read_local_limits();
+  await api.disconnect();
+  assert.ok(active.aborted);
+  release({rows:[{key:'connection',value:'onGrid'}]});
+  assert.deepEqual(await pending,{error:'unavailable'});
+  assert.deepEqual(await api.read_local_limits(),{error:'unavailable'});
+  assert.equal(calls,3);
+});
+
+test('one grouped poll gives four fields from the same reply without reading load, counters or controls', async () => {
+  for (const serial of [sn,'ES22SYNTHETIC001']) {
+    const f=fixture({serial});
+    const plan={individual:false};
+    const {fields}=await f.live(undefined,false,plan);
+    assert.deepEqual(f.requests,[3,...final,0x208,...final]);
+    assert.deepEqual(Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])),{
+      systemSoc:42,systemBatteryW:251.5,systemGridW:-680,systemPvW:0,
+    });
+    assert.equal(new Set(Object.values(fields).map(v=>v.receivedAt)).size,1);
+    assert.equal(plan.individual,false);
+    const member=fixture({serial,role:0});
+    assert.deepEqual((await member.live(undefined,true,plan)).fields,{});
+    assert.deepEqual(member.requests,[3,...final,...final]);
+  }
+  const f=fixture({change(offset,bytes){if(offset===0x208){bytes.writeFloatBE(NaN,8);bytes.writeUInt16BE(101,12);}}});
+  const {fields}=await f.live(undefined,false,{individual:false});
+  assert.deepEqual(Object.keys(fields).sort(),['systemGridW','systemPvW']);
+});
+
+test('a rejected block splits once within the original socket and later polls remember only this session', async () => {
+  for (const blockError of [2,3]) {
+    const plan={individual:false};
+    const f=fixture({blockError,exception:{[0x20a]:2}});
+    const {fields}=await f.live(undefined,false,plan);
+    assert.equal(plan.individual,true);
+    assert.deepEqual(f.requests,[3,...final,0x208,0x20e,0x20c,0x208,0x20a,...final]);
+    assert.equal(fields.systemSoc.value,0);
+    assert.equal(fields.systemBatteryW.value,-35.5);
+    assert.equal(fields.systemPvW,undefined);
+    const next=fixture();
+    await next.live(undefined,false,plan);
+    assert.deepEqual(next.requests,[3,...final,0x20e,0x20c,0x208,0x20a,...final]);
+  }
+});
+
+test('busy, corrupt, disconnected and invalid scopes cannot trigger a second read strategy or accept partial data',async()=>{
+  for (const options of [{blockError:6},{blockError:4},{close:0x208},{corrupt:0x208},
+    {endRole:0},{relink:true},{role:0},{blockError:2,relink:true}]) {
+    const f=fixture(options), plan={individual:false};
+    await assert.rejects(f.live(undefined,false,plan));
+    assert.equal(plan.individual,false);
+    if (!options.relink) assert.ok(f.requests.length<=6);
+    assert.ok(f.socket.closed);
+  }
+  for (const offset of final) {
+    await assert.rejects(fixture({exception:{[offset]:3}}).live(undefined,false,{individual:false}), /unavailable/);
+  }
+  await assert.rejects(fixture({exception:{[0x1004]:3},role:0}).live(undefined,false,{individual:false}), /scope/);
 });

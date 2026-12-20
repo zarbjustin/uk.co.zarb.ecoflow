@@ -227,3 +227,132 @@ test('energy counter comparison makes two deliberate, translated reads with no c
     }
   } finally { await browser.close(); }
 });
+
+test('system overview is independent of login, local monitoring and settings in all three languages', async () => {
+  const browser = await chromium.launch();
+  try {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'drivers/stream_5000_system/repair/app_account_repair.html'), 'utf8');
+    for (const language of ['en','de','nl']) {
+      const translations = require('../locales/' + language + '.json');
+      const words = translations.system_overview;
+      const page = await browser.newPage({ viewport: { width: 320, height: 844 } });
+      await page.clock.install({time:new Date(200000)});
+      await page.setContent('<div id="root"></div>');
+      await page.evaluate(t => {
+        window.calls = [];
+        window.Homey = {
+          __: key => key.split('.').reduce((v, part) => v?.[part], t),
+          emit: async (name, args) => {
+            window.calls.push([name,args]);
+            if (window.calls.length === 2) throw new Error('PRIVATE');
+            if (window.calls.length > 2) await new Promise(resolve => { window.release = resolve; });
+            return { validMs: 18000, local: 'off', rows: {
+              mode:{value:'custom',source:'both',ageSec:3}, reserve:{value:true,source:'api',ageSec:2},
+              level:{value:0,source:'api',ageSec:2}, upper:{value:100,source:'app',ageSec:3},
+              input:{value:6500,source:'app',ageSec:3}, output:{value:null,source:'conflict'},
+              feed:{value:false,source:'api',ageSec:2} } };
+          },
+        };
+      }, translations);
+      await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
+      for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
+      const panel = page.locator('#system-overview');
+      assert.deepEqual(await page.evaluate(() => window.calls), []);
+      assert.equal(await page.locator('#root > :not(style):not(script)').first().getAttribute('id'),'system-overview');
+      await panel.locator('summary').click();
+      await panel.locator('dt').first().waitFor();
+      const text = await panel.innerText();
+      for (const expected of [words.title,words.snapshot,words.custom,words.on,words.off,'0%','100%',words.unknown,
+        words.conflict,words.app,words.both,words.api,words.feed,words.local]) assert.ok(text.includes(expected),expected);
+      assert.doesNotMatch(text,/undefined|PRIVATE|system_overview\./);
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      await page.clock.fastForward(19000);
+      assert.equal(await panel.locator('dt').count(),0);
+      assert.equal(await panel.locator('[role=status]').innerText(),words.expired);
+      await panel.locator('button').click();
+      assert.equal(await panel.locator('[role=status]').innerText(),words.unavailable);
+      assert.equal(await panel.locator('dt').count(),0);
+      await panel.locator('button').click();
+      await panel.locator('summary').click();
+      await page.evaluate(()=>window.release());
+      await page.clock.fastForward(7000);
+      assert.equal(await panel.locator('dt').count(),0);
+      assert.deepEqual(await page.evaluate(()=>window.calls),Array.from({length:3},()=>['system_overview',{}]));
+      assert.equal(await page.locator('#password').inputValue(),'');
+      assert.equal(await page.locator('#consent').isChecked(),false);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('grid and limits use one explicit read, preserve zero and remove expired, failed and late snapshots on mobile', async () => {
+  const browser = await chromium.launch();
+  try {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'drivers/stream_5000_system/repair/app_account_repair.html'), 'utf8');
+    for (const lang of ['en','de','nl']) {
+      const t = require('../locales/' + lang + '.json');
+      const page = await browser.newPage({viewport:{width:320,height:800}});
+      await page.clock.install({time:new Date(200000)});
+      await page.setContent('<main id="root"></main>');
+      await page.evaluate(translations => {
+        window.calls = [];
+        window.Homey = {
+          __: key => key.split('.').reduce((v,k) => v?.[k],translations),
+          emit: async (name,args) => {
+            window.calls.push([name,args]);
+            const n = window.calls.length;
+            if (n === 2) return {error:'scope'};
+            if (n === 3) throw Error('PRIVATE');
+            if (n > 3) await new Promise(resolve=>{window.release=resolve;});
+            return {firmware:'1.1.7.34',rows:[
+              {key:'connection',status:'read',value:'offGrid'},
+              {key:'availableCharge',status:'read',value:0,unit:'W'},
+              {key:'availableDischarge',status:'read',value:3080,unit:'W'},
+              {key:'reserve',status:'read',value:0,unit:'%'},
+              {key:'floor',status:'invalid'},{key:'meterInput',status:'unsupported'},
+              {key:'portInput',status:'read',value:2700,unit:'W'},
+            ]};
+          },
+        };
+      }, t);
+      await page.locator('#root').evaluate((root, html) => {root.innerHTML=html;},source);
+      for (const item of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) {
+        await page.addScriptTag({content:item[1]});
+      }
+      const panel = page.locator('#local-limits');
+      const check = panel.locator('button');
+      const status = panel.locator('[role=status]');
+      await panel.locator('summary').click();
+      assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+      await check.click();
+      const text = await panel.innerText();
+      const words = t.local_limits;
+      for (const expected of [words.title,words.snapshot,words.offGrid,words.note,words.current,words.battery,words.grid,
+        words.availableDischarge,words.reserve,'0 W','0%','3080 W','2700 W','1.1.7.34',t.local_support.invalid,
+        t.local_support.unsupported,t.local_support.unavailable]) assert.ok(text.includes(expected), expected);
+      assert.doesNotMatch(text,/undefined|NaN|PRIVATE|local_limits\.|local_support\./);
+      assert.equal(await panel.locator('dt').count(),12);
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      await page.clock.fastForward(20100);
+      assert.equal(await status.innerText(), t.system_overview.expired);
+      assert.equal(await panel.locator('dt').count(),0);
+      await check.click();
+      assert.equal(await status.innerText(),words.scope);
+      await check.click();
+      assert.equal(await status.innerText(),words.unavailable);
+      await check.click();
+      assert.ok(await check.isDisabled());
+      await page.clock.fastForward(11000);
+      await page.evaluate(()=>window.release());
+      assert.equal(await status.innerText(),words.unavailable);
+      assert.equal(await panel.locator('dt').count(),0);
+      await check.click();
+      await panel.locator('summary').click();
+      await page.evaluate(()=>window.release());
+      assert.equal(await panel.locator('dt').count(),0);
+      assert.deepEqual(await page.evaluate(()=>window.calls),Array.from({length:5},()=>['read_local_limits',{}]));
+      assert.equal(await page.locator('#consent').isChecked(),false);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

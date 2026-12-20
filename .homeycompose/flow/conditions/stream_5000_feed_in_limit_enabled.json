@@ -1,0 +1,20 @@
+{
+  "id": "stream_5000_feed_in_limit_enabled",
+  "title": {
+    "en": "Grid feed-in limit !{{is|is not}} enabled",
+    "de": "Einspeisebegrenzung !{{ist|ist nicht}} aktiviert",
+    "nl": "Terugleverlimiet !{{is|is niet}} ingeschakeld"
+  },
+  "hint": {
+    "en": "Checks the EcoFlow limit switch. Use the meter to check actual export. Requires a recent main-unit API report.",
+    "de": "Prüft den EcoFlow-Schalter. Die tatsächliche Einspeisung zeigt der Stromzähler. Benötigt eine aktuelle API-Meldung der Haupteinheit.",
+    "nl": "Controleert de EcoFlow-schakelaar. Gebruik de meter voor de werkelijke teruglevering. Vereist een recent API-bericht van de hoofdunit."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    }
+  ]
+}

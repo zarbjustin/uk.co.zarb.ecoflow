@@ -1,4 +1,4 @@
-import { readStream5000OfficialSoc, Stream5000OfficialSocClient } from './stream5000OfficialSoc';
+import { readStream5000OfficialSoc, Stream5000OfficialSocClient, systemReportValue } from './stream5000OfficialSoc';
 import { boundedWatts } from './stream5000LocalComparison';
 
 export type ReportField = 'systemSoc' | 'systemGridW' | 'systemBatteryW' | 'systemPvW' | 'systemLoadW';
@@ -11,7 +11,7 @@ export function cloudFields(quota: Record<string, unknown>, receivedAt: number):
     ['systemSoc', 'bpSoc'], ['systemGridW', 'gridPwr'], ['systemBatteryW', 'bpPwr'],
     ['systemPvW', 'pvPwr'], ['systemLoadW', 'loadPwr'],
   ] as const) {
-    const raw = quota[`sysEnergyStreamReport-${field}`];
+    const raw = systemReportValue(quota, field);
     const value = boundedWatts(raw, key === 'systemGridW' || key === 'systemBatteryW');
     if (value !== null && (key !== 'systemSoc' || value <= 100)) fields[key] = { value, receivedAt };
   }

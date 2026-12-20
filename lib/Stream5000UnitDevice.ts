@@ -19,7 +19,10 @@ import {
   Stream5000TopologyTracker,
 } from './stream5000Adapters';
 import { StreamTopologyEvidence } from './streamTopology';
-import { stream5000ModelFromSn } from './stream5000Models';
+import { OverviewSession, systemOverview } from './stream5000Overview';
+import { freshMain } from './stream5000LocalMonitor';
+import { selectedSolar } from './stream5000Comparison';
+import { STREAM_5000_UNIT_DRIVER_IDS, stream5000ModelFromSn } from './stream5000Models';
 import { hasOtherAppAuthDevices } from './appAuthConsumers';
 import { stream5000PhysicalCapabilityValues } from './stream5000Roles';
 import { EnergyAccountingDiagnostic, integrateTimedSignedPower, MAX_GAP_MS } from './energyIntegration';
@@ -188,6 +191,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private localSession?: LocalSession;
+  private readonly overview = new OverviewSession();
 
   async readCounterComparison(signal: AbortSignal): Promise<BatteryInterval> {
     const { localSession, deliveryGeneration } = this;
@@ -212,6 +216,15 @@ export class Stream5000UnitDevice extends Homey.Device {
     };
   }
 
+  async readLocalLimits(signal: AbortSignal) {
+    const { localSession, deliveryGeneration } = this;
+    if (!localSession || !this.isEnergyAggregate() || this.isStopped()) throw Error('unavailable');
+    const sample = await localSession.limitsSample(signal);
+    if (signal.aborted || this.localSession !== localSession || this.deliveryGeneration !== deliveryGeneration
+      || this.isStopped()) throw Error('unavailable');
+    return sample;
+  }
+
   getLocalMonitoring() {
     return this.localSession?.snapshot() ?? null;
   }
@@ -225,6 +238,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     this.ownUnitObservations = new StreamOwnUnitObservations();
     this.subscriptionState = 'starting';
     this.deliveryEpoch = undefined;
+    this.overview.clear();
     this.deliveryGeneration += 1;
     this.batteryPresentation.reset();
     this.startedAt = Date.now();
@@ -359,7 +373,7 @@ export class Stream5000UnitDevice extends Homey.Device {
       try {
         this.timeObserver?.observe(payload, topic);
       } catch { /* Optional research cannot interrupt production telemetry or log private bytes. */ }
-      this.configurationTracker?.observe(payload, this.lastFrameAt);
+      this.configurationTracker?.observe(payload, this.lastFrameAt, getApp(this.homey)?.stream5000OverviewEpoch?.());
       this.applyChain = this.queueConfiguration();
       const telemetry = this.telemetryAdapter.parse(payload, sn);
       if (relayProperty && telemetry && (telemetry as Es22Telemetry).gridW !== undefined
@@ -924,6 +938,87 @@ export class Stream5000UnitDevice extends Homey.Device {
     };
   }
 
+  /** A member can anchor a Home Battery. Never take that member's limits as the system's. */
+  private mainSettings(main: string, epoch: number, now: number) {
+    if (main === this.getData().sn) return this.currentSettings(main, epoch, now);
+    const matches: Stream5000UnitDevice[] = [];
+    for (const id of STREAM_5000_UNIT_DRIVER_IDS) {
+      try {
+        const units = this.homey.drivers.getDriver(id).getDevices() as Stream5000UnitDevice[];
+        matches.push(...units.filter((unit) => unit.getData().sn === main));
+      } catch { /* The developer fields are still usable without an optional Unit Monitor. */ }
+    }
+    return matches.length === 1 ? matches[0].currentSettings(main, epoch, now) : undefined;
+  }
+
+  private currentSettings(main: string, epoch: number, now: number) {
+    if (this.subscribedSn !== main
+      || this.subscriptionState !== 'active' || !this.getAvailable()) return undefined;
+    return this.configurationTracker?.snapshot(now, epoch);
+  }
+
+  private async verifiedSystemSettings() {
+    const app = getApp(this.homey);
+    const epoch = app?.stream5000OverviewEpoch?.();
+    const anchor = this.getData().sn;
+    const generation = this.deliveryGeneration;
+    const active = () => this.isEnergyAggregate() && this.getAvailable() && this.subscriptionState === 'active'
+      && this.subscribedSn === anchor && generation === this.deliveryGeneration && anchor === this.getData().sn
+      && getApp(this.homey) === app && epoch !== undefined && app.stream5000OverviewEpoch?.() === epoch;
+    try {
+      const reader = app?.readStream5000Overview?.bind(app);
+      if (!active() || epoch === undefined || !reader) throw Error('inactive');
+      const receipt = await this.overview.read(anchor, epoch, async (signal) => {
+        const request = new AbortController();
+        const cancel = () => request.abort();
+        const timer = this.homey.setTimeout(cancel, 5000);
+        signal.addEventListener('abort', cancel, { once: true });
+        try {
+          const sample = await reader(anchor, request.signal);
+          if (request.signal.aborted) throw Error('expired');
+          return sample;
+        } finally {
+          signal.removeEventListener('abort', cancel);
+          this.homey.clearTimeout(timer);
+        }
+      });
+      const now = Date.now();
+      const { main } = receipt.sample;
+      const reported = freshMain(app.latestStream5000Report?.(anchor), now);
+      const solar = selectedSolar(this.homey, anchor, now);
+      if (!active() || (reported && reported !== main) || (solar && solar.main !== main)) {
+        this.overview.clear();
+        throw Error('scope');
+      }
+      return systemOverview(receipt, this.mainSettings(main, epoch, now), now);
+    } catch {
+      throw new Error(this.homey.__('system_overview.unavailable'));
+    }
+  }
+
+  async getSystemOverview() {
+    const view = await this.verifiedSystemSettings();
+    const local = this.getLocalMonitoring();
+    let status = 'off';
+    if (local) status = ['local', 'mixed'].includes(local.source) ? 'receiving' : 'waiting';
+    return { ...view, local: status };
+  }
+
+  async systemFeedInLimitEnabled(): Promise<boolean> {
+    const { feed } = (await this.verifiedSystemSettings()).rows;
+    if (typeof feed.value !== 'boolean') throw new Error(this.homey.__('system_overview.unavailable'));
+    return feed.value;
+  }
+
+  async systemReserveAtLeast(percent: number): Promise<boolean> {
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new Error(this.homey.__('system_overview.percent'));
+    const { reserve, level } = (await this.verifiedSystemSettings()).rows;
+    if (reserve.value !== true || typeof level.value !== 'number' || reserve.source === 'app' || level.source === 'app') {
+      throw new Error(this.homey.__('system_overview.no_reserve'));
+    }
+    return level.value >= percent;
+  }
+
   /** Missing/stale configuration throws: returning false would pass an inverted Flow. */
   async configurationModeIs(mode: string): Promise<boolean> {
     if (!['self_powered', 'intelligent_plus', 'custom'].includes(mode)) throw new Error('Invalid STREAM mode');
@@ -1201,6 +1296,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   private resetDeliverySession(): Promise<void> {
     this.linkedGrid = null;
     this.relayTrace = newRelayTrace();
+    this.overview.clear();
     this.deliveryGeneration += 1;
     this.pendingWork.clear();
     this.pendingReadings.clear();
@@ -1320,6 +1416,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     this.relayTrace = newRelayTrace();
     getApp(this.homey)?.cancelStream5000ReserveRequests?.();
     this.subscriptionState = 'stopped';
+    this.overview.clear();
     this.deliveryGeneration += 1;
     this.configurationTracker = undefined;
     this.pendingWork.clear();

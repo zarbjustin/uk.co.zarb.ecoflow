@@ -126,13 +126,18 @@ test('5000 read-only conditions route to fresh device observations, not a contro
   const listeners = new Map();
   app.homey.flow = { getConditionCard: (id) => ({ registerRunListener: (fn) => listeners.set(id, fn) }) };
   await app.onInit();
-  assert.deepEqual([...listeners.keys()], ['smartmeter_grid_power_above', 'stream_5000_mode_is', 'stream_5000_reserve_enabled', 'stream_5000_reading_current',
+  assert.deepEqual([...listeners.keys()], ['smartmeter_grid_power_above', 'stream_5000_mode_is', 'stream_5000_reserve_enabled',
+    'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', 'stream_5000_reading_current',
     'coordination_readings_current', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_circuit_power_sustained']);
   const device = {
+    systemFeedInLimitEnabled: async () => false,
+    systemReserveAtLeast: async percent => percent === 0,
     configurationModeIs: async (mode) => mode === 'custom',
     configurationReserveEnabled: async () => { throw new Error('Fresh state unavailable'); },
     monitoringReadingCurrent: async (field, role) => field === 'soc' && role === 'unit',
   };
+  assert.equal(await listeners.get('stream_5000_feed_in_limit_enabled')({ device }), false);
+  assert.equal(await listeners.get('stream_5000_reserve_at_least')({ device, percent: 0 }), true);
   assert.equal(await listeners.get('stream_5000_mode_is')({ device, mode: 'custom' }), true);
   await assert.rejects(listeners.get('stream_5000_reserve_enabled')({ device }), /Fresh state unavailable/);
   assert.equal(await listeners.get('stream_5000_reading_current')({ device, field: 'soc', role: 'unit' }), true);
@@ -449,4 +454,28 @@ test('production coordination endpoints retain IDs but block cross-app starts wi
   assert.throws(() => app.requestCoordinationFlowMonitor({ action: 'start', expectedRevision: 0 }), /external_reader_required/);
   assert.equal(app.coordinationFlowMonitor, null); assert.equal(app.coordinationWorkspace, null);
   await app.onUninit();
+});
+
+test('system overview uses only explicit developer reads and retires the account on credential changes and stop', async t => {
+  const {app,settings}=harness();
+  const {EcoFlowClient}=require('../.homeybuild/lib/EcoFlowClient');
+  const calls=[];
+  const anchor='ES21TEST0001';
+  t.mock.method(EcoFlowClient.prototype,'getMainSn',async sn=>{calls.push(['main',sn]);return anchor;});
+  t.mock.method(EcoFlowClient.prototype,'getQuotaAll',async sn=>{calls.push(['quota',sn]);return {'powerParameterConfig-feedToGridLimitOnOff':false};});
+  await app.onInit();
+  const signal=new AbortController().signal;
+  const epoch=app.stream5000OverviewEpoch();
+  await assert.rejects(app.readStream5000Overview(anchor,signal),/unavailable/);
+  assert.deepEqual(calls,[]);
+  settings.get=key=>['accessKey','secretKey'].includes(key)?'synthetic':undefined;
+  settings.emit('set','accessKey');
+  assert.notEqual(app.stream5000OverviewEpoch(),epoch);
+  const sample=await app.readStream5000Overview(anchor,signal);
+  assert.equal(sample.feed,false);
+  assert.deepEqual(calls,[['main',anchor],['quota',anchor],['main',anchor]]);
+  await app.onUninit();
+  assert.equal(app.stream5000OverviewEpoch(),undefined);
+  await assert.rejects(app.readStream5000Overview(anchor,signal),/unavailable/);
+  assert.equal(calls.length,3);
 });

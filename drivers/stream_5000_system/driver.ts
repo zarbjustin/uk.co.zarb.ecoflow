@@ -23,9 +23,26 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
 
   async onRepair(session: any, device: any): Promise<void> {
     const counters = new CounterComparison();
-    registerAppAuthRepair(this, session, device, Date.now, () => counters.cancel());
+    const limits = new AbortController();
+    registerAppAuthRepair(this, session, device, Date.now, () => {
+      counters.cancel();
+      limits.abort();
+    });
+    session.setHandler('read_local_limits', async () => {
+      if (limits.signal.aborted) return { error: 'unavailable' };
+      try {
+        const sample = await device.readLocalLimits(limits.signal);
+        return limits.signal.aborted ? { error: 'unavailable' } : sample;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : '';
+        if (reason === 'identity' || reason === 'scope') return { error: 'scope' };
+        if (reason === 'busy' || reason === 'discovery') return { error: reason };
+        return { error: 'unavailable' };
+      }
+    });
     session.setHandler('compare_system_counters', (phase: unknown) => counters.run(phase, (signal) => device.readCounterComparison(signal)));
     registerLocalSupport(this.homey, session, device);
+    session.setHandler('system_overview', () => device.getSystemOverview());
     session.setHandler('local_monitor_snapshot', () => device.getLocalMonitoring?.() ?? null);
     const interval = new DaylightComparison();
     const compare = async (host: unknown, phase?: 'start' | 'finish') => {

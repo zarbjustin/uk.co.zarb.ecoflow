@@ -41,20 +41,22 @@ export function discoveredBatteryEndpoint(service: Service | undefined, serial: 
 }
 
 type Connect = (options: Endpoint) => Socket;
-type Read = { readonly offset: number; readonly words: number };
+type Read = { readonly offset: number; readonly words: number; readonly parts?: readonly Read[] };
 type Response = { data: Buffer; receivedAt: number } | 'unsupported' | 'unavailable';
 type Stop = 'timeout' | 'unavailable' | 'protocol' | 'busy';
-type Result = { replies: Response[]; stopped?: Stop };
+type Result = { replies: Response[]; stopped?: Stop; split?: boolean };
 
 /** Only the fixed plans in this module can reach the wire. D1 is always first. */
 async function readPaired(host: unknown, expectedSerial: string, connect: Connect, port: number,
-  plan: readonly Read[], diagnostic: boolean, signal?: AbortSignal): Promise<Result> {
+  requested: readonly Read[], diagnostic: boolean, signal?: AbortSignal): Promise<Result> {
   if (signal?.aborted) throw Error('cancelled');
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !privateAddress(host) || typeof expectedSerial !== 'string'
     || !/^[A-Z0-9]{8,16}$/.test(expectedSerial) || !isSupportedStream5000Sn(expectedSerial)) throw Error('invalid');
   return new Promise((resolve, reject) => {
     const socket = connect({ host, port });
+    const plan = [...requested];
     const replies: Response[] = [];
+    let split = false;
     let step = 0;
     let done = false;
     let buffer = Buffer.alloc(0);
@@ -66,7 +68,7 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
       signal?.removeEventListener('abort', cancel);
       clearTimeout(deadline);
       socket.destroy();
-      if (!reason) resolve({ replies });
+      if (!reason) resolve({ replies, split });
       else if (!diagnostic || !step || reason === 'identity' || reason === 'protocol') reject(Error(reason));
       else resolve({ replies, stopped: reason });
     };
@@ -85,7 +87,8 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
     socket.once('close', () => finish('unavailable'));
     socket.on('data', (chunk: Buffer) => {
       if (done) return;
-      const bytes = (step === 0 ? reads[0] : plan[step - 1]).words * 2;
+      const block: Read = step === 0 ? reads[0] : plan[step - 1];
+      const bytes = block.words * 2;
       if (buffer.length + chunk.length > bytes + 9) {
         finish('protocol'); return;
       }
@@ -106,8 +109,15 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
         if (!step || (exception !== 2 && exception !== 3)) {
           finish('unavailable'); return;
         }
-        // Only an illegal address establishes this exact read was unsupported.
-        replies.push(exception === 2 ? 'unsupported' : 'unavailable');
+        if (block.parts) {
+          // Some firmware rejects a range while serving its individual fields.
+          // Stay on this verified socket with the original deadline and unique transaction IDs.
+          plan.splice(step, 0, ...block.parts);
+          split = true;
+        } else {
+          // Only an illegal address establishes this exact read was unsupported.
+          replies.push(exception === 2 ? 'unsupported' : 'unavailable');
+        }
       } else {
         if (buffer.readUInt16BE(4) !== bytes + 3 || buffer[7] !== 3) {
           finish('protocol'); return;
@@ -119,6 +129,12 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
         if (step === 0) {
           if (buffer.toString('latin1', 9).replace(/\0+$/, '') !== expectedSerial) {
             finish('identity'); return;
+          }
+        } else if (block.parts) {
+          const receivedAt = Date.now();
+          for (const field of block.parts) {
+            const from = 9 + (field.offset - block.offset) * 2;
+            replies.push({ data: buffer.subarray(from, from + field.words * 2), receivedAt });
           }
         } else {
           replies.push({ data: buffer.subarray(9), receivedAt: Date.now() });
@@ -266,30 +282,50 @@ const liveKeys: Readonly<Record<string, ReportField>> = {
 };
 const livePoints = points.filter((p) => Object.prototype.hasOwnProperty.call(liveKeys, p.key));
 
+// Only the continuous main reader batches the existing 40521–40527 span.
+// Settings, counters and explicit support checks keep their separate read plans.
+const liveBlock = { ...reads[1], parts: livePoints };
+export type LocalPollPlan = { individual: boolean };
+
 async function readScoped(host: unknown, expectedSerial: string, signal: AbortSignal, connect: Connect,
-  port: number, memberOnly: boolean, selected: readonly Point[]) {
+  port: number, memberOnly: boolean, selected: readonly Point[], poll?: LocalPollPlan) {
   const plan = [role, group, ...selected, role, group];
-  const { replies, stopped } = await readPaired(host, expectedSerial, connect, port, plan, true, signal);
+  const wire = selected === livePoints && poll && !poll.individual ? [role, group, liveBlock, role, group] : plan;
+  const { replies, stopped, split } = await readPaired(host, expectedSerial, connect, port, wire, true, signal);
   if (signal.aborted || stopped || replies.length !== plan.length) throw Error(stopped ?? 'unavailable');
   const values = plan.map((p, i) => {
     const r = replies[i];
     return typeof r === 'object' ? p.decode(r.data) : null;
   });
-  if (values[0] !== (memberOnly ? 'member' : 'main') || values[0] !== values[values.length - 2]
-    || !values[1] || values[1] !== values[values.length - 1]) throw Error('scope');
+  const expected = memberOnly ? 'member' : 'main';
+  const last = values.length - 2;
+  for (const i of [0, last]) {
+    if ((typeof replies[i] === 'object' && values[i] !== expected)
+      || (typeof replies[i + 1] === 'object' && !values[i + 1])) throw Error('scope');
+  }
+  // An exception is missing evidence, never permission to reuse cached fields
+  // and never evidence of a different main. Discard the cycle and back off.
+  if (values[1] && values[last + 1] && values[1] !== values[last + 1]) throw Error('scope');
+  if (!values[0] || !values[1] || !values[last] || !values[last + 1]) throw Error('unavailable');
+  if (split && poll) poll.individual = true;
   return {
     groupKey: createHash('sha256').update(String(values[1])).digest('hex'),
     items: selected.map((point, i) => {
       const reply = replies[i + 2];
-      return { key: point.key, value: values[i + 2], receivedAt: typeof reply === 'object' ? reply.receivedAt : null };
+      return {
+        key: point.key,
+        value: values[i + 2],
+        receivedAt: typeof reply === 'object' ? reply.receivedAt : null,
+        missing: typeof reply === 'object' ? undefined : reply,
+      };
     }),
   };
 }
 
 export async function readLocalMonitor(host: unknown, expectedSerial: string, signal: AbortSignal,
-  connect: Connect = createConnection, port = 502, memberOnly = false) {
+  connect: Connect = createConnection, port = 502, memberOnly = false, poll?: LocalPollPlan) {
   const selected = memberOnly ? [] : livePoints;
-  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, memberOnly, selected);
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, memberOnly, selected, poll);
   const fields: Report = {};
   for (const { key, value, receivedAt } of items) {
     if (receivedAt !== null && typeof value === 'number') fields[liveKeys[key]] = { value, receivedAt };
@@ -303,6 +339,49 @@ export type CounterName = typeof counterNames[number];
 export type NativeCounters = Partial<Record<CounterName, { kWh: number; at: number }>>;
 const firmware = points.find((p) => p.key === 'firmware')!;
 const totals = counterNames.map((name) => points.find((p) => p.key === name)!);
+
+// Separate explicit diagnostic plan. The two capability words are unsigned watts,
+// not floats, commanded power or remaining energy. Never read through to a target.
+const capability = (key: string, offset: number): Point => ({
+  key, offset, words: 1, unit: 'W', decode: (b) => (b.readUInt16BE() === 0xffff ? null : b.readUInt16BE()),
+});
+const limit = (key: string, offset: number): Point => ({
+  key, offset, words: 2, unit: 'W', decode: (b) => boundedWatts(b.readUInt32BE(), false),
+});
+const level = (key: string, offset: number): Point => ({
+  key, offset, words: 1, unit: '%', decode: percentage,
+});
+const limits: readonly Point[] = [
+  {
+    key: 'connection', offset: 0x2400, words: 1, decode: (b) => ['offGrid', 'onGrid'][b.readUInt16BE()] ?? null,
+  },
+  capability('availableCharge', 0x1400), capability('availableDischarge', 0x1401),
+  limit('chargeLimit', 0x1600), limit('dischargeLimit', 0x1602),
+  level('floor', 0x2200), level('ceiling', 0x2201), level('reserve', 0x0217),
+  // The grid port lists output first. The property meter lists input first.
+  limit('portInput', 0x160e), limit('portOutput', 0x160c),
+  limit('meterInput', 0x1604), limit('meterOutput', 0x1606),
+];
+
+export async function readLocalLimits(host: unknown, expectedSerial: string, signal: AbortSignal,
+  connect: Connect = createConnection, port = 502) {
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false,
+    [firmware, ...limits, firmware]);
+  const version = items[0].value;
+  if (typeof version !== 'string' || version !== items[items.length - 1].value) throw Error('scope');
+  const floor = items.find((p) => p.key === 'floor')?.value;
+  const ceiling = items.find((p) => p.key === 'ceiling')?.value;
+  const inverted = typeof floor === 'number' && typeof ceiling === 'number' && floor > ceiling;
+  const rows = limits.map(({ key, unit: symbol }, i): LocalSupportRow => {
+    const { value, missing } = items[i + 1];
+    if (missing) return { key, status: missing };
+    if (value === null || (inverted && (key === 'floor' || key === 'ceiling'))) return { key, status: 'invalid' };
+    return {
+      key, status: 'read', value, unit: symbol,
+    };
+  });
+  return { groupKey, version, rows };
+}
 
 /** Explicit Repair action only. A changed firmware invalidates the interval. */
 export async function readLocalCounters(host: unknown, expectedSerial: string, signal: AbortSignal,

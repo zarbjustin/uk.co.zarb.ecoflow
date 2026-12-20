@@ -2627,3 +2627,256 @@ test('system counter checks compare only the paired main, without enabling monit
   } finally { await device.onUninit(); }
   assert.deepEqual(h.resources(),{timers:0,subscriptions:0});
 });
+
+function overviewHarness(Device, sn, api, units = []) {
+  return harness(Device, {}, sn, {}, d => {
+    d.homey.app.stream5000OverviewEpoch = () => api.epoch;
+    d.homey.app.readStream5000Overview = api.read;
+    d.homey.app.latestStream5000Report = () => api.report;
+    d.homey.drivers = { getDriver: id => ({ getDevices: () => id === 'stream_5000_unit' ? units : [] }) };
+  });
+}
+test('Home Battery paired through a member uses the verified main and never reads the member limits as system limits', async t => {
+  let now = 100000, requests = 0;
+  t.mock.method(Date, 'now', () => now);
+  const main = 'ES21TEST1111', member = 'ES21TEST2222';
+  const api = {epoch: 1, read: async sn => {
+    assert.equal(sn, member); requests++;
+    return {main, received:now, mode:'custom', reserve:true, level:0, feed:false};
+  }};
+  const unit = await overviewHarness(classes.Stream5000PhysicalUnitDevice, main, api);
+  const units = [unit.device];
+  const battery = await overviewHarness(classes.Stream5000UnitDevice, member, api, units);
+  const d = battery.device;
+  t.after(async () => { await d.onUninit(); await unit.device.onUninit(); });
+  const limits = n => frame(group(10,Buffer.concat([varint(8),varint(n),varint(16),varint(5000)])));
+  await battery.emit(limits(77));
+  await unit.emit(limits(1200));
+  d.available = unit.device.available = true;
+  const copy = structuredClone([d.settings,d.store,d.values,d.getData(),unit.device.values]);
+  const [view,feed,zero,above] = await Promise.all([
+    d.getSystemOverview(),d.systemFeedInLimitEnabled(),d.systemReserveAtLeast(0),d.systemReserveAtLeast(1),
+  ]);
+  assert.equal(view.rows.output.value,1200);
+  assert.equal(view.rows.input.value,5000);
+  assert.equal(view.local,'off');
+  assert.equal(feed,false);assert.equal(zero,true);assert.equal(above,false);
+  assert.equal(requests,1);
+  assert.deepEqual([d.settings,d.store,d.values,d.getData(),unit.device.values],copy);
+  assert.doesNotMatch(JSON.stringify(view),/ES21|credentials|password|apiKey/);
+  units.push(unit.device);
+  assert.equal((await d.getSystemOverview()).rows.output.value,null);
+  units.length=0;
+  assert.equal((await d.getSystemOverview()).rows.output.value,null);
+  await assert.rejects(unit.device.systemFeedInLimitEnabled(),/unavailable/);
+  assert.equal(requests,1);
+  api.report = {main:'ES21TEST3333', fields:{systemSoc:{value:0,receivedAt:now}}};
+  await assert.rejects(d.systemFeedInLimitEnabled(),/unavailable/);
+  api.report = null;
+  await d.getSystemOverview();assert.equal(requests,2);
+  for(const bad of [101,-1,NaN,1.5,'0',null])await assert.rejects(d.systemReserveAtLeast(bad),/percent/);
+  assert.equal(requests,2);
+});
+test('new conditions stop inverted Flows on missing, disabled, contradictory or unverified reports', async t => {
+  let now=100000, data={reserve:false,level:25};
+  t.mock.method(Date,'now',()=>now);
+  const main='ES22TEST0001';
+  const api={epoch:0, read:async()=>({main,received:now,...data})};
+  const h=await overviewHarness(classes.Stream5000UnitDevice,main,api);
+  const d=h.device;
+  t.after(()=>d.onUninit());d.available=true;
+  const inverted=async fn=>!(await fn());
+  const reserve=()=>d.systemReserveAtLeast(25);
+  await assert.rejects(inverted(reserve),/no_reserve/);
+  await assert.rejects(inverted(()=>d.systemFeedInLimitEnabled()),/unavailable/);
+  data={reserve:true,level:25,feed:true};now+=30000;
+  assert.equal(await reserve(),true);assert.equal(await d.systemFeedInLimitEnabled(),true);
+  await h.emit(frame(group(30,Buffer.from([8,1,16,40]))));
+  d.available=true;
+  assert.equal((await d.getSystemOverview()).rows.level.source,'conflict');
+  await assert.rejects(inverted(reserve),/no_reserve/);
+  now+=30000;data={};
+  await assert.rejects(inverted(reserve),/no_reserve/);
+  d.available=false;
+  await assert.rejects(inverted(()=>d.systemFeedInLimitEnabled()),/unavailable/);
+});
+test('overview drops a late request on account change, reconnect and teardown, without reusing a successful reply', async t => {
+  const main='ES21TEST1111';
+  const api={epoch:1};
+  let release, signal, calls=0;
+  api.read=async(sn,abort)=>{
+    calls++;signal=abort;
+    await new Promise(resolve=>{release=resolve;});
+    return {main,received:Date.now(),feed:true};
+  };
+  const h=await overviewHarness(classes.Stream5000UnitDevice, main, api);
+  const d=h.device;
+  d.available=true;
+  const change=d.systemFeedInLimitEnabled();
+  api.epoch++;release();await assert.rejects(change,/unavailable/);
+  const pending=d.getSystemOverview();
+  await d.resubscribe();
+  assert.equal(signal.aborted,true);
+  release();await assert.rejects(pending,/unavailable/);
+  d.available=true;
+  const read=d.systemFeedInLimitEnabled();release();assert.equal(await read,true);
+  await d.resubscribe();d.available=true;
+  const last=d.systemFeedInLimitEnabled();
+  await d.onUninit();assert.equal(signal.aborted,true);release();
+  await assert.rejects(last,/unavailable/);
+  assert.equal(calls,4);
+  assert.deepEqual(h.resources(),{timers:0,subscriptions:0});
+});
+
+test('system view cannot combine a different account’s fresh field with the previous main limits', async t => {
+  const main='ES21TEST1111';
+  const api={epoch:1,read:async()=>({main,received:Date.now(),mode:'custom',feed:false})};
+  const h=await overviewHarness(classes.Stream5000UnitDevice,main,api);
+  const d=h.device;
+  t.after(()=>d.onUninit());
+  await h.emit(frame(group(10,Buffer.concat([varint(8),varint(800)]))));
+  d.available=true;
+  assert.equal((await d.getSystemOverview()).rows.output.value,800);
+  api.epoch++;
+  await h.emit(frame(Buffer.concat([varint(200),varint(2)])));
+  d.available=true;
+  const view=await d.getSystemOverview();
+  assert.equal(view.rows.output.value,null);
+  assert.equal(view.rows.mode.source,'both');
+  assert.equal(await d.configurationModeIs('custom'),true);
+  assert.equal(d.getConfigurationDiagnostics().values.maxGridOutputW.value,800);
+});
+
+test('read-only local limits follow the verified main once, reject linked drift and leave Energy, Flows and opt-in alone', async t => {
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  const sn = 'ES21SYNTHETIC001', main = 'ES21SYNTHETIC002';
+  const unit = {getData:()=>({sn:main})};
+  let units = [unit], account='first', reported=main, action, holdMain, key='group', memberKey='group';
+  const calls = [];
+  const h = await harness(classes.Stream5000UnitDevice,{chargedWh:1200,dischargedWh:800},sn,{},d=>{
+    d.homey.settings = {get:()=>account};
+    d.homey.app.latestStream5000Report = () => ({main:reported, fields:{systemSoc:{value:0,receivedAt:Date.now()}}});
+    d.homey.drivers = {getDriver:id=>({getDevices:()=>id==='stream_5000_unit'?units:[]})};
+    d.homey.discovery = {getStrategy:()=>({getDiscoveryResults:()=>[sn,main].map((id,i)=>({
+      id,txt:{serial:id},address:'192.168.1.'+(20+i),port:1502,
+    }))})};
+  });
+  const { device } = h;
+  const sample = {version:'1.1.7.34',rows:[{key:'availableCharge',status:'read',value:0,unit:'W'}]};
+  t.mock.method(local,'readLocalMonitor',async (_,serial,signal,connect,port,memberOnly)=>{
+    calls.push([serial,memberOnly]);
+    if (!memberOnly && holdMain) await holdMain;
+    return {fields:memberOnly?{}:{systemSoc:{value:0,receivedAt:Date.now()}},groupKey:memberOnly?memberKey:key};
+  });
+  t.mock.method(local,'readLocalLimits',async (host,serial,signal,connect,port)=>{
+    calls.push([serial,'limits']);
+    assert.equal(host,'192.168.1.21');
+    assert.equal(serial,main);
+    assert.equal(port,1502);
+    await action?.(signal);
+    return {groupKey:key,...sample};
+  });
+  const run = () => device.readLocalLimits(new AbortController().signal);
+  const persisted = () => JSON.stringify([device.values,device.store,device.settings,device.getEnergyDiagnostics(),h.resources()]);
+  try {
+    const before = persisted();
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(await run(),{firmware:sample.version,rows:sample.rows});
+    assert.deepEqual(calls,[[sn,true],[main,'limits'],[sn,true]]);
+    assert.equal(device.getLocalMonitoring(),null);
+    calls.length=0;
+    units=[];
+    await assert.rejects(run(),/scope/);
+    units=[unit,unit];
+    await assert.rejects(run(),/scope/);
+    assert.deepEqual(calls,[]);
+    units=[unit];
+    for (action of [
+      () => {memberKey='relinked';},
+      () => {account='another';},
+      () => {reported=sn;},
+      () => {units=[{getData:unit.getData}];},
+      () => {device.deliveryGeneration++;},
+    ]) {
+      await assert.rejects(run(),/scope|unavailable/);
+      memberKey=key; account='first'; reported=main; units=[unit];
+    }
+    action=undefined;
+    assert.equal(persisted(),before);
+    const setting='local_monitoring_enabled';
+    await device.onSettings({changedKeys:[setting],newSettings:{[setting]:true}});
+    device.settings[setting]=true;
+    const saved = persisted();
+    assert.deepEqual(await run(),{firmware:sample.version,rows:sample.rows});
+    key=memberKey='new-group';
+    await assert.rejects(run(), /scope/);
+    assert.equal(persisted(),saved);
+    key=memberKey='group';
+    // A widget poll holding the main must also prevent another read on its anchor.
+    let releasePoll;
+    holdMain = new Promise(resolve=>{releasePoll=resolve;});
+    [...h.intervals.values()].find(x=>x.ms===10000).callback();
+    await new Promise(resolve=>setImmediate(resolve));
+    const count = calls.length;
+    assert.deepEqual(calls.at(-1),[main,false]);
+    try {
+      await assert.rejects(run(), /busy/);
+      assert.equal(calls.length,count);
+    } finally {releasePoll();}
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(device.getLocalMonitoring().readings.systemSoc.value,0);
+    let active, release;
+    action=signal=>new Promise(resolve=>{active=signal;release=resolve;});
+    const pending=run();
+    await new Promise(resolve=>setImmediate(resolve));
+    await assert.rejects(run(), /busy/);
+    assert.equal(active.aborted,false);
+    await device.onUninit();
+    assert.equal(active.aborted,true);
+    release();
+    await assert.rejects(pending,/unavailable|scope/);
+  } finally { if (device.localSession) await device.onUninit(); }
+  assert.deepEqual(h.resources(),{timers:0,subscriptions:0});
+});
+
+test('a saved linked monitor waits for driver startup, then resumes only the exact stored main and account', async t => {
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  const {localPin} = require('../.homeybuild/lib/stream5000LocalMonitor');
+  const {appAuthCredentialsRevision} = require('../.homeybuild/lib/appAuthPairing');
+  const sn = 'ES21SYNTHETIC001', main = 'ES21SYNTHETIC002';
+  const settings = {get:()=>null};
+  const saved=localPin(sn,main,appAuthCredentialsRevision({settings}),'system');
+  const anchor={getData:()=>({sn})}, unit={getData:()=>({sn:main})};
+  const calls = [];
+  let units=[];
+  t.mock.method(local,'readLocalMonitor',async (_,serial,signal,connect,port,memberOnly) => {
+    calls.push([serial,memberOnly]);
+    return {groupKey:'system',fields:memberOnly?{}:{systemSoc:{value:0,receivedAt:Date.now()}}};
+  });
+  const h=await harness(classes.Stream5000UnitDevice,{localMonitorBindingV1:saved},sn,{},d=>{
+    d.homey.settings=settings;
+    d.settings.local_monitoring_enabled=true;
+    d.homey.drivers={getDriver:id=>({getDevices:()=>id==='stream_5000_unit'?units:[]})};
+    d.homey.discovery={getStrategy:()=>({getDiscoveryResults:()=>[sn,main].map((id,i)=>({
+      id,txt:{serial:id},address:'192.168.1.'+(30+i),port:'502',
+    }))})};
+  });
+  const tick=async()=>{
+    const jobs=[...h.intervals.values()].filter(x=>x.ms===10000);
+    assert.equal(jobs.length,1);
+    jobs[0].callback();
+    await new Promise(resolve=>setImmediate(resolve));
+  };
+  try {
+    units=[anchor];
+    await tick();
+    assert.equal(calls.length,0);
+    units=[unit];
+    await tick();
+    assert.deepEqual(calls,[[sn,true],[main,false],[sn,true]]);
+    assert.equal(h.device.getLocalMonitoring().readings.systemSoc.value,0);
+    assert.deepEqual(h.device.store.localMonitorBindingV1,saved);
+    assert.equal([...h.intervals.values()].filter(x=>x.ms===10000).length,1);
+  } finally {await h.device.onUninit();}
+  assert.deepEqual(h.resources(),{timers:0,subscriptions:0});
+});

@@ -5,6 +5,30 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 20 December 2026 — 2.1.1 review candidate, Sprints 6–8
+
+Candidate `candidate/stream-sprint6-overview` builds on 2.1.0 commit `382e0f0`. See the [hardware checklist](STREAM_5000_211_VALIDATION.md), [system overview](STREAM_5000_SYSTEM_OVERVIEW.md) and [local monitoring](STREAM_5000_LOCAL_MODBUS.md). On an approved exact build verify preservation, main/member settings, native comparisons, display ageing, single-owner polling and real service recovery. Record missing observations as open. Keep ES21 and ES22 evidence separate, and distinguish the Homey local reader from EcoFlow network permission. No V3 migration or fresh hardware signoff.
+
+The scheduled 2.1.0 Development package remains separate. Do not substitute 2.1.1, interrupt an active soak or start a hardware test on the basis of this source review. Installation, permission changes, hardware comparisons and store publication require separate decisions.
+
+## 20 December 2026 — Sprint 8, Modbus recovery and API compatibility
+
+Local source only, uncommitted beside Sprints 6 and 7 in the separate `candidate/stream-sprint6-overview` worktree based on `382e0f0`. Locate it with `git worktree list`. Before release compare discovery, startup, grouped fields, freshness and natural recovery on an approved exact build with existing View only access. Validate member and main separately, with no forced disconnect or setting changes. Test ES22 independently. Keep the V3 telemetry comparison offline until device eligibility, measurement scope, timestamp freshness and signs are verified. Do not infer that network silence identifies EcoFlow's permission choice.
+
+The scheduled 2.1.0 Development update stays pinned to the original archive from `382e0f0`. It excludes Sprints 6–8. No new hardware acceptance, remote CI, release or installation. Keep the installed app, Test, Live, permissions, modes, battery settings and automation unchanged.
+
+## 20 December 2026 — Sprint 7, local grid status and battery limits
+
+Source review only. The uncommitted work is alongside Sprint 6 in the separate `candidate/stream-sprint6-overview` worktree based on `382e0f0`. Locate it with `git worktree list`. Use a separately reviewed build and existing View only access for a future comparison. First establish discovery of both ends of any member-to-main link. Check independently reported firmware, on-grid state, available charge and discharge watts, battery caps, cutoffs, reserve level and which native labels correspond to the grid port and meter point. Preserve unsupported and unknown states. Do not induce an outage or change settings. Keep ES21, ES22 and other topologies distinct. Validate real phone layout, natural recovery and widget coexistence before considering continuous use.
+
+Keep the scheduled 2.1.0 Development archive pinned to `382e0f0`. It excludes Sprints 6 and 7. No installation, household read, battery change, publication or remote CI in this step. Hardware acceptance remains open.
+
+## 20 December 2026 — Sprint 6, STREAM 5000 Home Battery overview and conditions
+
+Source only on the separate local worktree `candidate/stream-sprint6-overview`, starting at `382e0f0`. Locate it with `git worktree list`. The work is uncommitted. See the [overview guide](STREAM_5000_SYSTEM_OVERVIEW.md). Verify the main and member on a future approved build, particularly reserve enabled at zero, the separate limit switch, source conflicts and aged settings. Retain all earlier hardware gates. Qualify optional local grid status and capacity separately before adding more fields.
+
+The scheduled 2.1.0 Development update supersedes the older 2.0.10 plan and remains pinned to `382e0f0`. It excludes Sprint 6. Never substitute this worktree for that package. No fresh hardware acceptance, remote CI, installation, Test, Live, Flow or device changes in this step.
+
 ## 20 December 2026 — Sprint 4, 2.1.0 native energy comparison
 
 1. Review the 2.1.0 commits and exact-commit CI separately from the earlier 2.0.10 delivery plan. Keep Test, Live, the existing installation and household configuration separate.

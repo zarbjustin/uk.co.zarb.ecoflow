@@ -66,6 +66,197 @@
 </script>
 
 <!-- Local meter comparison is independent of the account repair form above. -->
+<style>
+  .battery-snapshot summary { cursor:pointer; font-size:18px; font-weight:650; }
+  .battery-snapshot p { margin:8px 0; }
+  #local-limits h3 { font-size:15px; margin:16px 0 0; }
+  #local-limits [role=status] { font-size:13px; }
+  .battery-snapshot dl { margin:0; font-variant-numeric:tabular-nums; }
+  .battery-snapshot .setting { display:flex; flex-wrap:wrap; gap:2px 12px; justify-content:space-between; padding:9px 0; border-bottom:1px solid #89939f44; overflow-wrap:anywhere; }
+  .battery-snapshot dd { margin:0; font-weight:650; }
+  .battery-snapshot dd.origin { flex-basis:100%; font-size:12px; font-weight:400; opacity:.8; }
+  .battery-snapshot .overview-help { font-size:13px; opacity:.84; }
+  .battery-snapshot [role=status] { font-weight:600; }
+  .battery-snapshot button { margin-top:8px; background:#0967a8; }
+</style>
+<details id="system-overview" class="account-repair battery-snapshot">
+  <summary></summary>
+  <p class="overview-help"></p>
+  <p role="status"></p>
+  <dl></dl>
+  <button type="button"></button>
+</details>
+<script type="text/javascript">
+(function () {
+  const panel = document.getElementById('system-overview');
+  // Keep the shared account form independent. No login or confirmation is needed here.
+  document.getElementById('credentials').parentElement.before(panel);
+  const tr = key => Homey.__('system_overview.' + key);
+  panel.querySelector('summary').textContent = tr('title');
+  panel.querySelector('.overview-help').textContent = tr('help');
+  const status = panel.querySelector('[role=status]');
+  const rows = panel.querySelector('dl');
+  const refresh = panel.querySelector('button');
+  refresh.textContent = tr('refresh');
+  function add(key, value, source) {
+    const row = document.createElement('div');
+    row.className = 'setting';
+    const label = document.createElement('dt'), detail = document.createElement('dd');
+    label.textContent = tr(key);
+    detail.textContent = value;
+    row.append(label, detail);
+    if (source) {
+      const note = document.createElement('dd');
+      note.className = 'origin';
+      note.textContent = source;
+      row.append(note);
+    }
+    rows.append(row);
+  }
+  function render(view) {
+    rows.replaceChildren();
+    for (const key of ['mode','reserve','level','lower','upper','input','output','feed']) {
+      const item = view.rows[key];
+      if (item?.value == null) {
+        add(key, tr(item?.source === 'conflict' ? 'conflict' : 'unknown'));
+        continue;
+      }
+      const value = item.value;
+      let text;
+      if (key === 'mode') text = tr(value);
+      else if (typeof value === 'boolean') text = tr(value ? 'on' : 'off');
+      else text = value.toLocaleString() + (['input','output'].includes(key) ? ' W' : '%');
+      add(key, text, tr(item.source) + ' · ' + item.ageSec + ' s');
+    }
+    add('local', tr(view.local));
+  }
+  let ticket = 0, timer;
+  function clear(key) {
+    ++ticket;
+    clearTimeout(timer);
+    rows.replaceChildren();
+    refresh.disabled = false;
+    status.textContent = key ? tr(key) : '';
+  }
+  async function read() {
+    clear();
+    if (!panel.open || document.hidden || !panel.isConnected) return;
+    const current = ticket, start = Date.now();
+    refresh.disabled = true;
+    status.textContent = tr('checking');
+    timer = setTimeout(() => clear('unavailable'), 6500);
+    try {
+      const view = await Homey.emit('system_overview', {});
+      if (ticket !== current) return;
+      if (!panel.open || document.hidden || !panel.isConnected) return clear();
+      const elapsed = Date.now() - start;
+      if (!Number.isFinite(view?.validMs) || elapsed < 0 || elapsed >= view.validMs) return clear('expired');
+      clearTimeout(timer);
+      render(view);
+      status.textContent = tr('snapshot');
+      refresh.disabled = false;
+      timer = setTimeout(() => clear('expired'), view.validMs - elapsed);
+    } catch { if (ticket === current) clear(panel.open ? 'unavailable' : ''); }
+  }
+  refresh.addEventListener('click', read);
+  panel.addEventListener('toggle', read);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clear('expired'); });
+  window.addEventListener('pagehide', () => clear('expired'));
+})();
+</script>
+
+<details id="local-limits" class="account-repair battery-snapshot">
+  <summary></summary>
+  <p class="overview-help"></p>
+  <button type="button"></button>
+  <p role="status"></p>
+  <div class="results"></div>
+</details>
+<script type="text/javascript">
+(function () {
+  const panel = document.getElementById('local-limits');
+  document.getElementById('system-overview').after(panel);
+  const tr = key => Homey.__('local_limits.' + key);
+  const support = key => Homey.__('local_support.' + key);
+  const check = panel.querySelector('button');
+  const message = panel.querySelector('[role=status]');
+  const results = panel.querySelector('.results');
+  panel.querySelector('summary').textContent = tr('title');
+  panel.querySelector('.overview-help').textContent = tr('help');
+  check.textContent = tr('check');
+  const groups = {
+    current: ['connection','availableCharge','availableDischarge'],
+    battery: ['chargeLimit','dischargeLimit','floor','ceiling','reserve'],
+    grid: ['portInput','portOutput','meterInput','meterOutput'],
+  };
+  function format(row) {
+    if (!row || row.status !== 'read') {
+      return support(['unsupported','invalid'].includes(row?.status) ? row.status : 'unavailable');
+    }
+    if (row.key === 'connection') {
+      return ['onGrid','offGrid'].includes(row.value) ? tr(row.value) : support('invalid');
+    }
+    return Number.isSafeInteger(row.value) && row.value >= 0 && ['W','%'].includes(row.unit)
+      ? row.value + (row.unit === 'W' ? ' W' : '%') : support('invalid');
+  }
+  function render(snapshot) {
+    for (const [section, keys] of Object.entries(groups)) {
+      const heading = document.createElement('h3');
+      heading.textContent = tr(section);
+      const list = document.createElement('dl');
+      for (const key of keys) {
+        const row = document.createElement('div');
+        row.className = 'setting';
+        const label = document.createElement('dt'), detail = document.createElement('dd');
+        label.textContent = tr(key);
+        detail.textContent = format(snapshot.rows.find(r => r.key === key));
+        row.append(label, detail);
+        list.append(row);
+      }
+      results.append(heading, list);
+    }
+    const note = document.createElement('p');
+    note.className = 'overview-help';
+    note.textContent = tr('note') + ' · ' + support('fields.firmware') + ' ' + snapshot.firmware;
+    results.append(note);
+  }
+  let generation = 0, timer;
+  function clear(text = '') {
+    generation++;
+    clearTimeout(timer);
+    check.disabled = false;
+    message.textContent = text;
+    results.replaceChildren();
+  }
+  // One explicit tap per check. Bound the lifetime from the tap, including transit.
+  check.addEventListener('click', async () => {
+    if (check.disabled || !panel.open || document.hidden) return;
+    clear(tr('checking'));
+    check.disabled = true;
+    const ticket = generation, start = Date.now();
+    const expired = Homey.__('system_overview.expired');
+    timer = setTimeout(() => clear(tr('unavailable')), 10000);
+    try {
+      const result = await Homey.emit('read_local_limits', {});
+      if (ticket !== generation || !panel.open || document.hidden) return;
+      if (result?.error === 'busy') return clear(support('errors.busy'));
+      if (['scope','discovery'].includes(result?.error)) return clear(tr(result.error));
+      if (!Array.isArray(result?.rows) || !result.firmware) return clear(tr('unavailable'));
+      const elapsed = Date.now() - start;
+      if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= 10000) return clear(expired);
+      clearTimeout(timer);
+      render(result);
+      check.disabled = false;
+      message.textContent = tr('snapshot');
+      timer = setTimeout(() => clear(expired), 20000 - elapsed);
+    } catch { if (ticket === generation) clear(tr('unavailable')); }
+  });
+  panel.addEventListener('toggle', () => { if (!panel.open) clear(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); });
+  window.addEventListener('pagehide', () => clear());
+})();
+</script>
+
 <details class="account-repair" id="local-comparison">
   <summary data-local-key="title"></summary>
   <p data-local-key="help"></p>

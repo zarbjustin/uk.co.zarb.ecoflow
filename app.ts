@@ -14,6 +14,7 @@ import { mergeDualCtInventory, probeDualCtDeveloper, dualCtInventorySummary } fr
 import { EcoFlowClient } from './lib/EcoFlowClient';
 import { offerSolarFrame } from './lib/stream5000Solar';
 import type { Stream5000OfficialSocSample } from './lib/stream5000OfficialSoc';
+import { readOverview } from './lib/stream5000Overview';
 import { Stream5000Monitoring } from './lib/stream5000Monitoring';
 import { EcoFlowDevice } from './lib/types';
 import { CoordinationWorkspace } from './lib/coordinationWorkspace';
@@ -90,6 +91,12 @@ module.exports = class EcoFlowApp extends Homey.App {
       this.homey.flow.getConditionCard('stream_5000_reserve_enabled').registerRunListener(
         (args: any) => args.device.configurationReserveEnabled(),
       );
+      this.homey.flow.getConditionCard('stream_5000_feed_in_limit_enabled').registerRunListener(
+        (args: any) => args.device.systemFeedInLimitEnabled(),
+      );
+      this.homey.flow.getConditionCard('stream_5000_reserve_at_least').registerRunListener(
+        (args: any) => args.device.systemReserveAtLeast(args.percent),
+      );
       this.homey.flow.getConditionCard('stream_5000_reading_current').registerRunListener(
         (args: any) => args.device.monitoringReadingCurrent(args.field, args.role),
       );
@@ -118,10 +125,24 @@ module.exports = class EcoFlowApp extends Homey.App {
   }
 
   private readonly streamMonitor = new Stream5000Monitoring();
+  private overviewEpoch = 0;
+
+  stream5000OverviewEpoch(): number | undefined {
+    return this.stopping ? undefined : this.overviewEpoch;
+  }
+
+  async readStream5000Overview(anchor: string, signal: AbortSignal) {
+    const { accessKey, secretKey, host } = this.getCredentials();
+    if (this.stopping || !accessKey || !secretKey) throw Error('unavailable');
+    return readOverview(new EcoFlowClient({ accessKey, secretKey, host }), anchor, signal);
+  }
 
   private onSettingChanged(key: string): void {
     if (this.stopping) return;
-    if (['accessKey', 'secretKey', 'host', ...APP_AUTH_SETTINGS].includes(key)) this.streamMonitor.clear();
+    if (['accessKey', 'secretKey', 'host', ...APP_AUTH_SETTINGS].includes(key)) {
+      this.overviewEpoch += 1;
+      this.streamMonitor.clear();
+    }
     if (['accessKey', 'secretKey', 'host', 'houseReserveControl', 'houseReserveLease', ...APP_AUTH_SETTINGS].includes(key)) {
       this.cancelStream5000ReserveRequests();
     }

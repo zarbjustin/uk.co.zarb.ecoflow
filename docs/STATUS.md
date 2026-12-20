@@ -1,5 +1,35 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 20 December 2026 — 2.1.1 review candidate, Sprints 6–8
+
+Candidate `candidate/stream-sprint6-overview` builds on 2.1.0 commit `382e0f0`. See the [hardware checklist](STREAM_5000_211_VALIDATION.md), [system overview](STREAM_5000_SYSTEM_OVERVIEW.md) and [local monitoring](STREAM_5000_LOCAL_MODBUS.md). Local Node 22 validation passed 2,121 tests without skips, the dependency audit, release boundaries and Homey CLI 4.5.3 verified validation. Lint retained five existing timer warnings. The manifest differs from 2.1.0 only by the version and two Home Battery conditions. Software checks do not establish runtime installation, cloud entitlement, native controls or device accuracy. Monitoring source fingerprint `0c3fef181d600985177a022f3c7e6aeb0e7f0f13ab4329e1017cfcca9a8b573d`.
+
+The scheduled 2.1.0 Development package remains separate. Do not substitute 2.1.1, interrupt an active soak or start a hardware test on the basis of this source review. Installation, permission changes, hardware comparisons and store publication require separate decisions.
+
+## 20 December 2026 — Sprint 8, Modbus recovery and API compatibility
+
+Local source only, uncommitted beside Sprints 6 and 7 in the separate `candidate/stream-sprint6-overview` worktree based on `382e0f0`. Locate it with `git worktree list`. Synthetic tests reproduced late main registration, missed polls under small scheduling jitter and delayed recovery after a clock reversal. The fixes also cover changed endpoints, competing pollers, sparse firmware and cancellation. Successful main polls need six requests instead of nine. A system paired through a member needs 16 instead of 19. Missing or conflicting evidence stays unknown. Signed comparison fields support nested system watts with conflict rejection. No V3 runtime integration.
+
+All 2,121 tests passed including 12 additional cases, with the locked dependencies on Node 22. Lint had no errors and five existing timer warnings. Homey CLI 4.5.3 verified validation and package checks passed. The Sprint 7 manifest is unchanged. The new permission guidance was checked in English, Dutch and German using mobile browser fixtures. No actual ES21 or ES22 recovery has been established.
+
+The scheduled 2.1.0 Development update stays pinned to the original archive from `382e0f0`. It excludes Sprints 6–8. No new hardware acceptance, remote CI, release or installation. Keep the installed app, Test, Live, permissions, modes, battery settings and automation unchanged.
+
+## 20 December 2026 — Sprint 7, local grid status and battery limits
+
+Source review only. The uncommitted work is alongside Sprint 6 in the separate `candidate/stream-sprint6-overview` worktree based on `382e0f0`. Locate it with `git worktree list`. The optional, on-demand Modbus panel checks grid connection, available charging and discharging power, battery power and SOC limits, reserve level, grid port limits and property meter limits. An overlapping widget read previously let a manual check start an unnecessary member request. A regression reproduced this and the session now rejects the second request before network access.
+
+Node 22 with the committed lockfile passed 2,109 tests, including six new Sprint 7 cases. English, German and Dutch mobile layouts were exercised using synthetic replies. Lint had five existing timer warnings and no errors. Release boundary checks, Homey CLI 4.5.3 verified validation and package checks passed. The manifest is identical to Sprint 6. No physical ES21 or ES22 reading was obtained.
+
+Keep the scheduled 2.1.0 Development archive pinned to `382e0f0`. It excludes Sprints 6 and 7. No installation, household read, battery change, publication or remote CI in this step. Hardware acceptance remains open.
+
+## 20 December 2026 — Sprint 6, STREAM 5000 Home Battery overview and conditions
+
+Source only on the separate local worktree `candidate/stream-sprint6-overview`, starting at `382e0f0`. Locate it with `git worktree list`. The work is uncommitted. The existing aggregate now offers a system settings panel and two additional conditions for the feed-in limit and enabled reserve threshold. A missing or conflicting value cannot satisfy an inverted condition.
+
+Node 22 locked install, 2,103 tests passed including 11 new regressions, lint with five existing timer warnings, release checks, Homey CLI 4.5.3 verified validation and package checks passed. The generated manifest preserves the parent contract with only two new conditions. Mobile Chromium fixtures cover English, Dutch and German. Actual mobile rendering, API timing, physical ES21 and ES22 settings and installed Flow evaluation remain open.
+
+The scheduled 2.1.0 Development update supersedes the older 2.0.10 plan and remains pinned to `382e0f0`. It excludes Sprint 6. Never substitute this worktree for that package. No fresh hardware acceptance, remote CI, installation, Test, Live, Flow or device changes in this step.
+
 ## 20 December 2026 — Sprint 4, 2.1.0 native energy comparison
 
 - Separate 2.1.0 candidate, based on `af4fdbb` and the Sprints 1–3 checkpoint `adfd934`. **Repair → Compare energy counters** on the Home Battery takes two voluntary snapshots. It verifies the paired main, firmware and group, compares native charged and discharged Wh changes with published Homey values and the underlying power estimate, and reports the other four native deltas separately.

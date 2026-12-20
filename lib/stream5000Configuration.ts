@@ -33,6 +33,7 @@ interface Field { number: number; wire: number; value: number | Buffer }
 const MAX_FRAME_BYTES = 256 * 1024;
 const MAX_TASKS = 32;
 const STALE_AFTER_MS = 20 * 60 * 1000;
+export { STALE_AFTER_MS as CONFIGURATION_MAX_AGE_MS };
 
 function varint(buffer: Buffer, start: number): { value: bigint; next: number } {
   let value = 0n;
@@ -193,30 +194,32 @@ export function parseStream5000Configuration(frame: Buffer, expectedSerial: stri
  * Session-only, per-field age; no restored settings masquerade as live readback after restart.
  */
 export class Stream5000ConfigurationTracker {
-  private readonly entries = new Map<string, { value: unknown; at: number }>();
+  private readonly entries = new Map<string, { value: unknown; at: number; epoch?: number }>();
   private readonly serial: string;
 
   constructor(serial: string) {
     this.serial = serial;
   }
 
-  observe(frame: Buffer, receivedAt: number): void {
+  observe(frame: Buffer, receivedAt: number, epoch?: number): void {
     if (!Number.isFinite(receivedAt) || receivedAt < 0) return;
     for (const update of parseStream5000Configuration(frame, this.serial)) {
       for (const [key, value] of Object.entries(update)) {
         if (receivedAt < (this.entries.get(key)?.at ?? -1)) continue;
-        this.entries.set(key, { value, at: receivedAt });
+        this.entries.set(key, { value, at: receivedAt, epoch });
       }
     }
   }
 
-  snapshot(now = Date.now()): Record<string, unknown> {
+  // Cross-source comparison alone requests an account epoch. Existing telemetry and
+  // saved Flow consumers retain the original subscription-scoped snapshot.
+  snapshot(now = Date.now(), epoch?: number) {
     return {
       source: 'captured_app_protocol',
       scope: 'subscription_source',
       ordering: 'receipt_only',
       controlsEnabled: false,
-      values: Object.fromEntries([...this.entries].map(([key, entry]) => [key, {
+      values: Object.fromEntries([...this.entries].filter(([, entry]) => epoch === undefined || entry.epoch === epoch).map(([key, entry]) => [key, {
         value: JSON.parse(JSON.stringify(entry.value)),
         ageSec: Number.isFinite(now) ? Math.max(0, Math.floor((now - entry.at) / 1000)) : null,
         stale: !Number.isFinite(now) || now < 0 || entry.at > now || now - entry.at > STALE_AFTER_MS,

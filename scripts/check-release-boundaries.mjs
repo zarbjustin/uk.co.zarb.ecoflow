@@ -62,7 +62,8 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
   const unitTriggers = ['stream_unit_battery_level_crossed', 'stream_unit_charging_started', 'stream_unit_discharging_started'];
   const additions = {
     triggers: ['coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers],
-    conditions: ['coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current', 'stream_5000_reading_current'],
+    conditions: ['coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current',
+      'stream_5000_reading_current', 'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least'],
     actions: ['stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
   };
   for (const [kind, oldCards] of Object.entries(legacy.flow)) {
@@ -95,6 +96,11 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
     { type: 'dropdown', name: 'field', values: [{ id: 'soc' }, { id: 'state' }, { id: 'power' }] },
     { type: 'dropdown', name: 'role', values: [{ id: 'unit' }, { id: 'system' }] },
   ], 'Only the reviewed, read-only device-scoped monitoring guard is admitted');
+  const aggregate = { type: 'device', name: 'device', filter: 'driver_id=stream_5000_system' };
+  assert.deepEqual(contract(app.flow.conditions.find(card => card.id === 'stream_5000_feed_in_limit_enabled').args), [aggregate]);
+  assert.deepEqual(contract(app.flow.conditions.find(card => card.id === 'stream_5000_reserve_at_least').args), [
+    aggregate, { type: 'number', name: 'percent', min: 0, max: 100, step: 1 },
+  ]);
   for (const id of unitTriggers) {
     const unit = app.flow.triggers.find(card => card.id === id);
     const system = app.flow.triggers.find(card => card.id === id.slice('stream_unit_'.length));

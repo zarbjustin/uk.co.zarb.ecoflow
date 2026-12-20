@@ -90,17 +90,22 @@ export class LocalMonitor {
   private readonly clock: () => number;
   private lastSeen = 0;
 
-  constructor(pin: LocalPin, read: Reader, scope: (key: string) => LocalPin | null, clock = Date.now) {
+  private readonly onStop?: () => void;
+
+  constructor(pin: LocalPin, read: Reader, scope: (key: string) => LocalPin | null, clock = Date.now, onStop?: () => void) {
     this.pin = pin;
     this.read = read;
     this.scope = scope;
     this.clock = clock;
+    this.onStop = onStop;
   }
 
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
     this.sample = {};
     this.pending?.abort();
+    this.onStop?.();
   }
 
   private valid(group?: string) {
@@ -123,6 +128,10 @@ export class LocalMonitor {
     this.status = 'scope';
     this.stop();
     return false;
+  }
+
+  get reading(): boolean {
+    return this.pending !== undefined;
   }
 
   async tick() {
@@ -150,7 +159,11 @@ export class LocalMonitor {
       }
     } finally {
       this.pending = undefined;
-      this.next = started + Math.min(60000, 10000 * (2 ** this.failures));
+      // A clock correction during an in-flight request must not re-arm the
+      // old deadline. Allow small scheduler jitter on normal 10 s ticks only.
+      if (!this.stopped && !request.signal.aborted) {
+        this.next = started + (this.failures ? Math.min(60000, 10000 * (2 ** this.failures)) : 9900);
+      }
     }
   }
 

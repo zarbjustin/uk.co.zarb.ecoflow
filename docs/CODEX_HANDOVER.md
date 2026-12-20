@@ -1,5 +1,29 @@
 # Codex cross-machine handover
 
+## 20 December 2026 — 2.1.1 review candidate, Sprints 6–8
+
+Candidate `candidate/stream-sprint6-overview` builds on 2.1.0 commit `382e0f0`. See the [hardware checklist](STREAM_5000_211_VALIDATION.md), [system overview](STREAM_5000_SYSTEM_OVERVIEW.md) and [local monitoring](STREAM_5000_LOCAL_MODBUS.md). This checkpoint supersedes the uncommitted Sprint 6–8 notes below. Two And conditions use verified main-unit settings. Local snapshots and widget readings are display-only. The V3 checker is offline and excluded from the app. No new writes, permissions or Energy sources.
+
+The scheduled 2.1.0 Development package remains separate. Do not substitute 2.1.1, interrupt an active soak or start a hardware test on the basis of this source review. Installation, permission changes, hardware comparisons and store publication require separate decisions.
+
+## 20 December 2026 — Sprint 8, Modbus recovery and API compatibility
+
+Local source only, uncommitted beside Sprints 6 and 7 in the separate `candidate/stream-sprint6-overview` worktree based on `382e0f0`. Locate it with `git worktree list`. Read the Sprint 8 section of `docs/STREAM_5000_LOCAL_MODBUS.md` in that worktree. The live reader waits for the pinned main, uses one polling owner and batches only system grid, PV, battery and SOC. It can recover from service loss without accepting another identity. The signed comparison still requires verified system SOC. Cloud V3 is an offline experiment only. Homey's opt-in is separate from the EcoFlow Modbus service and access level. View only suffices.
+
+The scheduled 2.1.0 Development update stays pinned to the original archive from `382e0f0`. It excludes Sprints 6–8. No new hardware acceptance, remote CI, release or installation. Keep the installed app, Test, Live, permissions, modes, battery settings and automation unchanged.
+
+## 20 December 2026 — Sprint 7, local grid status and battery limits
+
+Source review only. The uncommitted work is alongside Sprint 6 in the separate `candidate/stream-sprint6-overview` worktree based on `382e0f0`. Locate it with `git worktree list`. On the existing STREAM 5000 Home Battery use **Repair → Grid and battery limits → Check readings** in a future build containing this source. Read the Sprint 7 section of `docs/STREAM_5000_LOCAL_MODBUS.md` in that worktree. The dedicated comparison verifies the main, linked membership and firmware, displays one local snapshot for up to 20 seconds and never writes a register. Preserve the distinction between available power, actual power, battery and grid limits, reserve percentage and reserve enablement. Do not reuse it for Homey Energy, saved Flows or controls.
+
+Keep the scheduled 2.1.0 Development archive pinned to `382e0f0`. It excludes Sprints 6 and 7. No installation, household read, battery change, publication or remote CI in this step. Hardware acceptance remains open.
+
+## 20 December 2026 — Sprint 6, STREAM 5000 Home Battery overview and conditions
+
+Source only on the separate local worktree `candidate/stream-sprint6-overview`, starting at `382e0f0`. Locate it with `git worktree list`. The work is uncommitted. Read the [overview guide](STREAM_5000_SYSTEM_OVERVIEW.md) and `lib/stream5000Overview.ts`. The existing Home Battery gets a system overview in Repair and two read-only And cards. Use the confirmed main for settings, even if the anchor is a member. Reserve state, level, SOC, feed-in limits and measured export are distinct. Keep existing mode and reserve cards and all device identities intact.
+
+The scheduled 2.1.0 Development update supersedes the older 2.0.10 plan and remains pinned to `382e0f0`. It excludes Sprint 6. Never substitute this worktree for that package. No fresh hardware acceptance, remote CI, installation, Test, Live, Flow or device changes in this step.
+
 ## 20 December 2026 — Sprint 4, 2.1.0 native energy comparison
 
 The 2.1.0 candidate on `candidate/2.1.0-modbus-readonly` builds on 2.0.10 `af4fdbb`. Sprints 1–3 are in `adfd934`. For Sprint 4 read [the local guide](STREAM_5000_LOCAL_MODBUS.md), `lib/stream5000CounterComparison.ts`, `lib/stream5000LocalSession.ts`, `lib/stream5000LocalComparison.ts`, `lib/Stream5000UnitDevice.ts` and the system driver's Repair view. The prior uncommitted checkpoints below are historical.
