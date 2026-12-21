@@ -2923,3 +2923,104 @@ test('Unit Monitors never fire system triggers or satisfy system conditions',asy
   assert.equal(calls,0);
   assert.throws(()=>d.systemStatusCondition('soc',{level:5,direction:'above'}));
 });
+
+// Fixed, independently specified traces exercise the real aggregate, ledger, SDK
+// projection and explicit comparison. The simulated counters have unrelated origins.
+async function energyReplay(t) {
+  const { CounterComparison } = require('../.homeybuild/lib/stream5000CounterComparison');
+  const phase = new CounterComparison();
+  let now = 2000000;
+  let nativeIn = 12000, nativeOut = 89000;
+  t.mock.method(Date, 'now', () => now);
+  const { device: d } = await harness(classes.Stream5000UnitDevice, { chargedWh: 300, dischargedWh: 600 });
+  t.after(() => d.onUninit());
+  t.mock.method(d.localSession, 'counterSample', async () => ({
+    scope: 'same-group', firmware: 'synthetic',
+    counters: {
+      charged: { kWh: nativeIn / 1000, at: now - 1000 },
+      discharged: { kWh: nativeOut / 1000, at: now - 1000 },
+    },
+  }));
+  const check = op => phase.run(op, signal => d.readCounterComparison(signal));
+  const feed = async (watts, seconds = 10) => {
+    now += seconds * 1000;
+    await d.queueTelemetry({ measure_power: watts }, now, true);
+  };
+  const pair = () => [d.values['meter_power.charged'], d.values['meter_power.discharged']];
+  await feed(0, 0);
+  return { d, check, feed, pair, counters: (input, output) => { nativeIn += input; nativeOut += output; } };
+}
+
+for (const key of ['charged', 'discharged']) {
+  test('a recovered ' + key + ' tile write cannot certify an uninterrupted comparison', async t => {
+    const { d, check, feed, pair, counters } = await energyReplay(t);
+    assert.equal((await check('start')).status, 'started');
+    const write = d.setCapabilityValue.bind(d);
+    let failed = false;
+    t.mock.method(d, 'setCapabilityValue', async (cap, value) => {
+      if (cap === 'meter_power.' + key && !failed) {
+        failed = true;
+        throw Error('synthetic write failure');
+      }
+      return write(cap, value);
+    });
+    const charging = key === 'charged';
+    await feed(charging ? 600 : -600, 60);
+    assert.equal(failed, true);
+    assert.deepEqual(pair(), [0.3, 0.6]);
+    await feed(0, 10);
+    counters(charging ? 10 : 0, charging ? 0 : 10);
+    assert.deepEqual(pair(), charging ? [0.31, 0.6] : [0.3, 0.61]);
+    assert.equal((await check('finish')).status, 'gap');
+    assert.equal((await check('start')).status, 'started');
+    await feed(0, 60);
+    const verified = await check('finish');
+    assert.equal(verified.status, 'compared');
+    assert.equal(verified.rows.find(row => row.name === key).status, 'stationary');
+  });
+}
+
+test('30-minute charge, idle and discharge replay keeps local lifetime evidence out of Homey balances', async t => {
+  const { d, check, feed, pair, counters } = await energyReplay(t);
+  const local = t.mock.method(d.localSession, 'snapshot', () => ({
+    readings: { systemBatteryW: { value: -9000, source: 'local', ageSec: 1 } },
+  }));
+  assert.equal((await check('start')).status, 'started');
+  for (const watts of [600, 0, -300]) {
+    for (let i = 0; i < 60; i++) {
+      await feed(watts);
+      assert.equal(d.getLocalMonitoring().readings.systemBatteryW.value, -9000);
+      await feed(watts, 0); // duplicate timestamp
+    }
+  }
+  assert.equal(local.mock.callCount(), 180);
+  const before = pair();
+  assert.ok(Math.abs(before[0] - 0.4) < 1e-8);
+  assert.ok(Math.abs(before[1] - 0.65) < 1e-8);
+  counters(110, 48);
+  const result = await check('finish');
+  assert.equal(result.status, 'compared');
+  assert.equal(result.homeySec, 1800);
+  for (const [key, estimate, native] of [['charged', 100, 110], ['discharged', 50, 48]]) {
+    const row = result.rows.find(r => r.name === key);
+    assert.equal(row.status, 'measured');
+    assert.equal(row.skewSec, 1);
+    assert.ok(row.resolutionWh > 0);
+    assert.ok(Math.abs(row.nativeWh - native) < 1e-8);
+    assert.ok(Math.abs(row.integratedWh - estimate) < 1e-8);
+    assert.ok(Math.abs(row.homeyWh - estimate) < 1e-8);
+    assert.ok(Math.abs(row.differenceWh - (native - estimate)) < 1e-8);
+  }
+  assert.deepEqual(pair(), before);
+});
+
+test('an unobserved power interval cannot be filled from local lifetime totals', async t => {
+  const { check, feed, counters, pair } = await energyReplay(t);
+  assert.equal((await check('start')).status, 'started');
+  await feed(600, 60);
+  await feed(600, 181);
+  await feed(-300, 60);
+  counters(52, 11);
+  assert.equal((await check('finish')).status, 'gap');
+  assert.deepEqual(pair(), [0.31, 0.605]);
+});

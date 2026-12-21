@@ -219,3 +219,39 @@ test('the live Repair handlers compare one matched system, reject concurrent rea
   assert.equal(result.homeyWh, 500);
   assert.deepEqual(calls.slice(1), Array(3).fill([host, sn, undefined, undefined, true]));
 });
+
+test('a rejected discovery reply cannot seed a Solar interval in Repair', async t => {
+  const Driver = loadSystemDriver();
+  const driver = new Driver();
+  const reader = require('../.homeybuild/lib/stream5000LocalComparison');
+  const service = { id: sn, address: host, port: 502, txt: { serial: sn } };
+  const scope = {};
+  let now = 100000, move = true;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(reader, 'readLocalStream5000', async () => {
+    if (move) { service.port = 1502; move = false; }
+    return { receivedAt: now, systemPvW: 1000, totalReceivedAt: now, solarKwh: (now - 100000) / 3600000 + 1 };
+  });
+  const solar = { getSolarComparison: () => ({
+    main: sn, watts: 1000, scope, tileKwh: (now - 100000) / 3600000 + 2,
+    wh: (now - 100000) / 3600 + 2000, receivedAt: now,
+    samples: (now - 100000) / 30000 + 1, coveredMs: now - 100000,
+  }) };
+  driver.homey = {
+    settings: { get: () => null },
+    discovery: { getStrategy: () => ({ getDiscoveryResults: () => ({ service }) }) },
+    drivers: { getDriver: id => ({ getDevices: () => id === 'stream_5000_solar' ? [solar] : [] }) },
+  };
+  const handlers = {};
+  await driver.onRepair({ setHandler: (id, fn) => { handlers[id] = fn; } }, { getData: () => ({ sn }) });
+  const snapshot = phase => handlers.compare_solar_endpoint({ phase, address: '' });
+  await assert.rejects(snapshot('start'), /discovery/);
+  now += 1800000;
+  assert.equal((await snapshot('finish')).status, 'unknown');
+  assert.equal((await snapshot('start')).status, 'started');
+  now += 1800000;
+  const result = await snapshot('finish');
+  assert.equal(result.status, 'measured');
+  assert.equal(result.homeyWh, 500);
+  assert.equal(result.localWh, 500);
+});

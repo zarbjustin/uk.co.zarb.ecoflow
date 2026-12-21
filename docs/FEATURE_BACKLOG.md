@@ -5,6 +5,12 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 21 December 2026 — 2.1.3 review package, Sprint 11
+
+The 2.1.3 candidate on `candidate/stream-sprint11-recovery` builds on 2.1.2 commit `12d9466`. See the [findings and supervised checks](STREAM_5000_SPRINT_11.md). Discovery, battery association and receipt times are rechecked. A failed Homey counter update interrupts a comparison even when the next update succeeds. A rejected Solar read cannot open or complete a comparison. Homey Energy continues to integrate verified system power.
+
+Local checks passed 2,154 tests, Homey verified validation, the dependency audit and structural release checks. Compared with 2.1.2, the generated manifest differs only in version. Verify CI and the archive receipt for this exact commit separately. No installation, supervised readings or publication are implied. Keep the approved 2.1.1 update and soak separate. Never substitute this candidate. Hardware, physical accuracy and full release acceptance remain open.
+
 ## 21 December 2026 — Sprints 9–10, separate 2.1.2 review candidate
 
 The local branch `candidate/stream-212-flow-health` starts at 2.1.1 `dfb8bca`. The [Flow and validation guide](STREAM_212_FLOW_ALERTS.md) covers five new triggers, three conditions, cached source health and the original Solar startup correction. Optional PV labels no longer delay verified generation. Existing device and Energy contracts stay in place. Only the new local reader alerts and source checks use local availability. They cannot alter accounting or battery behaviour.

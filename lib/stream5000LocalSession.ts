@@ -115,6 +115,11 @@ export class LocalSession {
     this.timer = undefined;
   }
 
+  private stillBound(pin: LocalPin) {
+    const saved: LocalPin | null = this.device.getStoreValue(storeKey);
+    return saved?.target === pin.target && saved.scope === pin.scope;
+  }
+
   private scope(serial: string, key: string) {
     const { device } = this;
     const resolved = freshMain(cloud(device), Date.now());
@@ -142,7 +147,7 @@ export class LocalSession {
       if (request.signal.aborted || !pin || pin.target !== target) throw Error('scope');
       await device.setStoreValue(storeKey, pin);
       if (request.signal.aborted) throw Error('scope');
-      this.start(pin, serial, plan);
+      this.start({ ...pin }, serial, plan);
     } finally {
       if (this.verifying === request) this.verifying = undefined;
     }
@@ -151,17 +156,17 @@ export class LocalSession {
   resume() {
     const { device } = this;
     if (device.getSetting(settingKey) !== true) return;
-    const pin: LocalPin | null = device.getStoreValue(storeKey);
-    if (!pin || !/^[0-9a-f]{64}$/.test(pin.scope) || !/^[0-9a-f]{64}$/.test(pin.target)
+    const stored: LocalPin | null = device.getStoreValue(storeKey);
+    if (!stored || !/^[0-9a-f]{64}$/.test(stored.scope) || !/^[0-9a-f]{64}$/.test(stored.target)
       || this.timer || this.monitor) return;
+    const pin = { ...stored };
     // Drivers initialise independently. Wait for the exact saved target to
     // appear in the local registry. No network access or new binding while waiting.
     const revision = appAuthCredentialsRevision(device.homey);
     const anchor = device.getData().sn;
     const resolve = () => {
-      const saved: LocalPin | null = device.getStoreValue(storeKey);
       if (device.getSetting(settingKey) !== true || revision !== appAuthCredentialsRevision(device.homey)
-        || anchor !== device.getData().sn || saved?.target !== pin.target || saved.scope !== pin.scope) {
+        || anchor !== device.getData().sn || !this.stillBound(pin)) {
         this.stop();
         return;
       }
@@ -198,7 +203,7 @@ export class LocalSession {
         if (mainUnit(device, main, true) !== target) throw Error('scope');
         return result;
       },
-      (key) => this.scope(main, key), Date.now, () => {
+      (key) => (this.stillBound(pin) ? this.scope(main, key) : null), Date.now, () => {
         if (owners.get(main) === this.owner) owners.delete(main);
         if (this.timer) device.homey.clearInterval(this.timer);
         this.timer = undefined;
@@ -238,12 +243,14 @@ export class LocalSession {
       const main = mainUnit(device, serial);
       const target = this.scope(serial, '')?.target;
       const enabled = device.getSetting(settingKey) === true;
-      const saved: LocalPin | null = enabled ? device.getStoreValue(storeKey) : null;
+      const stored: LocalPin | null = enabled ? device.getStoreValue(storeKey) : null;
+      const saved = stored && { ...stored };
       if (!target || (enabled && (!this.liveMain || saved?.target !== target))) throw Error('scope');
       const result = await readGroup(device.homey, device, main, request.signal, read);
       const pin = this.scope(serial, result.groupKey);
       if (request.signal.aborted || !pin || pin.target !== target || mainUnit(device, serial) !== main
-        || enabled !== (device.getSetting(settingKey) === true) || (enabled && saved?.scope !== pin.scope)) throw Error('scope');
+        || enabled !== (device.getSetting(settingKey) === true) || (enabled && (!saved || saved.scope !== pin.scope
+          || !this.stillBound(saved)))) throw Error('scope');
       return { scope: pin.scope, result };
     } finally {
       signal.removeEventListener('abort', cancel);

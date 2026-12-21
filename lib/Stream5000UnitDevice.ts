@@ -160,6 +160,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   private energyCheckpoint?: EnergyCheckpoint;
   private energySamples = 0;
   private skippedEnergySamples = 0;
+  private energyProjectionFailures = 0;
   private ignoredEnergyGaps = 0;
   // Session evidence for voluntary Repair comparisons only, never persisted.
   private coveredEnergyMs = 0;
@@ -282,6 +283,7 @@ export class Stream5000UnitDevice extends Homey.Device {
       samples: this.energySamples,
       gaps: this.ignoredEnergyGaps,
       skipped: this.skippedEnergySamples,
+      projectionFailures: this.energyProjectionFailures,
       coveredMs: this.coveredEnergyMs,
       chargedWh: this.chargedWh,
       dischargedWh: this.dischargedWh,
@@ -1224,8 +1226,15 @@ export class Stream5000UnitDevice extends Homey.Device {
       if (!this.hasCapability(capability)) continue;
       const projected = this.getCapabilityValue(capability);
       if (projected === kWh || projected === Math.round(kWh * 1000) / 1000) continue;
-      // eslint-disable-next-line no-await-in-loop
-      await this.setCapabilityValue(capability, kWh).catch((error) => this.error(capability, error));
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await this.setCapabilityValue(capability, kWh);
+      } catch (error) {
+        // A later retry can restore the tile, but cannot certify this interval.
+        // Never discard the integral or count the accepted power as skipped.
+        this.energyProjectionFailures += 1;
+        this.error(capability, error);
+      }
     }
   }
 

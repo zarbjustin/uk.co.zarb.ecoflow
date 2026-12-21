@@ -46,25 +46,27 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
     session.setHandler('local_monitor_snapshot', () => device.getLocalMonitoring?.() ?? null);
     const interval = new DaylightComparison();
     const compare = async (host: unknown, phase?: 'start' | 'finish') => {
-      return withLocalBattery(this.homey, device, host, async (address, serial, port) => {
-        let local;
-        if (phase) local = await readLocalStream5000(address, serial, undefined, port, true);
-        else if (port) local = await readLocalStream5000(address, serial, undefined, port);
-        else local = await readLocalStream5000(address, serial);
-        if (!local || device.getData().sn !== serial) throw Error('identity');
-        const now = Date.now();
-        const solar = selectedSolar(this.homey, serial, now);
-        if (phase) return interval.snapshot(local, solar, phase === 'start');
-        let app;
-        let cloud;
-        try {
-          app = device.getComparisonReadings();
-        } catch { /* No verified app receipt. */ }
-        try {
-          cloud = (this.homey.app as any).latestStream5000Report(serial);
-        } catch { /* No cloud evidence. */ }
-        return compareReadings(local, serial, app ?? {}, cloud, solar, now);
+      // Only retain a daylight endpoint after the read, identity and discovery
+      // checks all succeed. A rejected reply must not start or finish an interval.
+      const serial = device.getData().sn;
+      const local = await withLocalBattery(this.homey, device, host, (address, sn, port) => {
+        if (phase) return readLocalStream5000(address, sn, undefined, port, true);
+        if (port) return readLocalStream5000(address, sn, undefined, port);
+        return readLocalStream5000(address, sn);
       });
+      if (!local || device.getData().sn !== serial) throw Error('identity');
+      const now = Date.now();
+      const solar = selectedSolar(this.homey, serial, now);
+      if (phase) return interval.snapshot(local, solar, phase === 'start');
+      let app;
+      let cloud;
+      try {
+        app = device.getComparisonReadings();
+      } catch { /* No verified app receipt. */ }
+      try {
+        cloud = (this.homey.app as any).latestStream5000Report(serial);
+      } catch { /* No cloud evidence. */ }
+      return compareReadings(local, serial, app ?? {}, cloud, solar, now);
     };
     session.setHandler('compare_local_readings', (host: unknown) => compare(host));
     session.setHandler('compare_solar_endpoint', async (input: { address: string; phase: string }) => {

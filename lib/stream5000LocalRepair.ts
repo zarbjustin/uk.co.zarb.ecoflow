@@ -6,6 +6,16 @@ import { isSupportedStream5000Sn } from './stream5000Models';
 const active = new Set<string>();
 type PairedDevice = { getData(): { sn: string } };
 
+// Re-read Homey's cached advertisements only. Never use a changed address
+// or port as permission to open another socket during the same observation.
+function endpointFor(homey: Homey.Driver['homey'], serial: string) {
+  const services = homey.discovery.getStrategy('stream5000_local').getDiscoveryResults();
+  const matches = Object.values(services).filter((service) => typeof service?.id === 'string'
+    && service.id.toUpperCase() === serial);
+  if (matches.length !== 1) throw Error('discovery');
+  return discoveredBatteryEndpoint(matches[0], serial);
+}
+
 export async function withLocalBattery<T>(homey: Homey.Driver['homey'], device: PairedDevice, host: unknown,
   read: (address: unknown, serial: string, port?: number) => Promise<T>): Promise<T> {
   const serial = device.getData().sn;
@@ -13,19 +23,13 @@ export async function withLocalBattery<T>(homey: Homey.Driver['homey'], device: 
   if (active.has(serial)) throw Error('busy');
   active.add(serial);
   try {
-    let address = host;
-    let port: number | undefined;
-    if (host === '') {
-      const services = homey.discovery.getStrategy('stream5000_local').getDiscoveryResults();
-      const matches = Object.values(services).filter((service) => typeof service?.id === 'string'
-        && service.id.toUpperCase() === serial);
-      if (matches.length !== 1) throw Error('discovery');
-      const endpoint = discoveredBatteryEndpoint(matches[0], serial);
-      address = endpoint.host;
-      port = endpoint.port;
-    }
-    const result = await read(address, serial, port);
+    const endpoint = host === '' ? endpointFor(homey, serial) : undefined;
+    const result = await read(endpoint?.host ?? host, serial, endpoint?.port);
     if (device.getData().sn !== serial) throw Error('identity');
+    if (endpoint) {
+      const current = endpointFor(homey, serial);
+      if (current.host !== endpoint.host || current.port !== endpoint.port) throw Error('discovery');
+    }
     return result;
   } finally {
     active.delete(serial);

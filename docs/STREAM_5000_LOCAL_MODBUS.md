@@ -115,6 +115,10 @@ The existing signed quota path still requires a valid flat system SOC and both c
 
 EcoFlow's [Cloud V3 reference](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/cloud-api.html) describes a per-device telemetry snapshot, which can be historical for an offline device. It recommends at least 30 seconds between reads and describes telemetry refreshes up to a minute apart. The separate offline fixture checker in `scripts/stream5000-v3-compatibility.mjs` requires the expected serial, explicit online flag, UTC device timestamp and age below 30 seconds. It has no HTTP client and is excluded from the app. Neither account eligibility nor equivalence to linked-system telemetry has been established. No endpoint migration or new permissions.
 
+## Sprint 11 in 2.1.3
+
+The [Sprint 11 replay and validation plan](STREAM_5000_SPRINT_11.md) covers changed discovery results, lost saved associations, clock corrections and a Homey counter write that fails then recovers. The optional Solar comparison also checks discovery before recording an endpoint. A comparison with an interrupted tile update now reports a gap even if the displayed balance has caught up. The next clean interval can be compared normally.
+
 ## Evidence still needed
 
 - On a consenting installation with view access, compare the exact unit’s advertised endpoint, wire firmware, role and group stability with the native app. Check each endpoint independently. Record only sanitised field availability.

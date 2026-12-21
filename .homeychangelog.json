@@ -1,4 +1,9 @@
 {
+  "2.1.3": {
+    "en": "STREAM 5000 local monitoring now discards delayed readings if the battery or its network address changes. Energy comparisons flag interrupted updates, even when the total later catches up. Existing counters and Flows are preserved.",
+    "de": "Die lokale Überwachung der STREAM 5000 verwirft verspätete Messwerte, wenn sich die Batterie oder ihre Netzwerkadresse ändert. Energievergleiche zeigen unterbrochene Aktualisierungen auch nachträglich an. Zählerstände und Flows bleiben erhalten.",
+    "nl": "Lokale metingen van de STREAM 5000 vervallen als de batterij of het netwerkadres tijdens het uitlezen verandert. Energievergelijkingen melden onderbrekingen, ook als de teller later weer bijgewerkt is. Tellerstanden en Flows blijven behouden."
+  },
   "2.1.2": {
     "en": "New STREAM 5000 Home Battery alerts and conditions for charge, activity and fresh readings. Check local monitoring health in Repair. Original STREAM Solar can report generation while panel details load and warn about sustained differences.",
     "de": "Neue Meldungen und Bedingungen für Ladestand, Aktivität und aktuelle Werte des STREAM 5000 Heimspeichers. Lokale Messungen unter Reparieren prüfen. STREAM Solar zeigt Erzeugung schon beim Laden der Moduldaten und warnt bei anhaltenden Abweichungen.",

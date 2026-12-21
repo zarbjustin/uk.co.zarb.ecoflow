@@ -214,14 +214,16 @@ function localRig(t) {
     drivers:{getDriver:id=>({getDevices:()=>id==='stream_5000_unit'?units:[]})},
     discovery:{getStrategy:()=>({getDiscoveryResults:()=>services})},
   };
-  function make(sn) {
+  function make(sn, options = {}) {
     const saved=localPin(sn,main,appAuthCredentialsRevision(homey),'linked');
-    const owner={homey,getSetting:()=>true,getStoreValue:()=>saved,getData:()=>({sn}),getComparisonReadings:()=>({})};
+    options.saved = saved;
+    const owner = { homey, getSetting: () => true, getStoreValue: () => options.saved,
+      getData: () => ({ sn }), getComparisonReadings: () => ({}) };
     const s=new LocalSession(owner);
     t.after(()=>s.stop());
     return s;
   }
-  const rig={calls,services,timers,main,member,advertise,make,units,async step(ms=10000){
+  const rig={homey,calls,services,timers,main,member,advertise,make,units,async step(ms=10000){
     time+=ms;
     for(const fn of [...timers])fn();
     await new Promise(resolve=>setImmediate(resolve));
@@ -337,4 +339,193 @@ test('last successful contact survives fallback but cloud fields never satisfy l
   assert.equal(m.view({}).contactAge, 0);
   m.stop();
   assert.equal(m.current(), false);
+});
+
+for (const change of ['moved', 'duplicated', 'vanished']) {
+  test('local reply is discarded when discovery ' + change + ' during the read, then recovers once', async t => {
+    const rig = localRig(t);
+    const s = rig.make(rig.main);
+    let release;
+    rig.handle = () => new Promise(resolve => { release = resolve; });
+    s.resume();
+    await rig.step(0);
+    assert.equal(rig.calls.length, 1);
+    const before = rig.services[rig.main];
+    if (change === 'moved') rig.advertise(rig.main, 8, '1502');
+    if (change === 'duplicated') rig.services.second = { ...before };
+    if (change === 'vanished') delete rig.services[rig.main];
+    rig.handle = undefined;
+    release();
+    await rig.step(0);
+    assert.equal(s.snapshot().status, 'discovery');
+    assert.equal(s.current('systemBatteryW'), false);
+    assert.equal(s.snapshot().validMs, 0);
+    assert.equal(s.snapshot().contactAge, null);
+    delete rig.services.second;
+    rig.advertise(rig.main, 8, 1502);
+    await rig.step(10000);
+    assert.equal(rig.calls.length, 1);
+    await rig.step(10000);
+    assert.equal(rig.calls.length, 2);
+    assert.equal(rig.calls[1].port, 1502);
+    assert.equal(s.current('systemBatteryW'), true);
+  });
+}
+
+test('a retired live binding cannot expose a late sample or keep the main locked', async t => {
+  const rig = localRig(t), options = {};
+  const s = rig.make(rig.main, options);
+  s.resume();
+  await rig.step(0);
+  assert.ok(s.current());
+  let release;
+  rig.handle = () => new Promise(resolve => { release = resolve; });
+  await rig.step();
+  options.saved.scope = 'a'.repeat(64);
+  release();
+  rig.handle = undefined;
+  await rig.step(0);
+  assert.equal(s.snapshot().status, 'scope');
+  assert.equal(s.current(), false);
+  assert.equal(rig.timers.size, 0);
+  const alternate = rig.make(rig.member);
+  alternate.resume();
+  await rig.step(0);
+  assert.equal(alternate.snapshot().status, 'ready');
+  assert.equal(rig.timers.size, 1);
+});
+
+test('a changed stored target invalidates cached local fields before another poll', async t => {
+  const rig = localRig(t), options = {};
+  const s = rig.make(rig.main, options);
+  s.resume();
+  await rig.step(0);
+  assert.equal(s.snapshot().status, 'ready');
+  options.saved = null;
+  assert.equal(s.current('systemBatteryW'), false);
+  assert.equal(s.snapshot().status, 'scope');
+  await rig.step(60000);
+  assert.equal(rig.calls.length, 1);
+});
+
+test('no cloud, delayed discovery, a competing reader and a quiet recovery use one poller', async t => {
+  const rig = localRig(t);
+  const main = rig.make(rig.main), member = rig.make(rig.member);
+  delete rig.services[rig.main];
+  main.resume();
+  await rig.step(0);
+  assert.equal(main.snapshot().status, 'discovery');
+  rig.advertise(rig.main, 4, '502');
+  rig.handle = () => { throw Error('busy'); };
+  await rig.step(20000);
+  assert.equal(main.snapshot().status, 'busy');
+  member.resume();
+  await rig.step(0);
+  assert.equal(member.snapshot().status, 'busy');
+  assert.equal(rig.calls.length, 1);
+  rig.handle = undefined;
+  await rig.step(20000);
+  assert.equal(rig.calls.length, 1);
+  await rig.step(20000);
+  assert.equal(main.snapshot().status, 'ready');
+  assert.equal(rig.calls.length, 2);
+  main.stop();
+  await rig.step(20000);
+  assert.deepEqual(rig.calls.slice(2).map(c => c.sn), [rig.member, rig.main, rig.member]);
+  assert.equal(member.snapshot().status, 'ready');
+});
+
+test('an invalid field timestamp cannot mature into a fresh value after a clock correction', async () => {
+  let time = now;
+  const m = new LocalMonitor(pin('system'), async () => ({
+    groupKey: 'system',
+    fields: { systemBatteryW: at(33, -1000), systemSoc: at(0), systemGridW: at(14, 10000) },
+  }), pin, () => time);
+  await m.tick();
+  assert.equal(m.current('systemSoc'), true);
+  assert.equal(m.current('systemBatteryW'), false);
+  time += 2000;
+  assert.equal(m.current('systemBatteryW'), false);
+  assert.deepEqual(Object.keys(m.view({}).readings), ['systemSoc']);
+});
+
+test('a competing one-off read owns the socket until release, with no queued retry or invented zero', async t => {
+  const { withLocalBattery } = require('../.homeybuild/lib/stream5000LocalRepair');
+  const rig = localRig(t);
+  const session = rig.make(rig.main);
+  let release;
+  const held = withLocalBattery(rig.homey, rig.units[0], '', () => new Promise(resolve => { release = resolve; }));
+  try {
+    session.resume();
+    await rig.step(0);
+    assert.equal(session.snapshot().status, 'busy');
+    assert.deepEqual(session.snapshot().readings, {});
+    assert.equal(rig.calls.length, 0);
+  } finally {
+    release();
+    await held;
+  }
+  await rig.step();
+  assert.equal(rig.calls.length, 0);
+  await rig.step();
+  assert.equal(rig.calls.length, 1);
+  assert.equal(session.snapshot().readings.systemBatteryW.value, 0);
+});
+
+test('the explicit main comparison rejects a binding replaced while the response is pending', async t => {
+  const rig = localRig(t), options = {};
+  const s = rig.make(rig.main, options);
+  s.resume();
+  await rig.step(0);
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  t.mock.method(local, 'readLocalCounters', async () => {
+    options.saved = null;
+    return { version: 'synthetic', groupKey: 'linked', counters: { charged: { kWh: 1, at: now } } };
+  });
+  await assert.rejects(s.counterSample(new AbortController().signal), /scope/);
+  assert.equal(s.current(), false);
+  assert.equal(rig.timers.size, 0);
+});
+
+test('a full day of synthetic discovery loss backs off, keeps one owner and resumes at the new port', async t => {
+  const rig = localRig(t);
+  const s = rig.make(rig.main);
+  let attempts = 0;
+  const discovery = rig.homey.discovery;
+  const strategy = discovery.getStrategy;
+  discovery.getStrategy = () => { attempts++; return strategy(); };
+  rig.homey.app = { latestStream5000Report() { throw Error('cloud offline'); } };
+  s.resume();
+  await rig.step(0);
+  assert.equal(s.current('systemBatteryW'), true);
+  const before = attempts;
+  delete rig.services[rig.main];
+  for (let i = 0; i < 8640; i++) await rig.step();
+  assert.equal(rig.calls.length, 1);
+  assert.equal(rig.timers.size, 1);
+  assert.equal(attempts - before, 1441);
+  assert.equal(s.current('systemBatteryW'), false);
+  rig.advertise(rig.main, 15, 1502);
+  for (let i = 0; i < 6; i++) await rig.step();
+  assert.ok(s.current('systemBatteryW'));
+  assert.equal(rig.calls.at(-1).port, 1502);
+  assert.equal(rig.timers.size, 1);
+  s.stop();
+  assert.equal(rig.timers.size, 0);
+});
+
+test('a response with only unusable fields never renews successful contact or enables a Flow', async () => {
+  let clock = now;
+  const monitor = new LocalMonitor(pin('system'), async () => ({
+    groupKey: 'system',
+    fields: clock === now ? power(0) : { systemSoc: at(88), systemBatteryW: at(120, -12000) },
+  }), pin, () => clock);
+  await monitor.tick();
+  clock += 10000;
+  await monitor.tick();
+  assert.equal(monitor.view({}).status, 'unavailable');
+  assert.equal(monitor.view({}).contactAge, 10);
+  clock += 2000;
+  assert.equal(monitor.current(), false);
+  assert.equal(monitor.view({}).validMs, 0);
 });

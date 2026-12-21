@@ -144,9 +144,19 @@ export class LocalMonitor {
     try {
       const result = await this.read(request.signal);
       if (request.signal.aborted || !this.valid(result.groupKey)) return;
-      if (this.clock() < started || this.clock() - started >= 20000) throw Error('timeout');
-      this.sample = result.fields;
-      this.lastContact = this.clock();
+      const finished = this.clock();
+      if (finished < started || finished - started >= receiptLimit.local) throw Error('timeout');
+      // A future-dated field must not become fresh when the clock catches up.
+      // Keep independently valid fields, including zero, from this poll alone.
+      const received: Report = {};
+      for (const key of fields) {
+        const field = result.fields[key];
+        if (key !== 'systemLoadW' && field && field.receivedAt >= started
+          && observation(result.fields, key, 'local', finished)) received[key] = { ...field };
+      }
+      if (!Object.keys(received).length) throw Error('unavailable');
+      this.sample = received;
+      this.lastContact = finished;
       this.status = 'ready';
       this.failures = 0;
     } catch (err) {

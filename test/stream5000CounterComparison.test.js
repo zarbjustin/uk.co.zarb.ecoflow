@@ -13,7 +13,7 @@ function endpoint(ms, override = {}) {
     exported: point(0, at), consumed: point(ms ? 40.5 : 40, at),
   };
   return {
-    scope:'PRIVATE_BINDING', firmware:'1.2.3.4', generation:5, samples:ms ? 121 : 1, skipped:1, gaps:1, coveredMs:ms,
+    scope:'PRIVATE_BINDING', firmware:'1.2.3.4', generation:5, samples:ms ? 121 : 1, skipped:1, projectionFailures:0, gaps:1, coveredMs:ms,
     at, counters, chargedWh: ms ? 300240 : 300000, dischargedWh: ms ? 50125 : 50000,
     chargedTile: ms ? 300.24 : 300, dischargedTile: ms ? 50.125 : 50, ...override,
   };
@@ -79,7 +79,7 @@ test('observed decreases, unsupported fields, excessive jumps and malformed tota
 
 test('missing, reversed, stale or mismatched timing and failed tile writes invalidate the comparison', async () => {
   for (const changes of [{at:start+period-10001},{at:start+period+1},{chargedTile:300},{dischargedTile:null},
-    {chargedWh:NaN},{at:NaN},{samples:NaN},{counters:{}},{coveredMs:-1}]) {
+    {chargedWh:NaN},{at:NaN},{samples:NaN},{projectionFailures:NaN},{counters:{}},{coveredMs:-1}]) {
     assert.equal((await compare(changes)).status,'unavailable');
   }
   for(const at of [start+period-10001,start+period+1,Infinity]) {
@@ -93,7 +93,7 @@ test('missing, reversed, stale or mismatched timing and failed tile writes inval
 });
 
 test('reconnects, ignored gaps, skipped SDK writes, lost coverage or a changed binding never span intervals',async()=>{
-  for(const changes of [{generation:6},{skipped:2},{gaps:2},{samples:1},{coveredMs:period-1},{coveredMs:period+1}]) {
+  for(const changes of [{generation:6},{skipped:2},{projectionFailures:1},{gaps:2},{samples:1},{coveredMs:period-1},{coveredMs:period+1}]) {
     assert.equal((await compare(changes)).status,'gap');
   }
   for(const changes of [{scope:'OTHER'},{firmware:'2.0.0.1'}]) assert.equal((await compare(changes)).status,'scope');

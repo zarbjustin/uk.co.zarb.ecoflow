@@ -3,7 +3,7 @@ import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
 
 export type BatteryInterval = {
   scope: string; firmware: string; counters: NativeCounters;
-  generation: number; samples: number; skipped: number; gaps: number; coveredMs: number;
+  generation: number; samples: number; skipped: number; projectionFailures: number; gaps: number; coveredMs: number;
   at: number; chargedWh: number; dischargedWh: number;
   chargedTile: number; dischargedTile: number;
 };
@@ -30,7 +30,7 @@ function matches(kWh: number, wh: number) {
 
 function endpoint(s: BatteryInterval, now: number): Sample {
   if (!s.scope || !s.firmware || !counter(now) || !counter(s.at) || !s.at || s.at > now || now - s.at > skewMs
-    || ![s.generation, s.samples, s.skipped, s.gaps, s.coveredMs].every(counter) || !s.samples
+    || ![s.generation, s.samples, s.skipped, s.projectionFailures, s.gaps, s.coveredMs].every(counter) || !s.samples
     || !matches(s.chargedTile, s.chargedWh) || !matches(s.dischargedTile, s.dischargedWh)
     || (!s.counters.charged && !s.counters.discharged)) throw Error('unavailable');
   for (const key of counterNames) {
@@ -114,6 +114,7 @@ export class CounterComparison {
       if (start.scope !== last.scope || start.firmware !== last.firmware) return { status: 'scope' };
       const duration = last.at - start.at;
       if (start.generation !== last.generation || start.skipped !== last.skipped || start.gaps !== last.gaps
+        || last.projectionFailures !== start.projectionFailures
         || last.samples <= start.samples || duration <= 0 || last.coveredMs - start.coveredMs !== duration) {
         return { status: 'gap' };
       }
