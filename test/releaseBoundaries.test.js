@@ -13,6 +13,9 @@ test('release check rejects accidental Energy, actions, public routes, permissio
   const baseline = loadReleaseInputs(path.join(__dirname, '..'));
   for (const mutate of [
     value => { value.app.drivers.find(driver => driver.id === 'smartmeter_dual_ct_preview').energy = { cumulative: true }; },
+    value => { value.app.drivers.find(d => d.id === 'stream_5000_system').settings.find(s => s.id === 'local_power_preview').value = true; },
+    value => { value.app.flow.actions.find(c => c.id === 'stream_5000_preview_power').args[2].max = 501; },
+    value => { value.app.flow.actions.find(c => c.id === 'stream_5000_preview_power').args[0].filter += '|stream_5000_unit'; },
     value => { value.app.flow.actions.push({ id: 'coordination_force_charge' }); },
     value => { delete value.app.flow.actions.find(card => card.id === 'set_operating_mode').deprecated; },
     value => { value.app.flow.actions.find(card => card.id === 'set_operating_mode').args[1].values.pop(); },

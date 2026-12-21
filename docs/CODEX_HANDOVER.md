@@ -1,5 +1,9 @@
 # Codex cross-machine handover
 
+## 21 December 2026 — 2.2.0 Development · Modbus controls review
+
+Use the existing STREAM 5000 Home Battery for explicit read-only plans and three optional Flow cards. The control session study stays under scripts and outside the archive. Require fresh approval for installation, settings and any physical tests. See the [review and open checks](STREAM_220_MODBUS_PILOT.md).
+
 ## 21 December 2026 — 2.1.4 combined local candidate, Sprints 12–18
 
 Built from 2.1.3 `0b42e83` in the isolated `candidate/stream-automation-12-18` checkout. The [review and test guide](STREAM_AUTOMATION_SPRINTS_12_18.md) covers meter and Solar reporting, battery estimates, local monitoring, tariff conditions and two widgets. The target-power study is an offline simulation excluded from the archive. Existing controls and accounting remain unchanged.

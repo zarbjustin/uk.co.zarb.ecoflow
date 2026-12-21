@@ -1,5 +1,9 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 21 December 2026 — 2.2.0 Development · Control qualification
+
+Next verify main and member scope and limits with View only access. Qualify direction, manual stop, independent release, loss of heartbeat, durable ownership and restoration per firmware before proposing writes. Keep future control actions distinct from saved previews. See the [review and open checks](STREAM_220_MODBUS_PILOT.md).
+
 Derived from the EcoFlow mobile app screens (system home, inverter statistics,
 per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:

@@ -3024,3 +3024,50 @@ test('an unobserved power interval cannot be filled from local lifetime totals',
   assert.equal((await check('finish')).status, 'gap');
   assert.deepEqual(pair(), [0.31, 0.605]);
 });
+
+test('power plan opt-in, local loss, changed account and teardown invalidate preview events without changing Energy',async t=>{
+  const sn='ES21SYNTHETIC001', events=[];
+  const {device:d}=await harness(classes.Stream5000UnitDevice,{},sn);
+  d.available=true;
+  let reads=0, current=true, account=true, now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  d.homey.flow={getDeviceTriggerCard:id=>({trigger:async(device,tags,state)=>events.push({id,tags,state})})};
+  d.localSession.current=()=>current;
+  d.localSession.previewSample=async()=>{
+    reads++;
+    return {snapshot:{at:now,last:now,version:'1.2.3.4',model:'ES21',values:{
+      point:0,pointAfter:0,faults:0,connection:'onGrid',soc:0,floor:10,reserve:20,ceiling:90,
+      availableCharge:500,chargeLimit:900,portInput:800,meterInput:600,inverterInput:700,
+    }},current:()=>account};
+  };
+  const input={mode:'charge',minutes:10,watts:60,stopAt:80};
+  await assert.rejects(d.previewPower(input),/disabled/);
+  d.settings.local_power_preview=true;
+  await assert.rejects(d.previewPower(input),/disabled/);
+  assert.equal(reads,0);
+  const direct=await d.previewPower(input,new AbortController().signal);
+  assert.equal(direct.maxWh,10);
+  assert.equal(events.length,0);
+  assert.equal(d.latestPowerPreview(),undefined);
+  d.settings.local_monitoring_enabled=true;
+  const before=structuredClone([d.values,d.settings,d.store]);
+  now+=11000;
+  await d.previewPower(input);
+  assert.equal(events.length,1);
+  assert.equal(events[0].id,'stream_5000_power_previewed');
+  assert.deepEqual(events[0].tags,{mode:'charge',watts:60,maxWh:10,soc:0});
+  assert.equal(d.latestPowerPreview().id,events[0].state.id);
+  account=false;
+  assert.equal(d.latestPowerPreview(),undefined);
+  account=true;
+  now+=11000; await d.previewPower(input);
+  current=false;
+  assert.equal(d.latestPowerPreview(),undefined);
+  await assert.rejects(d.previewPower(input),/unavailable/);
+  current=true;
+  now+=11000; await d.previewPower(input);
+  assert.deepEqual([d.values,d.settings,d.store],before);
+  await d.onUninit();
+  assert.equal(d.latestPowerPreview(),undefined);
+  await assert.rejects(d.previewPower(input),/unavailable/);
+});

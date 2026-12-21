@@ -1,6 +1,8 @@
 'use strict';
 
 import Homey from 'homey';
+import { PowerPreview } from './stream5000Preview';
+import { Plan, PlanRequest, previewSetting } from './stream5000PowerPlan';
 import { CONFIGURATION_MAX_AGE_MS, Stream5000ConfigurationTracker } from './stream5000Configuration';
 import { EnergyWatch, View } from './energyFlows';
 import { Sample, spareSolar, withCapacity } from './energyAdvice';
@@ -317,6 +319,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   private observeLocalHealth() {
     if (!this.isEnergyAggregate() || this.isStopped() || !this.homey.flow) return;
     const active = this.getSetting(settingKey) === true && this.localSession;
+    if (active && !active.current()) this.preview.clear();
     this.alerts.local(active ? active.current() : null, Date.now(), this.notify);
   }
 
@@ -385,6 +388,35 @@ export class Stream5000UnitDevice extends Homey.Device {
     };
   }
 
+  private readonly preview = new PowerPreview();
+
+  latestPowerPreview() {
+    return this.preview.latest(Date.now());
+  }
+
+  async previewPower(input: PlanRequest, repair?: AbortSignal) {
+    const { localSession, deliveryGeneration } = this;
+    const allowed = () => !!repair || (this.getSetting(previewSetting) === true && this.getSetting(settingKey) === true);
+    if (!allowed()) throw Error('disabled');
+    const active = () => this.isEnergyAggregate() && !this.isStopped() && this.getAvailable()
+      && this.localSession === localSession && this.deliveryGeneration === deliveryGeneration && allowed()
+      && (!!repair || localSession?.current() === true);
+    if (!localSession || !active()) throw Error('unavailable');
+    const notify = (plan: Plan, id: string) => {
+      const {
+        mode, watts, maxWh, soc,
+      } = plan;
+      this.homey.flow.getDeviceTriggerCard('stream_5000_power_previewed')
+        .trigger(this, {
+          mode, watts, maxWh, soc,
+        }, { id }).catch(() => {});
+    };
+    return this.preview.run(input, async (signal) => {
+      const { snapshot, current } = await localSession.previewSample(signal);
+      return { snapshot, current: () => active() && current() };
+    }, repair ? undefined : notify, repair);
+  }
+
   async readLocalLimits(signal: AbortSignal) {
     const { localSession, deliveryGeneration } = this;
     if (!localSession || !this.isEnergyAggregate() || this.isStopped()) throw Error('unavailable');
@@ -399,6 +431,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   async onInit(): Promise<void> {
+    this.preview.clear();
     this.alerts = new SystemAlerts();
     this.dispatch.reset();
     this.localSession?.stop();
@@ -1515,6 +1548,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   async onSettings({ newSettings, changedKeys }: { newSettings: any; changedKeys: string[] }): Promise<void> {
+    this.preview.clear();
     if (changedKeys.includes(settingKey)) {
       if (!this.localSession || changedKeys.includes('reserve_request_enabled')) {
         throw Error(this.homey.__('local_monitor.separate'));
@@ -1596,6 +1630,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private async teardown(): Promise<void> {
+    this.preview.clear();
     this.dispatch.reset();
     this.localSession?.stop();
     this.localSession = undefined;

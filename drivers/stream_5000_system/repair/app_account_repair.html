@@ -69,6 +69,7 @@
 <style>
   .battery-snapshot summary { cursor:pointer; font-size:18px; font-weight:650; }
   .battery-snapshot p { margin:8px 0; }
+  #power-preview [role=status] { white-space:pre-line; font-variant-numeric:tabular-nums; }
   #local-limits h3 { font-size:15px; margin:16px 0 0; }
   #local-limits [role=status] { font-size:13px; }
   .battery-snapshot dl { margin:0; font-variant-numeric:tabular-nums; }
@@ -502,6 +503,74 @@
     } finally {
       button.disabled = false;
       button.textContent = tr(phase);
+    }
+  });
+})();
+</script>
+
+<details id="power-preview" class="account-repair battery-snapshot">
+  <summary data-label="title"></summary>
+  <p data-label="help"></p>
+  <label><span data-label="mode"></span>
+    <select name="mode">
+      <option value="charge" data-label="charge"></option>
+      <option value="discharge" data-label="discharge"></option>
+      <option value="solar" data-label="surplus"></option>
+    </select>
+  </label>
+  <label><span data-label="watts"></span><input name="watts" type="number" min="1" max="500" required value="100"></label>
+  <label><span data-label="minutes"></span><input name="minutes" type="number" min="1" max="30" required value="5"></label>
+  <label><span data-label="stopAt"></span><input name="stopAt" type="number" min="0" max="100" required value="80"></label>
+  <button data-label="check" type="button"></button>
+  <p role="status" aria-live="polite"></p>
+</details>
+<script type="text/javascript">
+(function () {
+  const panel = document.getElementById('power-preview');
+  document.getElementById('local-limits').after(panel);
+  const tr = key => Homey.__('power_preview.' + key);
+  panel.querySelectorAll('[data-label]').forEach(el => { el.textContent = tr(el.dataset.label); });
+  const check = panel.querySelector('button');
+  const status = panel.querySelector('[role=status]');
+  const mode = panel.querySelector('select');
+  const fields = [...panel.querySelectorAll('input')];
+  let generation = 0, timer;
+  function clear() {
+    generation++;
+    clearTimeout(timer);
+    status.textContent = '';
+    check.disabled = false;
+  }
+  panel.addEventListener('toggle', () => { if (!panel.open) clear(); });
+  panel.addEventListener('input', clear);
+  window.addEventListener('pagehide', clear);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); });
+  check.addEventListener('click', async () => {
+    clear();
+    if (!panel.open || document.hidden) return;
+    if (fields.some(el => !el.validity.valid)) { status.textContent = tr('invalid'); return; }
+    const input = Object.fromEntries(fields.map(el => [el.name, el.valueAsNumber]));
+    input.mode = mode.value;
+    const token = generation, start = performance.now();
+    check.disabled = true;
+    status.textContent = tr('checking');
+    const expire = () => { clear(); status.textContent = tr('expired'); };
+    timer = setTimeout(expire, 15000);
+    try {
+      const answer = await Homey.emit('preview_local_power', input);
+      if (generation !== token || document.hidden || !panel.open) return;
+      clearTimeout(timer);
+      if (answer.error) { status.textContent = tr(answer.error); return; }
+      const left = Math.min(15000, answer.validMs) - (performance.now() - start);
+      if (!(left > 0)) { expire(); return; }
+      status.textContent = [tr('result') + ' · ' + answer.model + ' · ' + answer.version,
+        tr(answer.mode === 'solar' ? 'surplus' : answer.mode) + ' · ' + answer.watts + ' W', tr('soc') + ' ' + answer.soc + '%',
+        tr('max') + ' ' + answer.maxWh + ' Wh'].join('\n');
+      timer = setTimeout(expire, left);
+    } catch {
+      if (generation === token) { clear(); status.textContent = tr('unavailable'); }
+    } finally {
+      if (generation === token) check.disabled = false;
     }
   });
 })();

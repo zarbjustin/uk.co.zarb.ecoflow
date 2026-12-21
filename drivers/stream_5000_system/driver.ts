@@ -1,6 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
+import { previewError } from '../../lib/stream5000Preview';
 import { CounterComparison } from '../../lib/stream5000CounterComparison';
 import { registerLocalSupport, withLocalBattery } from '../../lib/stream5000LocalRepair';
 import { registerAppAuthRepair } from '../../lib/appAuthRepair';
@@ -27,6 +28,21 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
     registerAppAuthRepair(this, session, device, Date.now, () => {
       counters.cancel();
       limits.abort();
+    });
+    session.setHandler('preview_local_power', async (args: unknown) => {
+      if (limits.signal.aborted) return { error: 'unavailable' };
+      try {
+        const plan = await device.previewPower(args, limits.signal);
+        if (limits.signal.aborted) return { error: 'unavailable' };
+        const {
+          model, version, mode, watts, soc, maxWh, expires,
+        } = plan;
+        return {
+          model, version, mode, watts, soc, maxWh, validMs: expires - Date.now(),
+        };
+      } catch (e) {
+        return { error: previewError(e) };
+      }
     });
     session.setHandler('read_local_limits', async () => {
       if (limits.signal.aborted) return { error: 'unavailable' };

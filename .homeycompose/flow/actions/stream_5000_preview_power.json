@@ -1,0 +1,96 @@
+{
+  "id": "stream_5000_preview_power",
+  "title": {
+    "en": "Preview a battery plan",
+    "de": "Batterieplan prüfen",
+    "nl": "Accuplan bekijken"
+  },
+  "hint": {
+    "en": "Simulation only. Enable local monitoring and power previews on the Home Battery. Requires View only access. Never sends battery commands.",
+    "de": "Nur Simulation. Lokale Überwachung und Vorschau am Heimspeicher aktivieren. Lesezugriff genügt. Keine Batteriebefehle.",
+    "nl": "Alleen simulatie. Schakel lokale monitoring en voorbeeldplannen op de thuisbatterij in. Leestoegang volstaat. Geen accuopdrachten."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "strategy",
+      "title": {
+        "en": "Plan",
+        "de": "Plan",
+        "nl": "Plan"
+      },
+      "values": [
+        {
+          "id": "charge",
+          "title": {
+            "en": "Charge",
+            "de": "Laden",
+            "nl": "Laden"
+          }
+        },
+        {
+          "id": "discharge",
+          "title": {
+            "en": "Discharge",
+            "de": "Entladen",
+            "nl": "Ontladen"
+          }
+        },
+        {
+          "id": "solar",
+          "title": {
+            "en": "Surplus solar",
+            "de": "Solarüberschuss",
+            "nl": "Zonneoverschot"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "watts",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 1,
+      "max": 500,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "minutes",
+      "title": {
+        "en": "Minutes",
+        "de": "Minuten",
+        "nl": "Minuten"
+      },
+      "min": 1,
+      "max": 30,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "stopAt",
+      "title": {
+        "en": "Stop at (%)",
+        "de": "Stopp bei (%)",
+        "nl": "Stop bij (%)"
+      },
+      "min": 0,
+      "max": 100,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Preview [[strategy]] up to [[watts]] W for [[minutes]] min, stop at [[stopAt]]%",
+    "de": "Vorschau [[strategy]] bis [[watts]] W für [[minutes]] Min., Stopp bei [[stopAt]] %",
+    "nl": "Voorbeeld [[strategy]] tot [[watts]] W voor [[minutes]] min, stop bij [[stopAt]]%"
+  }
+}

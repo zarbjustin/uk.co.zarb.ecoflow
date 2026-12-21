@@ -1,5 +1,9 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 21 December 2026 — 2.2.0 Development · Sprints 19–24
+
+Source and offline regressions cover fresh main readings, solar and tariff constraints, local preview, stop and restoration. The 2.1.4 soak remains independent. Hardware, CI and store acceptance for this candidate remain open. See the [review and open checks](STREAM_220_MODBUS_PILOT.md).
+
 ## 21 December 2026 — 2.1.4 combined local candidate, Sprints 12–18
 
 Built from 2.1.3 `0b42e83` in the isolated `candidate/stream-automation-12-18` checkout. The [review and test guide](STREAM_AUTOMATION_SPRINTS_12_18.md) covers meter and Solar reporting, battery estimates, local monitoring, tariff conditions and two widgets. The target-power study is an offline simulation excluded from the archive. Existing controls and accounting remain unchanged.

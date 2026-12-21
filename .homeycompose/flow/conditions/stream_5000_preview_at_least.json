@@ -1,0 +1,72 @@
+{
+  "id": "stream_5000_preview_at_least",
+  "title": {
+    "en": "A current preview meets a power threshold",
+    "de": "Aktuelle Vorschau erreicht Leistung",
+    "nl": "Actueel voorbeeld haalt vermogen"
+  },
+  "hint": {
+    "en": "Simulation only. Enable local monitoring and power previews on the Home Battery. Requires View only access. Never sends battery commands.",
+    "de": "Nur Simulation. Lokale Überwachung und Vorschau am Heimspeicher aktivieren. Lesezugriff genügt. Keine Batteriebefehle.",
+    "nl": "Alleen simulatie. Schakel lokale monitoring en voorbeeldplannen op de thuisbatterij in. Leestoegang volstaat. Geen accuopdrachten."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "strategy",
+      "title": {
+        "en": "Plan",
+        "de": "Plan",
+        "nl": "Plan"
+      },
+      "values": [
+        {
+          "id": "charge",
+          "title": {
+            "en": "Charge",
+            "de": "Laden",
+            "nl": "Laden"
+          }
+        },
+        {
+          "id": "discharge",
+          "title": {
+            "en": "Discharge",
+            "de": "Entladen",
+            "nl": "Ontladen"
+          }
+        },
+        {
+          "id": "solar",
+          "title": {
+            "en": "Surplus solar",
+            "de": "Solarüberschuss",
+            "nl": "Zonneoverschot"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "watts",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 1,
+      "max": 500,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Current preview for [[strategy]] reaches [[watts]] W",
+    "de": "Aktuelle Vorschau für [[strategy]] erreicht [[watts]] W",
+    "nl": "Actueel voorbeeld voor [[strategy]] bereikt [[watts]] W"
+  }
+}

@@ -1,4 +1,9 @@
 {
+  "2.2.0": {
+    "en": "Preview battery power plans in Repair or optional Flows. Local Modbus remains read-only. No battery command is sent.",
+    "de": "Leistungspläne über Reparatur oder optionale Flows prüfen. Modbus bleibt schreibgeschützt. Keine Batteriebefehle.",
+    "nl": "Bekijk accuplannen via Repareren of optionele Flows. Modbus blijft alleen-lezen. Geen accuopdrachten."
+  },
   "2.1.4": {
     "en": "New Flow alerts for Dual CT, solar, battery and tariffs. Two widgets show reading health and estimated available energy. Local monitoring remains optional.",
     "de": "Neue Flow-Meldungen zu Dual CT, Solar, Batterie und Tarif. Zwei Widgets zeigen Messstatus und geschätzte Energie. Lokale Überwachung bleibt optional.",

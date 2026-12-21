@@ -24,7 +24,7 @@ function fixture(options = {}) {
     const offset = frame.readUInt16BE(8) - 40001;
     const grouped = offset === 0x208 && frame.readUInt16BE(10) === 7;
     const words = grouped ? 7 : offset === 3 ? 8 : [0x1001, 0x20e, 0x820, 0x821, 0x822, 0x823,
-      0x2400, 0x1400, 0x1401, 0x217, 0x2200, 0x2201].includes(offset) ? 1 : 2;
+      0x2400, 0x1400, 0x1401, 0x217, 0x2200, 0x2201, 0x0800, 0x1610].includes(offset) ? 1 : 2;
     const repeat = requests.includes(offset);
     requests.push(offset);
     assert.equal(frame.length, 12);
@@ -64,7 +64,8 @@ function fixture(options = {}) {
     reader.readLocalMonitor(host, options.serial || sn, signal, connect, 1502, member, poll);
   const energy = () => reader.readLocalCounters(host, options.serial || sn, new AbortController().signal, connect, 1502);
   const limits = (signal = new AbortController().signal) => reader.readLocalLimits(host, options.serial || sn, signal, connect, 1502);
-  return { requests, run, socket, live, energy, limits };
+  const preview = () => reader.readPowerSnapshot(host, options.serial || sn, new AbortController().signal, connect, 1502);
+  return { requests, run, socket, live, energy, limits, preview };
 }
 test('only requested FC03 points for ES21 and ES22, wire identity first, no private IDs, controls or heartbeat', async () => {
   for (const serial of [sn, 'ES22SYNTHETIC001']) {
@@ -488,4 +489,55 @@ test('busy, corrupt, disconnected and invalid scopes cannot trigger a second rea
     await assert.rejects(fixture({exception:{[offset]:3}}).live(undefined,false,{individual:false}), /unavailable/);
   }
   await assert.rejects(fixture({exception:{[0x1004]:3},role:0}).live(undefined,false,{individual:false}), /scope/);
+});
+
+test('power preview is one FC03 plan on the paired main without targets or heartbeat', async () => {
+  for (const serial of [sn,'ES22SYNTHETIC001']) {
+    const f=fixture({serial,change:dataFor({...example,45649:0,42049:0,45643:500,45641:400})});
+    const result=await f.preview();
+    assert.equal(result.model,serial.slice(0,4));
+    assert.equal(result.version,'1.1.7.34');
+    assert.deepEqual(f.requests.map(n=>n+40001),[
+      40004,44098,44101,40012,45649,42049,49217,45121,45122,45633,45635,48705,48706,40536,
+      45647,45645,45637,45639,45643,45641,40527,40525,40521,40519,40523,45649,40012,44098,44101,
+    ]);
+    assert.equal(result.values.inverterInput,500);
+    assert.equal(result.values.inverterOutput,400);
+    assert.equal(result.values.faults,0);
+    assert.equal(result.values.pointAfter,0);
+    assert.equal(f.socket.closed,true);
+  }
+});
+test('preview refuses changed identity, role, firmware, group, occupied control point and incomplete replies',async()=>{
+  for(const options of [{role:0},{endRole:0},{relink:true},{identity:'ES22SYNTHETIC001'},{corrupt:0x1610},
+    {exception:{11:2}},{close:0x1600},{change(o,b,repeat){if(o===11&&repeat)b.writeUInt32BE(0x1010723);}}]){
+    const f=fixture(options);
+    await assert.rejects(f.preview());
+    assert.equal(f.socket.closed,true);
+  }
+  const {powerPlan}=require('../.homeybuild/lib/stream5000PowerPlan');
+  for (const missing of [0x0800,0x1610,0x160a,0x1400,0x20e,0x2400,null]){
+    const snapshot=await fixture({exception:missing?{[missing]:2}:{},change(o,b,repeat){
+      dataFor({...example,45121:700,45643:500,45641:400,45649:0,42049:0})(o,b);
+      if(!missing&&o===0x1610&&repeat)b.writeUInt16BE(1);
+    }}).preview();
+    assert.throws(()=>powerPlan({mode:'charge',stopAt:80,watts:100,minutes:5},snapshot,Date.now()),
+      /limits|occupied|grid|faults/);
+  }
+});
+test('Repair exposes preview on the system only and never sends internals or credentials',async()=>{
+  for(const id of ['stream_5000_unit','stream_ac5000'])assert.equal((await handlers(id,()=>({sn}))).preview_local_power,undefined);
+  let n=0;
+  const api=await handlers('stream_5000_system',()=>({sn}),{},{
+    async previewPower(a,signal) {
+      assert.ok(signal instanceof AbortSignal);
+      if(!n++) throw Error('private credentials');
+      return {model:'ES21',version:'1.2.3.4',watts:100,soc:20,maxWh:10,expires:Date.now()+10000,mode:'charge',sn,host};
+    }
+  });
+  assert.deepEqual(await api.preview_local_power({}),{error:'unavailable'});
+  const out=await api.preview_local_power({});
+  assert.deepEqual(Object.keys(out).sort(),['maxWh','mode','model','soc','validMs','version','watts']);
+  await api.disconnect();
+  assert.deepEqual(await api.preview_local_power({}),{error:'unavailable'});
 });

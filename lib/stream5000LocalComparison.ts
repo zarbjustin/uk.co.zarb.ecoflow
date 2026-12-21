@@ -398,3 +398,30 @@ export async function readLocalCounters(host: unknown, expectedSerial: string, s
   if (!counters.charged && !counters.discharged) throw Error('unavailable');
   return { groupKey, version, counters };
 }
+
+// On-demand preview only. Never poll targets or access the write-only heartbeat.
+// Keep each field independent, using the same verified main and single socket.
+const controlPoint = (key: string): Point => ({
+  key, offset: 0x1610, words: 1, decode: (b) => b.readUInt16BE(),
+});
+const previewFields: readonly Point[] = [
+  firmware, controlPoint('point'),
+  {
+    key: 'faults', offset: 0x0800, words: 1, decode: (b) => b.readUInt16BE(),
+  },
+  ...limits, limit('inverterInput', 0x160a), limit('inverterOutput', 0x1608),
+  ...points.filter((p) => ['battery', 'grid', 'load', 'pv', 'soc'].includes(p.key)),
+  controlPoint('pointAfter'), firmware,
+];
+
+export async function readPowerSnapshot(host: unknown, expectedSerial: string, signal: AbortSignal,
+  connect: Connect = createConnection, port = 502) {
+  const at = Date.now();
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false, previewFields);
+  const version = items[0].value;
+  if (typeof version !== 'string' || version !== items[items.length - 1].value) throw Error('scope');
+  const values = Object.fromEntries(items.map((field) => [field.key, field.value]));
+  return {
+    groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
+  };
+}

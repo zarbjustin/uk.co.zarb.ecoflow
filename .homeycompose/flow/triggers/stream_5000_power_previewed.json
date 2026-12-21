@@ -1,0 +1,62 @@
+{
+  "id": "stream_5000_power_previewed",
+  "title": {
+    "en": "A Flow calculated a battery preview",
+    "de": "Ein Flow hat die Batterievorschau berechnet",
+    "nl": "Een Flow heeft een accuvoorbeeld berekend"
+  },
+  "hint": {
+    "en": "Simulation only. Enable local monitoring and power previews on the Home Battery. Requires View only access. Never sends battery commands.",
+    "de": "Nur Simulation. Lokale Überwachung und Vorschau am Heimspeicher aktivieren. Lesezugriff genügt. Keine Batteriebefehle.",
+    "nl": "Alleen simulatie. Schakel lokale monitoring en voorbeeldplannen op de thuisbatterij in. Leestoegang volstaat. Geen accuopdrachten."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "mode",
+      "type": "string",
+      "title": {
+        "en": "Plan",
+        "de": "Plan",
+        "nl": "Plan"
+      },
+      "example": "charge"
+    },
+    {
+      "name": "watts",
+      "type": "number",
+      "title": {
+        "en": "Preview (W)",
+        "de": "Vorschau (W)",
+        "nl": "Voorbeeld (W)"
+      },
+      "example": 100
+    },
+    {
+      "name": "maxWh",
+      "type": "number",
+      "title": {
+        "en": "At most (Wh)",
+        "de": "Höchstens (Wh)",
+        "nl": "Maximaal (Wh)"
+      },
+      "example": 25
+    },
+    {
+      "name": "soc",
+      "type": "number",
+      "title": {
+        "en": "Current charge (%)",
+        "de": "Ladestand (%)",
+        "nl": "Laadniveau (%)"
+      },
+      "example": 40
+    }
+  ]
+}

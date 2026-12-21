@@ -1,0 +1,91 @@
+import { bounded, profitable, spareSolar } from './energyAdvice';
+
+export const previewSetting = 'local_power_preview';
+export const snapshotLifetime = 15000;
+export const previewCap = 500;
+export type PlanMode = 'charge' | 'discharge' | 'solar';
+export type PlanRequest = { mode: PlanMode; watts: number; minutes: number; stopAt: number };
+export type PowerSnapshot = {
+  version: string; model: string; at: number; last: number;
+  values: Record<string, string | number | null>;
+};
+type Price = { cost: number; future: number; efficiency: number; margin: number; from: number; until: number };
+export type Plan = {
+  mode: PlanMode; watts: number; minutes: number; stopAt: number; expires: number;
+  version: string; model: string; maxWh: number; soc: number;
+};
+
+function integer(value: unknown, min: number, max: number): value is number {
+  return bounded(value, min, max) && Number.isSafeInteger(value);
+}
+
+export function request(input: PlanRequest): PlanRequest {
+  const {
+    mode, watts, minutes, stopAt,
+  } = input ?? {};
+  if (!['charge', 'discharge', 'solar'].includes(mode) || !integer(watts, 1, previewCap)
+    || !integer(minutes, 1, 30) || !integer(stopAt, 0, 100)) throw Error('invalid');
+  return {
+    mode, watts, minutes, stopAt,
+  };
+}
+
+function calculate(input: PlanRequest, snapshot: PowerSnapshot, now: number, point: 0 | 1, price?: Price): Plan {
+  const intent = request(input);
+  const { mode, minutes, stopAt } = intent;
+  const {
+    version, model, at, last, values: v,
+  } = snapshot;
+  const expires = at + snapshotLifetime;
+  if (!Number.isSafeInteger(now) || !integer(at, 1, now) || !integer(last, at, now)
+    || last - at > 5000 || now >= expires || !['ES21', 'ES22'].includes(model)
+    || !version || !v) throw Error('unavailable');
+  if (v.connection !== 'onGrid') throw Error('grid');
+  if (v.faults !== 0) throw Error('faults');
+  if (v.point !== point || v.pointAfter !== point) throw Error('occupied');
+  const {
+    soc, floor, reserve, ceiling,
+  } = v;
+  const discharge = mode === 'discharge';
+  if (!integer(soc, 0, 100) || !integer(floor, 0, 100) || !integer(reserve, 0, 100)
+    || !integer(ceiling, Math.max(floor, reserve), 100)) throw Error('limits');
+  if (discharge ? stopAt < Math.max(floor, reserve) || soc <= stopAt : stopAt > ceiling || soc >= stopAt) {
+    throw Error('level');
+  }
+  const bounds = discharge
+    ? [v.availableDischarge, v.dischargeLimit, v.portOutput, v.meterOutput, v.inverterOutput]
+    : [v.availableCharge, v.chargeLimit, v.portInput, v.meterInput, v.inverterInput];
+  if (!bounds.every((w): w is number => integer(w, 1, 100000))) throw Error('limits');
+  const limit = Math.min(...bounds);
+  if (price !== undefined) {
+    if (mode !== 'charge' || !price || !integer(price.from, 1, now)
+      || !Number.isSafeInteger(price.until) || price.until < now + minutes * 60000
+      || !profitable(price.cost, price.future, price.efficiency, price.margin)) throw Error('price');
+  }
+  let { watts } = intent;
+  if (mode === 'solar') {
+    const sample = (key: string) => ({
+      value: typeof v[key] === 'number' ? v[key] as number : NaN, at, until: expires, epoch: snapshot,
+    });
+    const surplus = spareSolar(sample('pv'), sample('load'), sample('grid'), sample('battery'), now);
+    // Leave 50 W of measured export unallocated. A forecast cannot substitute for this snapshot.
+    if (!surplus || surplus.value <= 50) throw Error('solar');
+    watts = Math.floor(Math.min(limit, watts, surplus.value - 50));
+    if (watts < 1) throw Error('solar');
+  }
+  if (watts > limit) throw Error('limits');
+  return {
+    ...intent, watts, maxWh: Math.ceil((watts * minutes) / 60), expires, model, version, soc,
+  };
+}
+
+// This is an estimate, never permission to write. There is no cloud fallback.
+export function powerPlan(input: PlanRequest, snapshot: PowerSnapshot, now: number, price?: Price): Plan {
+  return calculate(input, snapshot, now, 0, price);
+}
+
+// Used only by the excluded session study, after confirming uninterrupted ownership.
+// Evaluate an existing target against current limits without rewriting the point evidence.
+export function recheckBatteryPlan(input: PlanRequest, snapshot: PowerSnapshot, now: number): Plan {
+  return calculate(input, snapshot, now, 1);
+}

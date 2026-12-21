@@ -145,6 +145,21 @@
       }
     },
     {
+      "id": "local_power_preview",
+      "type": "checkbox",
+      "value": false,
+      "label": {
+        "en": "Allow power preview Flows",
+        "de": "Flows zur Leistungsvorschau erlauben",
+        "nl": "Voorbeeldflows voor vermogen toestaan"
+      },
+      "hint": {
+        "en": "Requires local monitoring. Flows can check a proposed battery plan using local readings. No power is requested.",
+        "de": "Benötigt lokale Überwachung. Flows prüfen Pläne mit lokalen Werten. Keine Leistungsanforderung.",
+        "nl": "Vereist lokale monitoring. Flows toetsen plannen met lokale metingen. Er wordt geen vermogen aangevraagd."
+      }
+    },
+    {
       "id": "reserve_request_enabled",
       "type": "checkbox",
       "value": false,

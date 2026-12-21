@@ -4,7 +4,7 @@ import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
 import { selectedSolar } from './stream5000Comparison';
 import {
-  LocalPollPlan, readLocalCounters, readLocalLimits, readLocalMonitor,
+  LocalPollPlan, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
 } from './stream5000LocalComparison';
 import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
@@ -251,7 +251,9 @@ export class LocalSession {
       if (request.signal.aborted || !pin || pin.target !== target || mainUnit(device, serial) !== main
         || enabled !== (device.getSetting(settingKey) === true) || (enabled && (!saved || saved.scope !== pin.scope
           || !this.stillBound(saved)))) throw Error('scope');
-      return { scope: pin.scope, result };
+      const current = () => mainUnit(device, serial) === main && this.scope(serial, result.groupKey)?.scope === pin.scope
+        && (!enabled || (this.liveMain === serial && this.stillBound(pin) && device.getSetting(settingKey) === true));
+      return { scope: pin.scope, result, current };
     } finally {
       signal.removeEventListener('abort', cancel);
       if (this.comparing === request) this.comparing = undefined;
@@ -262,6 +264,20 @@ export class LocalSession {
     const { scope, result } = await this.explicitRead(signal,
       (address, sn, active, port) => readLocalCounters(address, sn, active, undefined, port));
     return { scope, firmware: result.version, counters: result.counters };
+  }
+
+  async previewSample(signal: AbortSignal) {
+    const { result, current } = await this.explicitRead(signal,
+      (address, sn, active, port) => readPowerSnapshot(address, sn, active, undefined, port));
+    const {
+      model, version, at, last, values,
+    } = result;
+    return {
+      snapshot: {
+        model, version, at, last, values,
+      },
+      current,
+    };
   }
 
   async limitsSample(signal: AbortSignal) {
