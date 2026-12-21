@@ -1,0 +1,15 @@
+{
+  "id": "solar_generation_current",
+  "title": {
+    "en": "Solar readings are current",
+    "de": "Solarmessungen sind aktuell",
+    "nl": "Zonnemetingen zijn actueel"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    }
+  ]
+}

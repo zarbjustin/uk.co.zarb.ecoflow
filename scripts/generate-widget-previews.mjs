@@ -40,6 +40,8 @@ export const themes = {
 };
 
 const accents = {
+  stream_system_health: '#0EA99A',
+  stream_energy_summary: '#418AF6',
   stream_balance: '#1683E6',
   stream_battery_plan: '#24B36B',
   stream_flow: '#0E9F8A',
@@ -142,7 +144,28 @@ function tariffArtwork(theme, accent) {
   `;
 }
 
+function healthArtwork(theme, accent) {
+  return `
+    <circle cx="512" cy="506" r="188" fill="${theme.layer}" stroke="${theme.track}" stroke-width="18"/>
+    <path d="M268 524 H413 L474 398 L550 614 L613 478 L640 524 H756" fill="none"
+      stroke="${accent}" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="756" cy="524" r="26" fill="${accent}"/>
+  `;
+}
+
+function summaryArtwork(theme, accent) {
+  return `
+    <rect x="274" y="378" width="450" height="248" rx="44" fill="${theme.layer}" stroke="${theme.line}" stroke-width="18"/>
+    <rect x="748" y="454" width="28" height="96" rx="14" fill="${theme.line}"/>
+    ${[0, 1, 2, 3].map(i => pill(310 + i * 96, 414, 78, 176, i === 3 ? theme.track : accent)).join('')}
+    ${pill(274, 668, 450, 18, theme.track)}
+    ${pill(274, 668, 316, 18, accent)}
+  `;
+}
+
 export const previewDefinitions = {
+  stream_system_health: healthArtwork,
+  stream_energy_summary: summaryArtwork,
   stream_balance: balanceArtwork,
   stream_battery_plan: batteryArtwork,
   stream_flow: flowArtwork,

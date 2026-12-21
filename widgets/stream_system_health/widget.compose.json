@@ -1,0 +1,23 @@
+{
+  "name": {
+    "en": "STREAM Reading Health",
+    "de": "STREAM-Messstatus",
+    "nl": "STREAM-meetstatus"
+  },
+  "devices": {
+    "type": "app",
+    "singular": true,
+    "filter": {
+      "class": "battery",
+      "capabilities": "measure_power"
+    }
+  },
+  "settings": [],
+  "height": 222,
+  "api": {
+    "getSummary": {
+      "method": "GET",
+      "path": "/"
+    }
+  }
+}

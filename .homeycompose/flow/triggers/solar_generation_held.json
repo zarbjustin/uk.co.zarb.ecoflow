@@ -1,0 +1,88 @@
+{
+  "id": "solar_generation_held",
+  "title": {
+    "en": "Solar stays above or below a level",
+    "de": "Solarleistung bleibt über oder unter einem Wert",
+    "nl": "Zonnevermogen blijft boven of onder een grens"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    },
+    {
+      "type": "dropdown",
+      "name": "direction",
+      "title": {
+        "en": "Comparison",
+        "de": "Vergleich",
+        "nl": "Vergelijking"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "above",
+            "de": "über",
+            "nl": "boven"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "below",
+            "de": "unter",
+            "nl": "onder"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "seconds",
+      "title": {
+        "en": "Duration (s)",
+        "de": "Dauer (s)",
+        "nl": "Duur (s)"
+      },
+      "min": 1,
+      "max": 1800,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Solar [[direction]] [[level]] W for [[seconds]] s",
+    "de": "Solarleistung [[direction]] [[level]] W für [[seconds]] s",
+    "nl": "Zonnevermogen [[direction]] [[level]] W gedurende [[seconds]] s"
+  },
+  "hint": {
+    "en": "Below 0 W means a verified zero. Missing data never counts as zero.",
+    "de": "Unter 0 W bedeutet gemessene 0 W. Fehlende Daten zählen nie als null.",
+    "nl": "Onder 0 W betekent gemeten nul. Ontbrekende gegevens tellen nooit als nul."
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "number",
+      "example": 10
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "id": "tariff_margin_positive",
+  "title": {
+    "en": "The tariff saving exceeds a margin",
+    "de": "Tarifersparnis über einer Marge",
+    "nl": "Tariefbesparing boven een marge"
+  },
+  "args": [
+    {
+      "type": "number",
+      "name": "cost",
+      "title": {
+        "en": "Cost now",
+        "de": "Preis jetzt",
+        "nl": "Prijs nu"
+      },
+      "min": -100000,
+      "max": 100000,
+      "step": 0.0001
+    },
+    {
+      "type": "number",
+      "name": "future",
+      "title": {
+        "en": "Later price",
+        "de": "Späterer Preis",
+        "nl": "Latere prijs"
+      },
+      "min": -100000,
+      "max": 100000,
+      "step": 0.0001
+    },
+    {
+      "type": "number",
+      "name": "efficiency",
+      "title": {
+        "en": "Efficiency (%)",
+        "de": "Wirkungsgrad (%)",
+        "nl": "Rendement (%)"
+      },
+      "min": 1,
+      "max": 100,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "margin",
+      "title": {
+        "en": "Margin",
+        "de": "Marge",
+        "nl": "Marge"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 0.0001
+    }
+  ],
+  "titleFormatted": {
+    "en": "Buying at [[cost]] instead of [[future]] saves over [[margin]] at [[efficiency]]%",
+    "de": "Einkauf zu [[cost]] statt [[future]] spart über [[margin]] bei [[efficiency]] %",
+    "nl": "Inkopen tegen [[cost]] in plaats van [[future]] bespaart meer dan [[margin]] bij [[efficiency]]%"
+  },
+  "hint": {
+    "en": "Use the same price unit per kWh for both rates and the margin.",
+    "de": "Beide Preise und Marge in derselben Einheit je kWh angeben.",
+    "nl": "Gebruik dezelfde prijseenheid per kWh voor beide tarieven en de marge."
+  }
+}

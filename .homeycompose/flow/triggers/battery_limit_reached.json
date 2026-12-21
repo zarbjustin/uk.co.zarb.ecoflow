@@ -1,0 +1,59 @@
+{
+  "id": "battery_limit_reached",
+  "title": {
+    "en": "A battery limit was reached",
+    "de": "Batteriegrenze erreicht",
+    "nl": "Batterijgrens bereikt"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream|stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "limit",
+      "title": {
+        "en": "Limit",
+        "de": "Grenze",
+        "nl": "Grens"
+      },
+      "values": [
+        {
+          "id": "reserve",
+          "title": {
+            "en": "reserve",
+            "de": "Reserve",
+            "nl": "reserve"
+          }
+        },
+        {
+          "id": "ceiling",
+          "title": {
+            "en": "charge limit",
+            "de": "Ladegrenze",
+            "nl": "laadlimiet"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "Charge reached the [[limit]]",
+    "de": "Ladestand erreicht [[limit]]",
+    "nl": "Lading bereikt [[limit]]"
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "number",
+      "example": 10
+    }
+  ]
+}

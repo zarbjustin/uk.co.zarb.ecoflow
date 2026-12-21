@@ -1,6 +1,9 @@
 'use strict';
 
 import { createHash } from 'node:crypto';
+import { EnergyWatch, View } from '../../lib/energyFlows';
+import { solarSupply } from '../../lib/energyAdvice';
+import { STREAM_5000_POWER_FRESH_MS } from '../../lib/stream5000Readings';
 import { AlertDispatch } from '../../lib/streamSystemAlerts';
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { perPvWatts, solarPowerWatts } from '../../lib/streamMapping';
@@ -38,6 +41,8 @@ function sourceSn(value: unknown): string | undefined {
 module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   private generatedWh = 0;
   private lastTs = 0;
+  private lastAppliedPv = 0;
+  private routeId = {};
   private lastReceiptTs = 0;
   private attributionTimer: NodeJS.Timeout | null = null;
   private attributionTask?: Promise<void>;
@@ -116,6 +121,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     this.mismatch = undefined;
     this.solarAlerts.reset();
     this.original = undefined;
+    this.routeId = {};
     this.originalEpoch = undefined;
     this.originalSubscribed = false;
     this.unsubscribeSupportedRealtime();
@@ -406,6 +412,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     }
     await this.applyLiveReading('measure_power', watts, delivery.receivedAt);
     await this.projectEnergy();
+    this.energyWatch.tick(true);
   }
 
   protected getReadSn(): string {
@@ -416,7 +423,45 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     return ['measure_power'];
   }
 
+  readonly energyWatch = new EnergyWatch(this, (now, surplus) => this.solarView(now, surplus));
+
+  private solarView(now: number, surplus: boolean): View {
+    if (this.isShuttingDown() || !this.getAvailable() || this.energyReadOnly || this.changingSource || this.mqttOffline) return {};
+    const binding = this.binding();
+    if (!binding) {
+      if (!this.original || !this.originalCurrent() || !this.lastTs || now < this.lastTs
+        || now - this.lastTs >= STREAM_LIVE_TTL_MS || this.getLiveReadingFreshness().measure_power?.stale !== false
+        || this.lastAppliedPv !== this.lastTs) return {};
+      const value = this.getCapabilityValue('measure_power');
+      if (!Number.isFinite(value) || value < 0 || value > 100000) return {};
+      const solar = {
+        at: this.lastTs, until: this.lastTs + STREAM_LIVE_TTL_MS, value, epoch: this.routeId,
+      };
+      const kwh = this.getCapabilityValue('meter_power');
+      return {
+        solar,
+        counter: validTotal(kwh) && Math.abs(kwh * 1000 - this.generatedWh) <= 0.501 ? { ...solar, value: kwh } : undefined,
+        surplus: surplus ? solarSupply(this.homey, 'stream', this.original.main, solar, now) : undefined,
+      };
+    }
+    const sample = this.getSolarComparison(binding.main, now);
+    if (!sample) return {};
+    const solar = {
+      value: sample.watts,
+      at: sample.receivedAt,
+      until: sample.receivedAt + STREAM_5000_POWER_FRESH_MS,
+      epoch: sample.scope,
+      companion: this.linkedGeneration?.automationSession(),
+    };
+    return {
+      solar,
+      counter: { ...solar, value: sample.tileKwh },
+      surplus: surplus ? solarSupply(this.homey, 'stream_5000_system', sample.main, solar, now) : undefined,
+    };
+  }
+
   protected async onReady(): Promise<void> {
+    this.energyWatch.start('solar');
     await this.queueDeviceWork(async () => {
       await this.startLiveReadings(['measure_power']);
       if (this.isShuttingDown()) return;
@@ -532,6 +577,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         this.lastTs = 0;
         this.mismatch = undefined;
       }
+      if (this.originalEpoch !== delivery.connectionEpoch) this.routeId = {};
       this.originalEpoch = delivery.connectionEpoch;
     }
     const raw = solarPowerWatts(quota);
@@ -574,6 +620,8 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
       if (!wasKnown) this.energyCheckpoint?.mark();
       const applied = await this.applyLiveReading('measure_power', power, now);
       await this.projectEnergy();
+      this.lastAppliedPv = applied ? now : 0;
+      this.energyWatch.tick(true);
       if (applied && power === 0) this.checkTracking(now);
       else this.mismatch = undefined;
     }
@@ -635,6 +683,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   protected async onTeardown(): Promise<void> {
+    this.energyWatch.stop();
     this.mismatch = undefined;
     this.solarAlerts.reset();
     this.original = undefined;

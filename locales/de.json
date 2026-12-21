@@ -1,4 +1,24 @@
 {
+  "energy_widget": {
+    "power": "Batterieleistung",
+    "soc": "Ladestand",
+    "powerAge": "Leistungsmessung",
+    "socAge": "Ladungsmessung",
+    "local": "Lokale Messung",
+    "receiving": "Aktiv",
+    "waiting": "Warten",
+    "off": "Aus",
+    "na": "—",
+    "stale": "Keine aktuellen Daten",
+    "missing": "Heimspeicher wählen",
+    "usable": "Nutzenergie",
+    "space": "Freie Kapazität",
+    "floor": "Bis Untergrenze",
+    "ceiling": "Bis Ladegrenze",
+    "hint": "Schätzung bei aktueller Leistung",
+    "capacity": "Kapazität und Grenzen prüfen",
+    "age": "Alter der Cloud-Werte"
+  },
   "original_solar": {
     "noInput": "Kein PV-Eingang gemeldet",
     "restoreHelp": "Wenn Ihre ursprünglichen STREAM-Geräte neu verbunden wurden, prüfen Sie vor der Bestätigung Hauptgerät und Anzahl. Nur neue Erzeugung wird gezählt. Zählerstand, Verlauf und Flows bleiben erhalten.",

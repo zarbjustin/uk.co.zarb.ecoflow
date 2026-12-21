@@ -1,0 +1,27 @@
+{
+  "id": "battery_reported_mode_changed",
+  "title": {
+    "en": "Reported operating mode changed",
+    "de": "Gemeldete Betriebsart geändert",
+    "nl": "Gemelde bedrijfsmodus gewijzigd"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "string",
+      "example": "Custom"
+    }
+  ]
+}

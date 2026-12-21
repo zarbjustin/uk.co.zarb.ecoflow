@@ -1,0 +1,27 @@
+{
+  "id": "meter_source_changed",
+  "title": {
+    "en": "Grid power switched source",
+    "de": "Quelle der Netzleistung gewechselt",
+    "nl": "Bron van netvermogen gewisseld"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "string",
+      "example": "direct"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import Homey from 'homey';
 import { randomUUID } from 'crypto';
+import { EnergyWatch, View } from '../../lib/energyFlows';
 import energyManifest from './driver.compose.json';
 import type { Stream5000PhysicalUnitDevice } from '../../lib/Stream5000UnitDevice';
 import { dualCtContextFailureSnapshot, dualCtEnergyRecoverySnapshot, DualCtSinglePhaseFeed } from '../../lib/dualCtRecoveryDiagnostics';
@@ -64,6 +65,24 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     trigger: (tokens, state) => this.gridNotificationCard?.trigger(this, tokens, state) ?? Promise.resolve(),
     onError: () => (this as any).error?.('Grid notification arguments or delivery unavailable'),
   });
+
+  readonly energyWatch = new EnergyWatch(this, (now) => this.meterView(now));
+
+  private meterView(now: number): View {
+    if (!this.getAvailable() || !this.meterSourceCurrent?.() || this.gridNotificationAnchorPending
+      || this.getStoreValue('dualCtEnergyConsent') !== 1 || this.credentialRevision !== dualCtCredentialsRevision(this.homey)) return {};
+    const read = (channel: FlowChannel) => {
+      const x = this.currentBelowObservation(channel, now);
+      return x && now >= x.receivedAt && now < x.validUntil ? {
+        value: x.powerW, at: x.receivedAt, until: x.validUntil, epoch: x.generation,
+      } : undefined;
+    };
+    const direct = read('ct1');
+    const status = direct ? 'direct' : this.linkedPowerStatus();
+    let source = direct ? 'direct' : undefined;
+    if (['displaying_linked_watts', 'phase_relay_available'].includes(status)) source = 'linked';
+    return { direct, source, ct2: read('ct2') };
+  }
 
   private readonly ct2FlowInput = new DualCtCt2FlowInput();
   private ct1BelowDelivery?: Readonly<AppFrameDelivery>;
@@ -281,6 +300,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   private tickBelowNotifications(channel: FlowChannel, observation: SustainedGridObservation | null, now: number): void {
     try {
       this.belowNotifications[channel].tick(observation, now);
+      this.energyWatch.tick();
     } catch {
       // Notification errors are isolated from meter readings and accounting.
     }
@@ -301,6 +321,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       this.belowNotificationCard?.on('update', this.reloadBelowNotifications);
     }
     Object.values(this.belowNotifications).forEach((observer) => observer.start());
+    this.energyWatch.start('meter');
     await this.connect();
     // Optional capability/UI setup must never delay the core Energy subscription.
     if (this.getStoreValue('dualCtEnergyConsent') === 1) await this.configureDetails().catch(() => {});
@@ -645,6 +666,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   }
 
   async onUninit(): Promise<void> {
+    this.energyWatch.stop();
     this.gridNotifications.stop();
     this.gridNotificationCard?.removeListener('update', this.reloadGridNotifications);
     this.gridNotificationCard = null;

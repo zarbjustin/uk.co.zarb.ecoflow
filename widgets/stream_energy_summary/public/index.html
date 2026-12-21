@@ -1,0 +1,104 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    * { box-sizing:border-box }
+    body { color-scheme:light dark; margin:0; font:14px/1.25 system-ui; color:#182432; --accent:#087669; --tint:#edf7f6 }
+    main { padding:10px 12px; font-variant-numeric:tabular-nums }
+    div,span,strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+    #title { font-size:16px; font-weight:600 }
+    #hero { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:10px 0 6px;
+      padding:10px; background:var(--tint); color:var(--accent); border-radius:11px }
+    #large { font-size:clamp(17px,6vw,23px); line-height:28px; letter-spacing:-.04em }
+    .line { display:flex; align-items:center; justify-content:space-between; gap:5px; height:28px }
+    .line strong { flex-shrink:0 }
+    #hint { font-size:12px; margin-top:7px; opacity:.72 }
+    @media(prefers-color-scheme:dark){ body { color:#eef4fa; --tint:#143936; --accent:#80e4cc }}
+  </style>
+</head>
+<body>
+<main>
+  <div id="title">—</div>
+  <div id="hero"><span id="label"></span><strong id="large">—</strong></div>
+  <div class="line"><span id="l1"></span><strong id="v1">—</strong></div>
+  <div class="line"><span id="l2"></span><strong id="v2">—</strong></div>
+  <div class="line"><span id="l3"></span><strong id="v3">—</strong></div>
+  <div id="hint"></div>
+</main>
+<script>
+function onHomeyReady(Homey) {
+  const health = false;
+  const tr = key => Homey.__('energy_widget.' + key);
+  const show = (id, value) => { document.getElementById(id).textContent = value; };
+  const format = (n, unit, precision = 0) => Number.isFinite(n) ? n.toFixed(precision) + ' ' + unit : '—';
+  const duration = n => !Number.isFinite(n) ? '—' : Math.floor(n / 60) + 'h ' + (n % 60) + 'm';
+  const labels = health ? ['power', 'powerAge', 'socAge', 'local'] : ['usable', 'space', 'floor', 'ceiling'];
+  ['label','l1','l2','l3'].forEach((id, i) => show(id, tr(labels[i])));
+  let poll, expiry, deadline, previous, version = 0;
+  function clear(reason) {
+    clearTimeout(expiry);
+    show('title', tr(reason));
+    for (const id of ['large','v1','v2','v3']) show(id, '—');
+    show('hint', '');
+  }
+  function selection() {
+    const ids = Homey.getDeviceIds();
+    return Array.isArray(ids) && ids.length === 1 && typeof ids[0] === 'string' && ids[0];
+  }
+  async function refresh() {
+    if (deadline != null) return;
+    const request = ++version;
+    deadline = setTimeout(() => {
+      version++;
+      deadline = null;
+      clear('stale');
+    }, 12000);
+    const start = Date.now();
+    try {
+      const device = selection();
+      if (!device) return clear('missing');
+      if (previous !== device) clear('stale');
+      previous = device;
+      const d = await Homey.api('GET', '/?deviceId=' + encodeURIComponent(device), {});
+      if (version !== request) return;
+      if (selection() !== device) return clear('missing');
+      const remaining = d && d.ttl - (Date.now() - start);
+      if (!d || !d.ok || !Number.isFinite(remaining) || remaining <= 0 || remaining > 15000) return clear('stale');
+      clearTimeout(expiry);
+      expiry = setTimeout(() => clear('stale'), remaining);
+      show('title', d.name);
+      show('large', health ? format(d.watts, 'W') : format(d.usable, 'kWh', 2));
+      show('v1', health ? format(d.powerAge, 's') : format(d.space, 'kWh', 2));
+      show('v2', health ? format(d.socAge, 's') : duration(d.toFloor));
+      show('v3', health ? tr(d.localStatus) : duration(d.toLimit));
+      show('hint', tr(health ? 'age' : d.usable == null ? 'capacity' : 'hint'));
+    } catch { if (version === request) clear('stale'); }
+    finally {
+      if (version === request) {
+        clearTimeout(deadline);
+        deadline = null;
+      }
+    }
+  }
+  function start() {
+    if (poll != null) return;
+    poll = setInterval(refresh, 10000);
+    refresh();
+  }
+  window.addEventListener('pagehide', () => {
+    version++;
+    clearInterval(poll);
+    clearTimeout(deadline);
+    deadline = null;
+    poll = null;
+    clear('stale');
+  });
+  window.addEventListener('pageshow', start);
+  Homey.ready();
+  start();
+}
+</script>
+</body>
+</html>

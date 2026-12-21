@@ -1,4 +1,9 @@
 {
+  "2.1.4": {
+    "en": "New Flow alerts for Dual CT, solar, battery and tariffs. Two widgets show reading health and estimated available energy. Local monitoring remains optional.",
+    "de": "Neue Flow-Meldungen zu Dual CT, Solar, Batterie und Tarif. Zwei Widgets zeigen Messstatus und geschätzte Energie. Lokale Überwachung bleibt optional.",
+    "nl": "Nieuwe Flow-meldingen voor Dual CT, zon, batterij en tarief. Twee widgets tonen de meetstatus en geschatte energie. Lokale metingen blijven optioneel."
+  },
   "2.1.3": {
     "en": "STREAM 5000 local monitoring now discards delayed readings if the battery or its network address changes. Energy comparisons flag interrupted updates, even when the total later catches up. Existing counters and Flows are preserved.",
     "de": "Die lokale Überwachung der STREAM 5000 verwirft verspätete Messwerte, wenn sich die Batterie oder ihre Netzwerkadresse ändert. Energievergleiche zeigen unterbrochene Aktualisierungen auch nachträglich an. Zählerstände und Flows bleiben erhalten.",

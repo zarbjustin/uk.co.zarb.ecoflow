@@ -217,3 +217,23 @@ test('live widget labels local watts separately and clears the display on expiry
   assert.equal(h.elements.get('soc').textContent, '—');
   assert.equal(h.timers.size, 0);
 });
+
+for (const id of ['stream_system_health', 'stream_energy_summary']) {
+  test(id + ' expires a reading, ignores late responses and clears a changed selection', async () => {
+    const h = harness(id);
+    const text = () => h.elements.get('large').textContent;
+    const data = { ok: true, name: 'Selected', ttl: 14000, watts: 0, usable: 0, localStatus: 'off' };
+    h.tick(); assert.equal(h.requests.length, 1);
+    h.timeout(); h.tick();
+    h.requests[0].resolve(data); await flush(); assert.equal(text(), '—');
+    h.requests[1].resolve(data); await flush(); assert.match(text(), /^0/);
+    h.timeout(); assert.equal(text(), '—');
+    h.tick(); h.select(['different']);
+    h.requests[2].resolve(data); await flush(); assert.equal(text(), '—');
+    h.listeners.pagehide();
+    assert.equal(h.timers.size, 0);
+    h.listeners.pageshow();
+    assert.match(h.requests[3].url, /different/);
+    h.listeners.pagehide();
+  });
+}

@@ -1,5 +1,11 @@
 # Codex cross-machine handover
 
+## 21 December 2026 — 2.1.4 combined local candidate, Sprints 12–18
+
+Built from 2.1.3 `0b42e83` in the isolated `candidate/stream-automation-12-18` checkout. The [review and test guide](STREAM_AUTOMATION_SPRINTS_12_18.md) covers meter and Solar reporting, battery estimates, local monitoring, tariff conditions and two widgets. The target-power study is an offline simulation excluded from the archive. Existing controls and accounting remain unchanged.
+
+The owner wants a fresh 48-hour observation of the final build following preservation. Earlier 2.1.1 samples are separate evidence. Check the private deployment receipt for actual installation status. Source, remote CI, device preservation, physical acceptance and store publication are independent.
+
 ## 21 December 2026 — 2.1.3 review package, Sprint 11
 
 The 2.1.3 candidate on `candidate/stream-sprint11-recovery` builds on 2.1.2 commit `12d9466`. See the [findings and supervised checks](STREAM_5000_SPRINT_11.md). Discovery, battery association and receipt times are rechecked. A failed Homey counter update interrupts a comparison even when the next update succeeds. A rejected Solar read cannot open or complete a comparison. Homey Energy continues to integrate verified system power.

@@ -49,6 +49,12 @@ export function offerSolarFrame(homey: object, frame: Buffer, topic: string, rec
 type Sample = { reporter: string; watts: number; receipt: Delivery };
 export class SolarGeneration {
   private previous?: Sample;
+  private session = {};
+
+  automationSession() {
+    return this.session;
+  }
+
   private lastMono = -1;
   // Volatile coverage of intervals already integrated, never persisted or fed back.
   private coveredMs = 0;
@@ -108,6 +114,7 @@ export class SolarGeneration {
         this.coveredMs += dt;
       }
     }
+    if (!continuous) this.session = {};
     this.samples += 1;
     this.previous = { reporter, watts, receipt };
     return true;

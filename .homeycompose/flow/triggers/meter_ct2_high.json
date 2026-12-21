@@ -1,0 +1,83 @@
+{
+  "id": "meter_ct2_high",
+  "title": {
+    "en": "CT2 stays above a power level",
+    "de": "CT2 bleibt über einem Leistungswert",
+    "nl": "CT2 blijft boven een vermogensgrens"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "type": "dropdown",
+      "name": "flow",
+      "title": {
+        "en": "Direction",
+        "de": "Richtung",
+        "nl": "Richting"
+      },
+      "values": [
+        {
+          "id": "import",
+          "title": {
+            "en": "import",
+            "de": "Bezug",
+            "nl": "afname"
+          }
+        },
+        {
+          "id": "export",
+          "title": {
+            "en": "export",
+            "de": "Einspeisung",
+            "nl": "teruglevering"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "seconds",
+      "title": {
+        "en": "Duration (s)",
+        "de": "Dauer (s)",
+        "nl": "Duur (s)"
+      },
+      "min": 1,
+      "max": 1800,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "CT2 [[flow]] above [[level]] W for [[seconds]] s",
+    "de": "CT2 [[flow]] über [[level]] W für [[seconds]] s",
+    "nl": "CT2 [[flow]] boven [[level]] W gedurende [[seconds]] s"
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "number",
+      "example": 10
+    }
+  ]
+}

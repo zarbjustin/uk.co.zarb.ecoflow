@@ -1,0 +1,113 @@
+{
+  "id": "meter_circuit_power",
+  "title": {
+    "en": "Circuit power is above or below a level",
+    "de": "Stromkreisleistung ist über oder unter einem Wert",
+    "nl": "Circuitvermogen is boven of onder een grens"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "type": "dropdown",
+      "name": "channel",
+      "title": {
+        "en": "Circuit",
+        "de": "Stromkreis",
+        "nl": "Circuit"
+      },
+      "values": [
+        {
+          "id": "ct1",
+          "title": {
+            "en": "CT1",
+            "de": "CT1",
+            "nl": "CT1"
+          }
+        },
+        {
+          "id": "ct2",
+          "title": {
+            "en": "CT2",
+            "de": "CT2",
+            "nl": "CT2"
+          }
+        }
+      ]
+    },
+    {
+      "type": "dropdown",
+      "name": "flow",
+      "title": {
+        "en": "Direction",
+        "de": "Richtung",
+        "nl": "Richting"
+      },
+      "values": [
+        {
+          "id": "import",
+          "title": {
+            "en": "import",
+            "de": "Bezug",
+            "nl": "afname"
+          }
+        },
+        {
+          "id": "export",
+          "title": {
+            "en": "export",
+            "de": "Einspeisung",
+            "nl": "teruglevering"
+          }
+        }
+      ]
+    },
+    {
+      "type": "dropdown",
+      "name": "direction",
+      "title": {
+        "en": "Comparison",
+        "de": "Vergleich",
+        "nl": "Vergelijking"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "above",
+            "de": "über",
+            "nl": "boven"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "below",
+            "de": "unter",
+            "nl": "onder"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "[[channel]] [[flow]] is [[direction]] [[level]] W",
+    "de": "[[channel]] [[flow]] ist [[direction]] [[level]] W",
+    "nl": "[[channel]] [[flow]] is [[direction]] [[level]] W"
+  }
+}

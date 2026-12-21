@@ -213,13 +213,14 @@ export class Stream5000ConfigurationTracker {
 
   // Cross-source comparison alone requests an account epoch. Existing telemetry and
   // saved Flow consumers retain the original subscription-scoped snapshot.
-  snapshot(now = Date.now(), epoch?: number) {
+  snapshot(now = Date.now(), epoch?: number, includeReceipt = false) {
     return {
       source: 'captured_app_protocol',
       scope: 'subscription_source',
       ordering: 'receipt_only',
       controlsEnabled: false,
       values: Object.fromEntries([...this.entries].filter(([, entry]) => epoch === undefined || entry.epoch === epoch).map(([key, entry]) => [key, {
+        ...(includeReceipt ? { at: entry.at } : {}),
         value: JSON.parse(JSON.stringify(entry.value)),
         ageSec: Number.isFinite(now) ? Math.max(0, Math.floor((now - entry.at) / 1000)) : null,
         stale: !Number.isFinite(now) || now < 0 || entry.at > now || now - entry.at > STALE_AFTER_MS,

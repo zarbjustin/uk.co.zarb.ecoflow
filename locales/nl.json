@@ -1,4 +1,24 @@
 {
+  "energy_widget": {
+    "power": "Batterijvermogen",
+    "soc": "Laadniveau",
+    "powerAge": "Vermogensmeting",
+    "socAge": "Ladingsmeting",
+    "local": "Lokale meting",
+    "receiving": "Actief",
+    "waiting": "Wachten",
+    "off": "Uit",
+    "na": "—",
+    "stale": "Geen actuele data",
+    "missing": "Kies een thuisbatterij",
+    "usable": "Bruikbaar",
+    "space": "Laadruimte",
+    "floor": "Tot ondergrens",
+    "ceiling": "Tot laadlimiet",
+    "hint": "Schatting bij huidig vermogen",
+    "capacity": "Controleer capaciteit en limieten",
+    "age": "Leeftijd van cloudmetingen"
+  },
   "original_solar": {
     "noInput": "Geen PV-ingang gemeld",
     "restoreHelp": "Zijn je oorspronkelijke STREAM-apparaten opnieuw gekoppeld? Controleer het hoofdapparaat en het aantal voor je bevestigt. Alleen nieuwe opwekking telt mee. Je kWh-stand, geschiedenis en Flows blijven behouden.",

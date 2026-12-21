@@ -62,9 +62,35 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
   const unitTriggers = ['stream_unit_battery_level_crossed', 'stream_unit_charging_started', 'stream_unit_discharging_started'];
   const systemAlerts = ['stream_5000_soc_crossed', 'stream_5000_activity_changed', 'stream_5000_freshness_changed', 'stream_5000_local_changed'];
   const systemConditions = ['stream_5000_system_source', 'stream_5000_system_activity', 'stream_5000_system_soc'];
+  const adviceFilters = {
+    'meter_reading_health': 'driver_id=smartmeter_dual_ct_energy',
+    'meter_source_changed': 'driver_id=smartmeter_dual_ct_energy',
+    'meter_ct2_high': 'driver_id=smartmeter_dual_ct_energy',
+    'solar_generation_held': 'driver_id=stream_solar|stream_5000_solar',
+    'solar_observed_today': 'driver_id=stream_solar|stream_5000_solar',
+    'solar_reporting_health': 'driver_id=stream_solar|stream_5000_solar',
+    'solar_surplus_held': 'driver_id=stream_solar|stream_5000_solar',
+    'battery_energy_crossed': 'driver_id=stream|stream_5000_system',
+    'battery_limit_reached': 'driver_id=stream|stream_5000_system',
+    'battery_temperature_high': 'driver_id=stream_5000_system',
+    'battery_reported_mode_changed': 'driver_id=stream_5000_system',
+    'tariff_window_entered': 'driver_id=stream',
+    'meter_direct_current': 'driver_id=smartmeter_dual_ct_energy',
+    'meter_circuit_power': 'driver_id=smartmeter_dual_ct_energy',
+    'solar_generation_current': 'driver_id=stream_solar|stream_5000_solar',
+    'solar_observed_above': 'driver_id=stream_solar|stream_5000_solar',
+    'solar_surplus_above': 'driver_id=stream_solar|stream_5000_solar',
+    'battery_energy_available': 'driver_id=stream|stream_5000_system',
+    'battery_covers_demand': 'driver_id=stream|stream_5000_system',
+    'tariff_margin_positive': null
+  };
+  for (const [id, filter] of Object.entries(adviceFilters)) {
+    const card = [...app.flow.triggers, ...app.flow.conditions].find(c => c.id === id);
+    assert(card && (card.args.find(a => a.type === 'device')?.filter ?? null) === filter, id);
+  }
   const additions = {
-    triggers: ['coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers, ...systemAlerts, 'stream_solar_tracking_lost'],
-    conditions: ['coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current',
+    triggers: ['meter_reading_health', 'meter_source_changed', 'meter_ct2_high', 'solar_generation_held', 'solar_observed_today', 'solar_reporting_health', 'solar_surplus_held', 'battery_energy_crossed', 'battery_limit_reached', 'battery_temperature_high', 'battery_reported_mode_changed', 'tariff_window_entered', 'coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers, ...systemAlerts, 'stream_solar_tracking_lost'],
+    conditions: ['meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current',
       'stream_5000_reading_current', 'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', ...systemConditions],
     actions: ['stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
   };

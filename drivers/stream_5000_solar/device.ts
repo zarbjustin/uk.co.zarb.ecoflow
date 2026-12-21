@@ -1,5 +1,8 @@
 import Homey from 'homey';
 import { performance } from 'node:perf_hooks';
+import { EnergyWatch, View } from '../../lib/energyFlows';
+import { solarSupply } from '../../lib/energyAdvice';
+import { STREAM_5000_POWER_FRESH_MS } from '../../lib/stream5000Readings';
 import { solarContributorKey, solarSystems, systemSolarWatts } from '../../lib/stream5000SolarSystems';
 import { isSupportedStream5000Sn } from '../../lib/stream5000Models';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
@@ -39,7 +42,28 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
     return this.homey.__(this.getStoreValue('solarSystemMain') ? 'solar5000.systemWaiting' : 'solar5000.waiting');
   }
 
+  readonly energyWatch = new EnergyWatch(this, (now, surplus) => this.solarView(now, surplus));
+
+  private solarView(now: number, surplus: boolean): View {
+    if (!this.systemCheck) return {};
+    const sample = this.getSolarComparison(this.getData().sn, now);
+    if (!sample) return {};
+    const solar = {
+      value: sample.watts,
+      at: sample.receivedAt,
+      until: sample.receivedAt + STREAM_5000_POWER_FRESH_MS,
+      epoch: sample.scope,
+      companion: this.generation?.automationSession(),
+    };
+    return {
+      solar,
+      counter: { ...solar, value: sample.tileKwh },
+      surplus: surplus ? solarSupply(this.homey, 'stream_5000_system', sample.main, solar, now) : undefined,
+    };
+  }
+
   async onInit(): Promise<void> {
+    this.energyWatch.start('solar');
     const { sn } = this.getData();
     const wh = solarStoredWh(this.getStoreValue('solarGeneration'), this.getCapabilityValue('meter_power'), sn);
     this.stopped = false;
@@ -296,6 +320,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
         if (this.getCapabilityValue('measure_power') !== watts) await this.setCapabilityValue('measure_power', watts);
         if (watts === null && this.getAvailable()) await this.setUnavailable(this.waitingMessage());
         if (watts !== null && this.generation!.power(Date.now()) === watts && !this.getAvailable()) await this.setAvailable();
+        this.energyWatch.tick(true);
       }
     })().catch(async () => {
       this.error('Solar reading projection failed');
@@ -332,6 +357,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   }
 
   async onUninit(): Promise<void> {
+    this.energyWatch.stop();
     this.stopped = true;
     if (this.timer) this.homey.clearInterval(this.timer);
     this.homey.settings.removeListener('set', this.accountChanged);

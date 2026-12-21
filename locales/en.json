@@ -1,4 +1,24 @@
 {
+  "energy_widget": {
+    "power": "Battery power",
+    "soc": "Charge level",
+    "powerAge": "Power reading",
+    "socAge": "Charge reading",
+    "local": "Local monitoring",
+    "receiving": "Receiving",
+    "waiting": "Waiting",
+    "off": "Off",
+    "na": "—",
+    "stale": "No current data",
+    "missing": "Choose a Home Battery",
+    "usable": "Usable energy",
+    "space": "Charging room",
+    "floor": "To lower limit",
+    "ceiling": "To charge limit",
+    "hint": "Estimates at current power",
+    "capacity": "Check capacity and fresh limits",
+    "age": "Age of cloud readings"
+  },
   "original_solar": {
     "noInput": "No PV input reported",
     "restoreHelp": "If your original STREAM units were relinked, check the main unit and group size before confirming. Only future generation is counted. Your existing kWh, history and Flows stay on this tile.",

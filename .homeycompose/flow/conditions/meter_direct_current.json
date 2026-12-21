@@ -1,0 +1,15 @@
+{
+  "id": "meter_direct_current",
+  "title": {
+    "en": "Direct CT1 is current",
+    "de": "Direkte CT1-Messung ist aktuell",
+    "nl": "Directe CT1-meting is actueel"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    }
+  ]
+}

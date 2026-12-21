@@ -595,3 +595,29 @@ test('whole-system Solar retains its interval and subscription when the inventor
   assert.equal(r.slots.get(A), subscribed);
   assert.equal(r.device.generation.wh, 510);
 });
+
+test('whole-system solar automation counts each published delta once and resets continuity on reconnect', async t => {
+  const r = await systemRig(t);
+  t.after(() => r.device.onUninit());
+  r.device.homey.clock = { getTimezone: () => 'Europe/London' };
+  const view = () => r.device.energyWatch.view(Date.now());
+  await r.packet(A, r.q);
+  const first = view();
+  assert.equal(first.solar.value, 600);
+  assert.equal(first.today.value, 0);
+  r.advance(30000);
+  await r.packet(A, r.q);
+  assert.equal(view().today.value, .005);
+  assert.equal(view().today.value, .005);
+  await r.packet(B, r.q);
+  assert.equal(view().today.value, .005);
+  r.reconnect(); r.advance(1000);
+  await r.packet(A, r.q);
+  assert.notEqual(view().solar.companion, first.solar.companion);
+  assert.equal(view().today.value, .005);
+  r.advance(1000);
+  await r.packet(A, {'sysEnergyStreamReport-pvPwr': 0});
+  assert.equal(view().solar.value, 0);
+  r.route(null); r.advance(60000); await r.tick();
+  assert.equal(view().solar, undefined);
+});

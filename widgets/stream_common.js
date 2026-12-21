@@ -177,7 +177,7 @@ function streamData(homey, query = {}, { originalOnly = false, liveMonitor = fal
   if (picked.error) return { ok: false, reason: picked.error };
   const d = picked.device;
   if (liveMonitor && !originalOnly && typeof d.getLocalMonitoring === 'function'
-    && setting(d, 'local_monitoring_enabled') === true) {
+    && setting(d, 'local_monitoring_enabled') === true && setting(d, 'local_widget_cloud_only') !== true) {
     try { return liveDiagram(d, d.getLocalMonitoring()); } catch { return { ok: false, reason: 'unavailable' }; }
   }
   if (!d.getAvailable()) return { ok: false, reason: 'unavailable' };
@@ -274,7 +274,48 @@ function streamData(homey, query = {}, { originalOnly = false, liveMonitor = fal
   };
 }
 
+// These cards only use the selected Home Battery. Never borrow a neighbouring
+// installation, persist a sample or return a raw session or source identifier.
+function summaryData(homey, query = {}) {
+  const unavailable = { ok: false, reason: 'unavailable' };
+  if (typeof query.deviceId !== 'string' || !query.deviceId) return { ok: false, reason: 'select_device' };
+  const picked = pickDevice(homey, query, false);
+  if (picked.error) return { ok: false, reason: picked.error };
+  try {
+    const d = picked.device;
+    const now = Date.now();
+    const view = d.energyWatch.view(now);
+    const deadlines = [];
+    const field = sample => {
+      if (!sample || sample.epoch == null || finite(sample.value) == null || finite(sample.at) == null
+        || sample.at <= 0 || sample.at > now || finite(sample.until) == null || sample.until <= now) return null;
+      deadlines.push(sample.until);
+      return sample.value;
+    };
+    const soc = field(view.charge);
+    const watts = field(view.power);
+    const usable = field(view.usable);
+    const space = field(view.space);
+    const local = setting(d, 'local_monitoring_enabled') === true ? d.getLocalMonitoring?.() : null;
+    const localStatus = typeof d.getLocalMonitoring !== 'function' ? 'na'
+      : setting(d, 'local_monitoring_enabled') !== true ? 'off'
+        : local?.validMs > 0 && ['local', 'mixed'].includes(local.source) ? 'receiving' : 'waiting';
+    if (localStatus === 'receiving') deadlines.push(now + local.validMs);
+    const ttl = Math.min(15000, ...deadlines.map(t => t - now));
+    const minutes = calculateRuntimeMinutes({ usableEnergyKwh: usable, batteryPowerW: watts,
+      efficiency: efficiencyPercent(setting(d, 'discharge_efficiency_percent')) });
+    const filling = space != null && watts >= MIN_DISCHARGE_POWER_W ? Math.ceil(60000 * space / watts) : null;
+    return {
+      ok: true, name: d.getName(), soc, watts, usable, space, ttl, localStatus,
+      powerAge: watts == null ? null : Math.floor((now - view.power.at) / 1000),
+      socAge: soc == null ? null : Math.floor((now - view.charge.at) / 1000),
+      toFloor: minutes == null ? null : Math.floor(minutes), toLimit: filling != null && filling <= MAX_RUNTIME_MINUTES ? filling : null,
+    };
+  } catch { return unavailable; }
+}
+
 module.exports = {
+  summaryData,
   DEFAULT_EFFICIENCY_PERCENT,
   MAX_RUNTIME_MINUTES,
   MIN_DISCHARGE_POWER_W,

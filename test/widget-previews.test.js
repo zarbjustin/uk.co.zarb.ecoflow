@@ -11,6 +11,8 @@ const root = path.resolve(__dirname, '..');
 const generatorPath = path.join(root, 'scripts', 'generate-widget-previews.mjs');
 const widgetIds = [
   'stream_balance',
+  'stream_system_health',
+  'stream_energy_summary',
   'stream_battery_plan',
   'stream_flow',
   'stream_solar_forecast',

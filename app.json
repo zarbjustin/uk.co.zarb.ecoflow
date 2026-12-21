@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -161,6 +161,109 @@
   "flow": {
     "triggers": [
       {
+        "id": "battery_energy_crossed",
+        "title": {
+          "en": "Estimated battery energy crossed a level",
+          "de": "Geschätzte Batterieenergie hat eine Schwelle passiert",
+          "nl": "Geschatte batterij-energie passeert een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          },
+          {
+            "type": "dropdown",
+            "name": "metric",
+            "title": {
+              "en": "Estimate",
+              "de": "Schätzung",
+              "nl": "Schatting"
+            },
+            "values": [
+              {
+                "id": "usable",
+                "title": {
+                  "en": "usable energy",
+                  "de": "Nutzenergie",
+                  "nl": "bruikbare energie"
+                }
+              },
+              {
+                "id": "space",
+                "title": {
+                  "en": "charging room",
+                  "de": "freie Kapazität",
+                  "nl": "laadruimte"
+                }
+              }
+            ]
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Comparison",
+              "de": "Vergleich",
+              "nl": "Vergelijking"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Energy (kWh)",
+              "de": "Energie (kWh)",
+              "nl": "Energie (kWh)"
+            },
+            "min": 0,
+            "max": 200,
+            "step": 0.001
+          }
+        ],
+        "titleFormatted": {
+          "en": "Estimated [[metric]] goes [[direction]] [[level]] kWh",
+          "de": "Geschätzte [[metric]] geht [[direction]] [[level]] kWh",
+          "nl": "Geschatte [[metric]] gaat [[direction]] [[level]] kWh"
+        },
+        "hint": {
+          "en": "Requires installed capacity and current system limits. Estimates energy, not maximum power.",
+          "de": "Benötigt installierte Kapazität und aktuelle Systemgrenzen. Schätzt die Energie, nicht die Höchstleistung.",
+          "nl": "Vereist ingestelde capaciteit en actuele systeemlimieten. Schat energie, geen piekvermogen."
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
+          }
+        ]
+      },
+      {
         "id": "battery_level_crossed",
         "title": {
           "en": "Battery level crossed",
@@ -233,6 +336,136 @@
               "nl": "Batterij"
             },
             "example": 20
+          }
+        ]
+      },
+      {
+        "id": "battery_limit_reached",
+        "title": {
+          "en": "A battery limit was reached",
+          "de": "Batteriegrenze erreicht",
+          "nl": "Batterijgrens bereikt"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          },
+          {
+            "type": "dropdown",
+            "name": "limit",
+            "title": {
+              "en": "Limit",
+              "de": "Grenze",
+              "nl": "Grens"
+            },
+            "values": [
+              {
+                "id": "reserve",
+                "title": {
+                  "en": "reserve",
+                  "de": "Reserve",
+                  "nl": "reserve"
+                }
+              },
+              {
+                "id": "ceiling",
+                "title": {
+                  "en": "charge limit",
+                  "de": "Ladegrenze",
+                  "nl": "laadlimiet"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "Charge reached the [[limit]]",
+          "de": "Ladestand erreicht [[limit]]",
+          "nl": "Lading bereikt [[limit]]"
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
+          }
+        ]
+      },
+      {
+        "id": "battery_reported_mode_changed",
+        "title": {
+          "en": "Reported operating mode changed",
+          "de": "Gemeldete Betriebsart geändert",
+          "nl": "Gemelde bedrijfsmodus gewijzigd"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "string",
+            "example": "Custom"
+          }
+        ]
+      },
+      {
+        "id": "battery_temperature_high",
+        "title": {
+          "en": "Battery temperature rose above a level",
+          "de": "Batterietemperatur überschreitet eine Schwelle",
+          "nl": "Batterijtemperatuur stijgt boven een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Temperature (°C)",
+              "de": "Temperatur (°C)",
+              "nl": "Temperatuur (°C)"
+            },
+            "min": -40,
+            "max": 100,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Battery warmer than [[level]] °C",
+          "de": "Batterie wärmer als [[level]] °C",
+          "nl": "Batterij warmer dan [[level]] °C"
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
           }
         ]
       },
@@ -623,6 +856,192 @@
         ]
       },
       {
+        "id": "meter_ct2_high",
+        "title": {
+          "en": "CT2 stays above a power level",
+          "de": "CT2 bleibt über einem Leistungswert",
+          "nl": "CT2 blijft boven een vermogensgrens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "type": "dropdown",
+            "name": "flow",
+            "title": {
+              "en": "Direction",
+              "de": "Richtung",
+              "nl": "Richting"
+            },
+            "values": [
+              {
+                "id": "import",
+                "title": {
+                  "en": "import",
+                  "de": "Bezug",
+                  "nl": "afname"
+                }
+              },
+              {
+                "id": "export",
+                "title": {
+                  "en": "export",
+                  "de": "Einspeisung",
+                  "nl": "teruglevering"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "seconds",
+            "title": {
+              "en": "Duration (s)",
+              "de": "Dauer (s)",
+              "nl": "Duur (s)"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "CT2 [[flow]] above [[level]] W for [[seconds]] s",
+          "de": "CT2 [[flow]] über [[level]] W für [[seconds]] s",
+          "nl": "CT2 [[flow]] boven [[level]] W gedurende [[seconds]] s"
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
+          }
+        ]
+      },
+      {
+        "id": "meter_reading_health",
+        "title": {
+          "en": "Direct CT1 reporting changed",
+          "de": "Direkte CT1-Meldung geändert",
+          "nl": "Directe CT1-meting gewijzigd"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "type": "dropdown",
+            "name": "change",
+            "title": {
+              "en": "Status",
+              "de": "Status",
+              "nl": "Status"
+            },
+            "values": [
+              {
+                "id": "lost",
+                "title": {
+                  "en": "lost",
+                  "de": "ausgefallen",
+                  "nl": "weggevallen"
+                }
+              },
+              {
+                "id": "recovered",
+                "title": {
+                  "en": "restored",
+                  "de": "wieder verfügbar",
+                  "nl": "hersteld"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "seconds",
+            "title": {
+              "en": "Duration (s)",
+              "de": "Dauer (s)",
+              "nl": "Duur (s)"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Direct CT1 [[change]] after [[seconds]] s",
+          "de": "Direkte CT1-Messung nach [[seconds]] s [[change]]",
+          "nl": "Directe CT1-meting [[change]] na [[seconds]] s"
+        },
+        "hint": {
+          "en": "Reports recovery only after an observed gap of this length.",
+          "de": "Meldet die Rückkehr erst nach einer beobachteten Lücke dieser Länge.",
+          "nl": "Meldt herstel pas na een gemeten onderbreking van deze duur."
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "string",
+            "example": "lost"
+          }
+        ]
+      },
+      {
+        "id": "meter_source_changed",
+        "title": {
+          "en": "Grid power switched source",
+          "de": "Quelle der Netzleistung gewechselt",
+          "nl": "Bron van netvermogen gewisseld"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "string",
+            "example": "direct"
+          }
+        ]
+      },
+      {
         "id": "operating_mode_changed",
         "title": {
           "en": "Operating mode changed",
@@ -936,6 +1355,143 @@
         ]
       },
       {
+        "id": "solar_generation_held",
+        "title": {
+          "en": "Solar stays above or below a level",
+          "de": "Solarleistung bleibt über oder unter einem Wert",
+          "nl": "Zonnevermogen blijft boven of onder een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Comparison",
+              "de": "Vergleich",
+              "nl": "Vergelijking"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "seconds",
+            "title": {
+              "en": "Duration (s)",
+              "de": "Dauer (s)",
+              "nl": "Duur (s)"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Solar [[direction]] [[level]] W for [[seconds]] s",
+          "de": "Solarleistung [[direction]] [[level]] W für [[seconds]] s",
+          "nl": "Zonnevermogen [[direction]] [[level]] W gedurende [[seconds]] s"
+        },
+        "hint": {
+          "en": "Below 0 W means a verified zero. Missing data never counts as zero.",
+          "de": "Unter 0 W bedeutet gemessene 0 W. Fehlende Daten zählen nie als null.",
+          "nl": "Onder 0 W betekent gemeten nul. Ontbrekende gegevens tellen nooit als nul."
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
+          }
+        ]
+      },
+      {
+        "id": "solar_observed_today",
+        "title": {
+          "en": "Observed generation passes a daily level",
+          "de": "Gemessener Tagesertrag überschreitet einen Wert",
+          "nl": "Gemeten dagopbrengst passeert een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Energy (kWh)",
+              "de": "Energie (kWh)",
+              "nl": "Energie (kWh)"
+            },
+            "min": 0,
+            "max": 10000,
+            "step": 0.001
+          }
+        ],
+        "titleFormatted": {
+          "en": "Observed today exceeds [[level]] kWh",
+          "de": "Heute gemessen über [[level]] kWh",
+          "nl": "Vandaag gemeten boven [[level]] kWh"
+        },
+        "hint": {
+          "en": "Only the increase observed today since monitoring started. Restarts and source changes start a new baseline.",
+          "de": "Nur der heute seit Messbeginn beobachtete Zuwachs. Neustart oder Quellenwechsel setzt den Startwert neu.",
+          "nl": "Alleen de gemeten toename vandaag sinds de start. Herstart of bronwisseling geeft een nieuw beginpunt."
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
+          }
+        ]
+      },
+      {
         "id": "solar_power_changed",
         "title": {
           "en": "Solar power changed",
@@ -964,6 +1520,143 @@
               "nl": "Zonnevermogen"
             },
             "example": 450
+          }
+        ]
+      },
+      {
+        "id": "solar_reporting_health",
+        "title": {
+          "en": "Solar reporting changed",
+          "de": "Solarmeldung geändert",
+          "nl": "Zonnemeting gewijzigd"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "dropdown",
+            "name": "change",
+            "title": {
+              "en": "Status",
+              "de": "Status",
+              "nl": "Status"
+            },
+            "values": [
+              {
+                "id": "lost",
+                "title": {
+                  "en": "lost",
+                  "de": "ausgefallen",
+                  "nl": "weggevallen"
+                }
+              },
+              {
+                "id": "recovered",
+                "title": {
+                  "en": "restored",
+                  "de": "wieder verfügbar",
+                  "nl": "hersteld"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "seconds",
+            "title": {
+              "en": "Duration (s)",
+              "de": "Dauer (s)",
+              "nl": "Duur (s)"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Solar readings [[change]] after [[seconds]] s",
+          "de": "Solarwerte nach [[seconds]] s [[change]]",
+          "nl": "Zonnemeting [[change]] na [[seconds]] s"
+        },
+        "hint": {
+          "en": "Reports recovery only after an observed gap of this length.",
+          "de": "Meldet die Rückkehr erst nach einer beobachteten Lücke dieser Länge.",
+          "nl": "Meldt herstel pas na een gemeten onderbreking van deze duur."
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "string",
+            "example": "lost"
+          }
+        ]
+      },
+      {
+        "id": "solar_surplus_held",
+        "title": {
+          "en": "Solar surplus stays above a level",
+          "de": "Solarüberschuss bleibt über einem Wert",
+          "nl": "Zonneoverschot blijft boven een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "seconds",
+            "title": {
+              "en": "Duration (s)",
+              "de": "Dauer (s)",
+              "nl": "Duur (s)"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Surplus above [[level]] W for [[seconds]] s",
+          "de": "Überschuss über [[level]] W für [[seconds]] s",
+          "nl": "Overschot boven [[level]] W gedurende [[seconds]] s"
+        },
+        "hint": {
+          "en": "Estimated from matching system readings and limited to export. Battery discharge is excluded.",
+          "de": "Schätzung aus zeitgleichen Systemwerten, begrenzt auf Einspeisung. Keine Batterieentladung.",
+          "nl": "Schatting op basis van gelijktijdige systeemwaarden, beperkt tot teruglevering. Ontladen telt niet mee."
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
           }
         ]
       },
@@ -1498,9 +2191,232 @@
           "de": "Verwendet die Batterie der einzelnen STREAM Ultra X oder STREAM AC Pro Einheit.",
           "nl": "Gebruikt de batterij van de afzonderlijke STREAM Ultra X of STREAM AC Pro."
         }
+      },
+      {
+        "id": "tariff_window_entered",
+        "title": {
+          "en": "Current tariff crossed a level",
+          "de": "Aktueller Tarif passiert eine Schwelle",
+          "nl": "Huidig tarief passeert een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream"
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Comparison",
+              "de": "Vergleich",
+              "nl": "Vergelijking"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Price",
+              "de": "Preis",
+              "nl": "Prijs"
+            },
+            "min": -100000,
+            "max": 100000,
+            "step": 0.0001
+          }
+        ],
+        "titleFormatted": {
+          "en": "Current price goes [[direction]] [[level]] per kWh",
+          "de": "Aktueller Preis geht [[direction]] [[level]] je kWh",
+          "nl": "Huidige prijs gaat [[direction]] [[level]] per kWh"
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "number",
+            "example": 10
+          }
+        ]
       }
     ],
     "conditions": [
+      {
+        "id": "battery_covers_demand",
+        "title": {
+          "en": "Stored energy covers a load",
+          "de": "Energie reicht für eine Last",
+          "nl": "Energie dekt een belasting"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          },
+          {
+            "type": "number",
+            "name": "watts",
+            "title": {
+              "en": "Load (W)",
+              "de": "Last (W)",
+              "nl": "Belasting (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "title": {
+              "en": "Minutes",
+              "de": "Minuten",
+              "nl": "Minuten"
+            },
+            "min": 1,
+            "max": 1440,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "efficiency",
+            "title": {
+              "en": "Efficiency (%)",
+              "de": "Wirkungsgrad (%)",
+              "nl": "Rendement (%)"
+            },
+            "min": 1,
+            "max": 100,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Enough energy for [[watts]] W for [[minutes]] min at [[efficiency]]%",
+          "de": "Energie reicht für [[watts]] W für [[minutes]] min bei [[efficiency]] %",
+          "nl": "Genoeg energie voor [[watts]] W gedurende [[minutes]] min bij [[efficiency]]%"
+        },
+        "hint": {
+          "en": "Requires installed capacity and current system limits. Estimates energy, not maximum power.",
+          "de": "Benötigt installierte Kapazität und aktuelle Systemgrenzen. Schätzt die Energie, nicht die Höchstleistung.",
+          "nl": "Vereist ingestelde capaciteit en actuele systeemlimieten. Schat energie, geen piekvermogen."
+        }
+      },
+      {
+        "id": "battery_energy_available",
+        "title": {
+          "en": "Estimated energy is above or below a level",
+          "de": "Geschätzte Energie über oder unter einer Schwelle",
+          "nl": "Geschatte energie boven of onder een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          },
+          {
+            "type": "dropdown",
+            "name": "metric",
+            "title": {
+              "en": "Estimate",
+              "de": "Schätzung",
+              "nl": "Schatting"
+            },
+            "values": [
+              {
+                "id": "usable",
+                "title": {
+                  "en": "usable energy",
+                  "de": "Nutzenergie",
+                  "nl": "bruikbare energie"
+                }
+              },
+              {
+                "id": "space",
+                "title": {
+                  "en": "charging room",
+                  "de": "freie Kapazität",
+                  "nl": "laadruimte"
+                }
+              }
+            ]
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Comparison",
+              "de": "Vergleich",
+              "nl": "Vergelijking"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Energy (kWh)",
+              "de": "Energie (kWh)",
+              "nl": "Energie (kWh)"
+            },
+            "min": 0,
+            "max": 200,
+            "step": 0.001
+          }
+        ],
+        "titleFormatted": {
+          "en": "Estimated [[metric]] is [[direction]] [[level]] kWh",
+          "de": "Geschätzte [[metric]] ist [[direction]] [[level]] kWh",
+          "nl": "Geschatte [[metric]] is [[direction]] [[level]] kWh"
+        },
+        "hint": {
+          "en": "Requires installed capacity and current system limits. Estimates energy, not maximum power.",
+          "de": "Benötigt installierte Kapazität und aktuelle Systemgrenzen. Schätzt die Energie, nicht die Höchstleistung.",
+          "nl": "Vereist ingestelde capaciteit en actuele systeemlimieten. Schat energie, geen piekvermogen."
+        }
+      },
       {
         "id": "battery_soc",
         "title": {
@@ -1924,6 +2840,134 @@
         }
       },
       {
+        "id": "meter_circuit_power",
+        "title": {
+          "en": "Circuit power is above or below a level",
+          "de": "Stromkreisleistung ist über oder unter einem Wert",
+          "nl": "Circuitvermogen is boven of onder een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "type": "dropdown",
+            "name": "channel",
+            "title": {
+              "en": "Circuit",
+              "de": "Stromkreis",
+              "nl": "Circuit"
+            },
+            "values": [
+              {
+                "id": "ct1",
+                "title": {
+                  "en": "CT1",
+                  "de": "CT1",
+                  "nl": "CT1"
+                }
+              },
+              {
+                "id": "ct2",
+                "title": {
+                  "en": "CT2",
+                  "de": "CT2",
+                  "nl": "CT2"
+                }
+              }
+            ]
+          },
+          {
+            "type": "dropdown",
+            "name": "flow",
+            "title": {
+              "en": "Direction",
+              "de": "Richtung",
+              "nl": "Richting"
+            },
+            "values": [
+              {
+                "id": "import",
+                "title": {
+                  "en": "import",
+                  "de": "Bezug",
+                  "nl": "afname"
+                }
+              },
+              {
+                "id": "export",
+                "title": {
+                  "en": "export",
+                  "de": "Einspeisung",
+                  "nl": "teruglevering"
+                }
+              }
+            ]
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Comparison",
+              "de": "Vergleich",
+              "nl": "Vergelijking"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "[[channel]] [[flow]] is [[direction]] [[level]] W",
+          "de": "[[channel]] [[flow]] ist [[direction]] [[level]] W",
+          "nl": "[[channel]] [[flow]] is [[direction]] [[level]] W"
+        }
+      },
+      {
+        "id": "meter_direct_current",
+        "title": {
+          "en": "Direct CT1 is current",
+          "de": "Direkte CT1-Messung ist aktuell",
+          "nl": "Directe CT1-meting is actueel"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          }
+        ]
+      },
+      {
         "id": "operating_mode_is",
         "title": {
           "en": "Reported operating mode !{{is|is not}}",
@@ -2188,6 +3232,58 @@
         }
       },
       {
+        "id": "solar_generation_current",
+        "title": {
+          "en": "Solar readings are current",
+          "de": "Solarmessungen sind aktuell",
+          "nl": "Zonnemetingen zijn actueel"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          }
+        ]
+      },
+      {
+        "id": "solar_observed_above",
+        "title": {
+          "en": "Observed generation exceeds a daily level",
+          "de": "Gemessener Tagesertrag über einem Wert",
+          "nl": "Gemeten dagopbrengst boven een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Energy (kWh)",
+              "de": "Energie (kWh)",
+              "nl": "Energie (kWh)"
+            },
+            "min": 0,
+            "max": 10000,
+            "step": 0.001
+          }
+        ],
+        "titleFormatted": {
+          "en": "Observed today above [[level]] kWh",
+          "de": "Heute gemessen über [[level]] kWh",
+          "nl": "Vandaag gemeten boven [[level]] kWh"
+        },
+        "hint": {
+          "en": "Only the increase observed today since monitoring started. Restarts and source changes start a new baseline.",
+          "de": "Nur der heute seit Messbeginn beobachtete Zuwachs. Neustart oder Quellenwechsel setzt den Startwert neu.",
+          "nl": "Alleen de gemeten toename vandaag sinds de start. Herstart of bronwisseling geeft een nieuw beginpunt."
+        }
+      },
+      {
         "id": "solar_power_above",
         "title": {
           "en": "Solar power !{{is|is not}} above",
@@ -2269,6 +3365,43 @@
           "en": "Requires a recent matching observation. Unknown, stale or failed readings stop evaluation, including inversion; they are not treated as zero.",
           "de": "Erfordert eine aktuelle passende Beobachtung. Unbekannte, veraltete oder fehlgeschlagene Werte stoppen auch die umgekehrte Bedingung und werden nicht als null behandelt.",
           "nl": "Vereist een recente passende waarneming. Onbekende, verouderde of mislukte waarden stoppen ook de omgekeerde voorwaarde en worden niet als nul behandeld."
+        }
+      },
+      {
+        "id": "solar_surplus_above",
+        "title": {
+          "en": "Estimated Solar surplus exceeds a level",
+          "de": "Geschätzter Solarüberschuss über einem Wert",
+          "nl": "Geschat zonneoverschot boven een grens"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Surplus above [[level]] W",
+          "de": "Überschuss über [[level]] W",
+          "nl": "Overschot boven [[level]] W"
+        },
+        "hint": {
+          "en": "Estimated from matching system readings and limited to export. Battery discharge is excluded.",
+          "de": "Schätzung aus zeitgleichen Systemwerten, begrenzt auf Einspeisung. Keine Batterieentladung.",
+          "nl": "Schatting op basis van gelijktijdige systeemwaarden, beperkt tot teruglevering. Ontladen telt niet mee."
         }
       },
       {
@@ -2682,6 +3815,74 @@
           "en": "[[source]] has a current [[field]] reading",
           "de": "[[source]] liefert einen aktuellen Wert für [[field]]",
           "nl": "[[source]] heeft een actuele meting voor [[field]]"
+        }
+      },
+      {
+        "id": "tariff_margin_positive",
+        "title": {
+          "en": "The tariff saving exceeds a margin",
+          "de": "Tarifersparnis über einer Marge",
+          "nl": "Tariefbesparing boven een marge"
+        },
+        "args": [
+          {
+            "type": "number",
+            "name": "cost",
+            "title": {
+              "en": "Cost now",
+              "de": "Preis jetzt",
+              "nl": "Prijs nu"
+            },
+            "min": -100000,
+            "max": 100000,
+            "step": 0.0001
+          },
+          {
+            "type": "number",
+            "name": "future",
+            "title": {
+              "en": "Later price",
+              "de": "Späterer Preis",
+              "nl": "Latere prijs"
+            },
+            "min": -100000,
+            "max": 100000,
+            "step": 0.0001
+          },
+          {
+            "type": "number",
+            "name": "efficiency",
+            "title": {
+              "en": "Efficiency (%)",
+              "de": "Wirkungsgrad (%)",
+              "nl": "Rendement (%)"
+            },
+            "min": 1,
+            "max": 100,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "margin",
+            "title": {
+              "en": "Margin",
+              "de": "Marge",
+              "nl": "Marge"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 0.0001
+          }
+        ],
+        "titleFormatted": {
+          "en": "Buying at [[cost]] instead of [[future]] saves over [[margin]] at [[efficiency]]%",
+          "de": "Einkauf zu [[cost]] statt [[future]] spart über [[margin]] bei [[efficiency]] %",
+          "nl": "Inkopen tegen [[cost]] in plaats van [[future]] bespaart meer dan [[margin]] bij [[efficiency]]%"
+        },
+        "hint": {
+          "en": "Use the same price unit per kWh for both rates and the margin.",
+          "de": "Beide Preise und Marge in derselben Einheit je kWh angeben.",
+          "nl": "Gebruik dezelfde prijseenheid per kWh voor beide tarieven en de marge."
         }
       }
     ],
@@ -4812,9 +6013,9 @@
           "min": 0.1,
           "max": 200,
           "hint": {
-            "en": "Optional total usable capacity of all batteries in this installation. EcoFlow's public API does not report this reliably. Used only for this app’s widget stored-energy and runtime estimates; does not configure the capacity shown by Homey Energy.",
-            "de": "Optionale nutzbare Gesamtkapazität aller Batterien dieser Anlage. Die öffentliche EcoFlow-API meldet sie nicht zuverlässig. Nur für die Speicherenergie- und Laufzeitschätzungen der App-Widgets; konfiguriert nicht die in Homey Energy angezeigte Kapazität.",
-            "nl": "Optionele totale bruikbare capaciteit van alle batterijen in deze installatie. De openbare EcoFlow-API meldt dit niet betrouwbaar. Alleen voor schattingen van opgeslagen energie en looptijd in de app-widgets; stelt de capaciteit in Homey Energy niet in."
+            "en": "Total capacity of this installation for widget and Flow estimates. Homey Energy is unchanged.",
+            "de": "Gesamtkapazität dieser Anlage für Widget- und Flow-Schätzungen. Homey Energy bleibt unverändert.",
+            "nl": "Totale capaciteit van deze installatie voor schattingen in widgets en Flows. Homey Energy blijft gelijk."
           }
         },
         {
@@ -5041,14 +6242,29 @@
           "type": "checkbox",
           "value": false,
           "label": {
-            "en": "Use local readings in the Energy Flow widget",
-            "de": "Lokale Werte im Energiefluss-Widget verwenden",
-            "nl": "Lokale waarden in de energiestroomwidget gebruiken"
+            "en": "Enable read-only local monitoring",
+            "de": "Lokale Überwachung aktivieren (nur Lesen)",
+            "nl": "Lokale metingen inschakelen (alleen lezen)"
           },
           "hint": {
             "en": "Reads the system every 10 seconds for the widget and local status Flows. In EcoFlow use Third-Party Control → Modbus TCP → View only. Keep Cloud mode. Homey Energy and battery operation are unchanged.",
             "de": "Liest alle 10 Sekunden für das Widget und lokale Status-Flows. In EcoFlow unter Drittanbietersteuerung Modbus TCP mit Lesezugriff nutzen. Cloud-Modus beibehalten. Homey Energy und Batteriebetrieb bleiben unverändert.",
             "nl": "Leest elke 10 seconden voor de widget en lokale status-Flows. Gebruik in EcoFlow Bediening door derden → Modbus TCP → Alleen bekijken. Houd de cloudmodus aan. Homey Energy en batterijwerking blijven ongewijzigd."
+          }
+        },
+        {
+          "id": "local_widget_cloud_only",
+          "type": "checkbox",
+          "value": false,
+          "label": {
+            "en": "Always use cloud readings in the Energy Flow widget",
+            "de": "Energiefluss-Widget immer mit Cloud-Werten",
+            "nl": "Altijd cloudgegevens in de energiestroomwidget"
+          },
+          "hint": {
+            "en": "Local monitoring and alerts can stay on. This only changes the widget.",
+            "de": "Lokale Überwachung und Meldungen bleiben möglich. Nur das Widget ist betroffen.",
+            "nl": "Lokale metingen en meldingen blijven mogelijk. Dit wijzigt alleen de widget."
           }
         },
         {
@@ -5077,9 +6293,9 @@
           "min": 0.1,
           "max": 200,
           "hint": {
-            "en": "Optional total usable capacity of all batteries in this installation. Used only for this app’s widget stored-energy and runtime estimates; does not configure the capacity shown by Homey Energy.",
-            "de": "Optionale nutzbare Gesamtkapazität aller Batterien dieser Anlage. Nur für die Speicherenergie- und Laufzeitschätzungen der App-Widgets; konfiguriert nicht die in Homey Energy angezeigte Kapazität.",
-            "nl": "Optionele totale bruikbare capaciteit van alle batterijen in deze installatie. Alleen voor schattingen van opgeslagen energie en looptijd in de app-widgets; stelt de capaciteit in Homey Energy niet in."
+            "en": "Total capacity of this installation for widget and Flow estimates. Homey Energy is unchanged.",
+            "de": "Gesamtkapazität dieser Anlage für Widget- und Flow-Schätzungen. Homey Energy bleibt unverändert.",
+            "nl": "Totale capaciteit van deze installatie voor schattingen in widgets en Flows. Homey Energy blijft gelijk."
           }
         },
         {
@@ -6359,6 +7575,30 @@
       },
       "id": "stream_battery_plan"
     },
+    "stream_energy_summary": {
+      "name": {
+        "en": "STREAM Available Energy",
+        "de": "STREAM-Energievorrat",
+        "nl": "STREAM-beschikbare energie"
+      },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "class": "battery",
+          "capabilities": "measure_power"
+        }
+      },
+      "settings": [],
+      "height": 222,
+      "api": {
+        "getSummary": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "stream_energy_summary"
+    },
     "stream_flow": {
       "name": {
         "en": "STREAM Energy Flow",
@@ -6423,6 +7663,30 @@
         }
       },
       "id": "stream_solar_forecast"
+    },
+    "stream_system_health": {
+      "name": {
+        "en": "STREAM Reading Health",
+        "de": "STREAM-Messstatus",
+        "nl": "STREAM-meetstatus"
+      },
+      "devices": {
+        "type": "app",
+        "singular": true,
+        "filter": {
+          "class": "battery",
+          "capabilities": "measure_power"
+        }
+      },
+      "settings": [],
+      "height": 222,
+      "api": {
+        "getSummary": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "stream_system_health"
     },
     "stream_tariff_opportunity": {
       "name": {

@@ -2,6 +2,7 @@
 
 import Homey from 'homey';
 import { createHash, randomUUID } from 'crypto';
+import { registerEnergyCards } from './lib/energyFlows';
 import { systemTriggers } from './lib/streamSystemAlerts';
 import { houseInstallationSnapshot } from './lib/houseInstallationSnapshot';
 import { houseReserveFrame, freshReserveSnapshot, assertHouseNoDischarge } from './lib/houseReserveControl';
@@ -127,6 +128,7 @@ module.exports = class EcoFlowApp extends Homey.App {
           }
         });
       }
+      registerEnergyCards(this.homey);
     }
     this.homey.settings.on('set', this.settingsHandler);
     // Removing the app-connected STREAM account is an 'unset', not a 'set' — the

@@ -1,5 +1,10 @@
 'use strict';
 
+import { EnergyWatch, View } from '../../lib/energyFlows';
+import { Sample, spareSolar, withCapacity } from '../../lib/energyAdvice';
+import {
+  LEGACY_FLOW_TTL_MS, LegacyFlowReadings, assertLegacyThreshold, legacyFlowValueValid,
+} from '../../lib/legacyFlowReadings';
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { reconcileStreamQuota } from '../../lib/streamQuotaReconciliation';
 import { mapStreamQuota } from '../../lib/streamMapping';
@@ -25,7 +30,6 @@ import { REPORTING_CAPABILITIES, ReportingObservation } from '../../lib/streamRe
 import { ReporterTimeline } from '../../lib/reporterTimeline';
 import { StreamCounterContinuity } from '../../lib/streamDiagnosticChecks';
 import { StreamLimitObservations } from '../../lib/streamLimitDiagnostics';
-import { LegacyFlowReadings, assertLegacyThreshold, legacyFlowValueValid } from '../../lib/legacyFlowReadings';
 import { ForecastFlowReadings, localForecastDay, sameForecastZone } from '../../lib/forecastFlowReadings';
 import {
   MONITORING_TRIAL_SETTING, MONITORING_TRIAL_STORE, MONITORING_TICK_MS, MONITORING_RESOLVE_MS,
@@ -662,6 +666,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
   }
 
   protected async onReady(): Promise<void> {
+    this.energyWatch.start('battery', 'legacy');
     this.legacyFlowReadings = new LegacyFlowReadings();
     this.forecastFlowReadings = new ForecastFlowReadings();
     this.forecastGeneration += 1;
@@ -1491,6 +1496,47 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
   }
 
   /** Same-system comparison only. This cannot supply watts to a Solar meter. */
+  readonly energyWatch = new EnergyWatch(this, (now) => this.energyInputs(now));
+
+  energyReporter(_now: number) {
+    return this.aggregateBound && !this.aggregateIdentityConflict && !this.monitoringEnabled && !this.monitoringRollbackPending
+      && this.mainSn && this.mainSn === this.aggregateVerifiedMain && this.mainSn === this.energySourceSn
+      && !this.isShuttingDown() && !this.controlStopped ? this.mainSn : undefined;
+  }
+
+  private input(cap: string) {
+    this.assertFlowReadings('installation', [cap]);
+    const at = this.legacyFlowReadings.verifiedReceipt(cap, (key) => this.getCapabilityValue(key));
+    return {
+      at, value: this.getCapabilityValue(cap) as number, until: at + LEGACY_FLOW_TTL_MS, epoch: this.legacyFlowReadings,
+    };
+  }
+
+  surplusReading(main: string, pv: Sample, now: number) {
+    if (!main || main !== this.energyReporter(now)) return undefined;
+    return spareSolar(pv, this.input('measure_power.load'), this.input('measure_power.grid'), this.input('measure_power'), now);
+  }
+
+  private energyInputs(now: number): View {
+    if (!this.energyReporter(now) || !this.getAvailable()) return {};
+    const v: View = {};
+    for (const [key, cap] of [
+      ['charge', 'measure_battery'], ['reserve', 'backup_reserve_soc'], ['ceiling', 'charge_limit'],
+      ['floor', 'discharge_limit'], ['power', 'measure_power'],
+    ] as const) {
+      try {
+        v[key] = this.input(cap);
+      } catch { /* Keep independently verified fields. */ }
+    }
+    const price = this.getCapabilityValue('tariff_price_now');
+    if (currentPriceIsFresh(price, this.priceUpdatedAt)) {
+      v.price = {
+        value: price, at: this.priceUpdatedAt, until: this.priceUpdatedAt + 5400000, epoch: this.legacyFlowReadings,
+      };
+    }
+    return withCapacity(v, this.getSetting('installed_capacity_kwh'), now);
+  }
+
   solarTrackingReference(main: string) {
     if (!this.aggregateBound || this.aggregateIdentityConflict || this.monitoringEnabled
       || this.mainSn !== main || this.aggregateVerifiedMain !== main || this.energySourceSn !== main) return null;
@@ -1541,6 +1587,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
       throw new Error('Electricity price update interrupted; send a fresh price for the current session and unit.');
     }
     this.priceUpdatedAt = Date.now();
+    this.energyWatch.tick();
   }
 
   priceIs(direction: 'above' | 'below', threshold: number): boolean {
@@ -1724,6 +1771,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
   }
 
   protected async onTeardown(): Promise<void> {
+    this.energyWatch.stop();
     this.lastEnergyTs = 0;
     this.legacyFlowReadings = new LegacyFlowReadings();
     this.forecastGeneration += 1;

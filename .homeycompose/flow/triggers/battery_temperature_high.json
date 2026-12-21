@@ -1,0 +1,44 @@
+{
+  "id": "battery_temperature_high",
+  "title": {
+    "en": "Battery temperature rose above a level",
+    "de": "Batterietemperatur überschreitet eine Schwelle",
+    "nl": "Batterijtemperatuur stijgt boven een grens"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Temperature (°C)",
+        "de": "Temperatur (°C)",
+        "nl": "Temperatuur (°C)"
+      },
+      "min": -40,
+      "max": 100,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Battery warmer than [[level]] °C",
+    "de": "Batterie wärmer als [[level]] °C",
+    "nl": "Batterij warmer dan [[level]] °C"
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "number",
+      "example": 10
+    }
+  ]
+}

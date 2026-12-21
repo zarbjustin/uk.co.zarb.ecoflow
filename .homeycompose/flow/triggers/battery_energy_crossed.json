@@ -1,0 +1,103 @@
+{
+  "id": "battery_energy_crossed",
+  "title": {
+    "en": "Estimated battery energy crossed a level",
+    "de": "Geschätzte Batterieenergie hat eine Schwelle passiert",
+    "nl": "Geschatte batterij-energie passeert een grens"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream|stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "metric",
+      "title": {
+        "en": "Estimate",
+        "de": "Schätzung",
+        "nl": "Schatting"
+      },
+      "values": [
+        {
+          "id": "usable",
+          "title": {
+            "en": "usable energy",
+            "de": "Nutzenergie",
+            "nl": "bruikbare energie"
+          }
+        },
+        {
+          "id": "space",
+          "title": {
+            "en": "charging room",
+            "de": "freie Kapazität",
+            "nl": "laadruimte"
+          }
+        }
+      ]
+    },
+    {
+      "type": "dropdown",
+      "name": "direction",
+      "title": {
+        "en": "Comparison",
+        "de": "Vergleich",
+        "nl": "Vergelijking"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "above",
+            "de": "über",
+            "nl": "boven"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "below",
+            "de": "unter",
+            "nl": "onder"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Energy (kWh)",
+        "de": "Energie (kWh)",
+        "nl": "Energie (kWh)"
+      },
+      "min": 0,
+      "max": 200,
+      "step": 0.001
+    }
+  ],
+  "titleFormatted": {
+    "en": "Estimated [[metric]] goes [[direction]] [[level]] kWh",
+    "de": "Geschätzte [[metric]] geht [[direction]] [[level]] kWh",
+    "nl": "Geschatte [[metric]] gaat [[direction]] [[level]] kWh"
+  },
+  "hint": {
+    "en": "Requires installed capacity and current system limits. Estimates energy, not maximum power.",
+    "de": "Benötigt installierte Kapazität und aktuelle Systemgrenzen. Schätzt die Energie, nicht die Höchstleistung.",
+    "nl": "Vereist ingestelde capaciteit en actuele systeemlimieten. Schat energie, geen piekvermogen."
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "number",
+      "example": 10
+    }
+  ]
+}

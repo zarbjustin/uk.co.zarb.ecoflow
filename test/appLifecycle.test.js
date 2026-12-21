@@ -129,7 +129,8 @@ test('5000 read-only conditions route to fresh device observations, not a contro
   assert.deepEqual([...listeners.keys()], ['smartmeter_grid_power_above', 'stream_5000_mode_is', 'stream_5000_reserve_enabled',
     'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', 'stream_5000_reading_current',
     'stream_5000_system_source', 'stream_5000_system_activity', 'stream_5000_system_soc',
-    'coordination_readings_current', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_circuit_power_sustained']);
+    'coordination_readings_current', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_circuit_power_sustained',
+    'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive']);
   const device = {
     systemFeedInLimitEnabled: async () => false,
     systemReserveAtLeast: async percent => percent === 0,

@@ -1,0 +1,76 @@
+{
+  "id": "solar_reporting_health",
+  "title": {
+    "en": "Solar reporting changed",
+    "de": "Solarmeldung geändert",
+    "nl": "Zonnemeting gewijzigd"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    },
+    {
+      "type": "dropdown",
+      "name": "change",
+      "title": {
+        "en": "Status",
+        "de": "Status",
+        "nl": "Status"
+      },
+      "values": [
+        {
+          "id": "lost",
+          "title": {
+            "en": "lost",
+            "de": "ausgefallen",
+            "nl": "weggevallen"
+          }
+        },
+        {
+          "id": "recovered",
+          "title": {
+            "en": "restored",
+            "de": "wieder verfügbar",
+            "nl": "hersteld"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "seconds",
+      "title": {
+        "en": "Duration (s)",
+        "de": "Dauer (s)",
+        "nl": "Duur (s)"
+      },
+      "min": 1,
+      "max": 1800,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Solar readings [[change]] after [[seconds]] s",
+    "de": "Solarwerte nach [[seconds]] s [[change]]",
+    "nl": "Zonnemeting [[change]] na [[seconds]] s"
+  },
+  "hint": {
+    "en": "Reports recovery only after an observed gap of this length.",
+    "de": "Meldet die Rückkehr erst nach einer beobachteten Lücke dieser Länge.",
+    "nl": "Meldt herstel pas na een gemeten onderbreking van deze duur."
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "string",
+      "example": "lost"
+    }
+  ]
+}

@@ -1,6 +1,9 @@
 'use strict';
 
 import Homey from 'homey';
+import { CONFIGURATION_MAX_AGE_MS, Stream5000ConfigurationTracker } from './stream5000Configuration';
+import { EnergyWatch, View } from './energyFlows';
+import { Sample, spareSolar, withCapacity } from './energyAdvice';
 import type { BatteryInterval } from './stream5000CounterComparison';
 import {
   AlertDispatch, Field, Reading, Notify, SystemAlerts, validPercent,
@@ -30,7 +33,6 @@ import { hasOtherAppAuthDevices } from './appAuthConsumers';
 import { stream5000PhysicalCapabilityValues } from './stream5000Roles';
 import { EnergyAccountingDiagnostic, integrateTimedSignedPower, MAX_GAP_MS } from './energyIntegration';
 import { EnergyCheckpoint } from './EnergyCheckpoint';
-import { Stream5000ConfigurationTracker } from './stream5000Configuration';
 import { Stream5000CapabilityCandidates } from './stream5000Capabilities';
 import { Stream5000TimeObserver } from './stream5000TimeObserver';
 import type { Stream5000OfficialSocSample } from './stream5000OfficialSoc';
@@ -192,6 +194,97 @@ export class Stream5000UnitDevice extends Homey.Device {
   /** Translate protocol capabilities into the public capabilities for this device role. */
   protected capabilityValuesForRole(values: Stream5000CapabilityValues): Stream5000CapabilityValues {
     return values;
+  }
+
+  readonly energyWatch = new EnergyWatch(this, (now) => this.energyInputs(now));
+
+  energyReporter(now: number) {
+    if (this.isStopped() || !this.isEnergyAggregate() || !this.getAvailable() || this.subscriptionState !== 'active'
+      || this.subscribedSn !== this.getData().sn) return undefined;
+    const anchored = this.getData().sn;
+    const cloud = freshMain(getApp(this.homey)?.latestStream5000Report?.(anchored), now);
+    const solar = selectedSolar(this.homey, anchored, now);
+    if (solar && cloud && solar.main !== cloud) return undefined;
+    return solar?.main ?? cloud;
+  }
+
+  private input(cap: string, now: number): Sample | undefined {
+    const at = this.readingAges.appliedReceiptAt(cap);
+    const value = this.getCapabilityValue(cap);
+    if (at === null || at > now || this.readingAges.receivedReceiptAt(cap) !== at
+      || this.readingGenerations.get(cap) !== this.deliveryGeneration || this.applyingReadings.has(cap)
+      || [...this.pendingReadings.values()].some((b) => Object.prototype.hasOwnProperty.call(b.readings, cap))
+      || !Number.isFinite(value) || value !== this.lastValues[cap]) return undefined;
+    const until = at + stream5000ReadingLimitMs(cap, this.unavailableAfterMs());
+    if (now >= until) return undefined;
+    const diag = this.readingAges.snapshot(now, this.unavailableAfterMs())[cap] as { stale: boolean; applicationStatus: string } | undefined;
+    if (!diag || diag.stale !== false || diag.applicationStatus !== 'applied') return undefined;
+    return {
+      at, until, value, epoch: this.deliveryGeneration,
+    };
+  }
+
+  surplusReading(main: string, pv: Sample, now: number) {
+    if (!main || main !== this.energyReporter(now)) return undefined;
+    const load = this.input('measure_power.load', now);
+    const grid = this.input('measure_power.grid', now);
+    const power = this.input('measure_power', now);
+    return load && grid && power && spareSolar(pv, load, grid, power, now);
+  }
+
+  private energyInputs(now: number): View {
+    if (this.isStopped() || !this.isEnergyAggregate() || !this.getAvailable() || this.subscriptionState !== 'active') return {};
+    const v: View = {
+      power: this.input('measure_power', now),
+      temperature: this.input('measure_temperature', now),
+      charge: this.officialSocEvidence ? undefined : this.input('measure_battery', now),
+    };
+    // A member's configuration can never describe an installation by itself.
+    const main = this.energyReporter(now);
+    const epoch = getApp(this.homey)?.stream5000OverviewEpoch?.();
+    if (!main || epoch === undefined) return v;
+    const settings = this.mainSettings(main, epoch, now, true);
+    if (!settings) return v;
+    const { values } = settings;
+    const number = (name: string, convert: (value: any) => number = (x) => x) => {
+      const row = values[name];
+      if (!row || row.stale !== false || row.ageSec === null || !Number.isFinite(row.ageSec)) return undefined;
+      const value = convert(row.value);
+      if (!Number.isFinite(value)) return undefined;
+      if (!row.at || row.at > now) return undefined;
+      return {
+        at: row.at, until: row.at + CONFIGURATION_MAX_AGE_MS, value, epoch: this.deliveryGeneration,
+      };
+    };
+    v.floor = number('minDischargeSocPct');
+    v.ceiling = number('maxChargeSocPct');
+    if (values.backupReserveEnabled?.stale === false) {
+      if (values.backupReserveEnabled.value === true) {
+        const enabled = number('backupReserveEnabled', () => 1);
+        const level = number('backupReservePct');
+        if (enabled && level) v.reserve = { ...level, until: Math.min(level.until, enabled.until) };
+      }
+      if (values.backupReserveEnabled.value === false) {
+        const disabled = number('backupReserveEnabled', () => 0);
+        return {
+          ...withCapacity({ ...v, reserve: disabled }, this.getSetting('installed_capacity_kwh'), now),
+          reserve: undefined,
+          mode: this.modeSample(settings, now),
+        };
+      }
+    }
+    v.mode = this.modeSample(settings, now);
+    return withCapacity(v, this.getSetting('installed_capacity_kwh'), now);
+  }
+
+  private modeSample(settings: ReturnType<Stream5000ConfigurationTracker['snapshot']>, now: number) {
+    const row = settings.values.mode;
+    const value = ['self_powered', 'intelligent_plus', 'custom'].indexOf(row?.value);
+    if (value < 0 || row.stale !== false || row.ageSec === null) return undefined;
+    if (!row.at || row.at > now) return undefined;
+    return {
+      value, at: row.at, until: row.at + CONFIGURATION_MAX_AGE_MS, epoch: this.deliveryGeneration,
+    };
   }
 
   private localSession?: LocalSession;
@@ -494,6 +587,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     await this.subscribe();
     if (this.isStopped()) return;
     if (this.isEnergyAggregate()) {
+      this.energyWatch.start('battery', 'system');
       this.localSession = new LocalSession(this, () => this.observeLocalHealth());
       try {
         this.localSession.resume();
@@ -1020,8 +1114,8 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   /** A member can anchor a Home Battery. Never take that member's limits as the system's. */
-  private mainSettings(main: string, epoch: number, now: number) {
-    if (main === this.getData().sn) return this.currentSettings(main, epoch, now);
+  private mainSettings(main: string, epoch: number, now: number, receipt = false) {
+    if (main === this.getData().sn) return this.currentSettings(main, epoch, now, receipt);
     const matches: Stream5000UnitDevice[] = [];
     for (const id of STREAM_5000_UNIT_DRIVER_IDS) {
       try {
@@ -1029,13 +1123,13 @@ export class Stream5000UnitDevice extends Homey.Device {
         matches.push(...units.filter((unit) => unit.getData().sn === main));
       } catch { /* The developer fields are still usable without an optional Unit Monitor. */ }
     }
-    return matches.length === 1 ? matches[0].currentSettings(main, epoch, now) : undefined;
+    return matches.length === 1 ? matches[0].currentSettings(main, epoch, now, receipt) : undefined;
   }
 
-  private currentSettings(main: string, epoch: number, now: number) {
+  private currentSettings(main: string, epoch: number, now: number, receipt = false) {
     if (this.subscribedSn !== main
       || this.subscriptionState !== 'active' || !this.getAvailable()) return undefined;
-    return this.configurationTracker?.snapshot(now, epoch);
+    return this.configurationTracker?.snapshot(now, epoch, receipt);
   }
 
   private async verifiedSystemSettings() {
@@ -1497,6 +1591,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   async onUninit(): Promise<void> {
+    this.energyWatch.stop();
     await this.teardown();
   }
 

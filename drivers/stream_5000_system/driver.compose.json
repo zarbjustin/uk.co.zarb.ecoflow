@@ -119,14 +119,29 @@
       "type": "checkbox",
       "value": false,
       "label": {
-        "en": "Use local readings in the Energy Flow widget",
-        "de": "Lokale Werte im Energiefluss-Widget verwenden",
-        "nl": "Lokale waarden in de energiestroomwidget gebruiken"
+        "en": "Enable read-only local monitoring",
+        "de": "Lokale Überwachung aktivieren (nur Lesen)",
+        "nl": "Lokale metingen inschakelen (alleen lezen)"
       },
       "hint": {
         "en": "Reads the system every 10 seconds for the widget and local status Flows. In EcoFlow use Third-Party Control → Modbus TCP → View only. Keep Cloud mode. Homey Energy and battery operation are unchanged.",
         "de": "Liest alle 10 Sekunden für das Widget und lokale Status-Flows. In EcoFlow unter Drittanbietersteuerung Modbus TCP mit Lesezugriff nutzen. Cloud-Modus beibehalten. Homey Energy und Batteriebetrieb bleiben unverändert.",
         "nl": "Leest elke 10 seconden voor de widget en lokale status-Flows. Gebruik in EcoFlow Bediening door derden → Modbus TCP → Alleen bekijken. Houd de cloudmodus aan. Homey Energy en batterijwerking blijven ongewijzigd."
+      }
+    },
+    {
+      "id": "local_widget_cloud_only",
+      "type": "checkbox",
+      "value": false,
+      "label": {
+        "en": "Always use cloud readings in the Energy Flow widget",
+        "de": "Energiefluss-Widget immer mit Cloud-Werten",
+        "nl": "Altijd cloudgegevens in de energiestroomwidget"
+      },
+      "hint": {
+        "en": "Local monitoring and alerts can stay on. This only changes the widget.",
+        "de": "Lokale Überwachung und Meldungen bleiben möglich. Nur das Widget ist betroffen.",
+        "nl": "Lokale metingen en meldingen blijven mogelijk. Dit wijzigt alleen de widget."
       }
     },
     {
@@ -155,9 +170,9 @@
       "min": 0.1,
       "max": 200,
       "hint": {
-        "en": "Optional total usable capacity of all batteries in this installation. Used only for this app’s widget stored-energy and runtime estimates; does not configure the capacity shown by Homey Energy.",
-        "de": "Optionale nutzbare Gesamtkapazität aller Batterien dieser Anlage. Nur für die Speicherenergie- und Laufzeitschätzungen der App-Widgets; konfiguriert nicht die in Homey Energy angezeigte Kapazität.",
-        "nl": "Optionele totale bruikbare capaciteit van alle batterijen in deze installatie. Alleen voor schattingen van opgeslagen energie en looptijd in de app-widgets; stelt de capaciteit in Homey Energy niet in."
+        "en": "Total capacity of this installation for widget and Flow estimates. Homey Energy is unchanged.",
+        "de": "Gesamtkapazität dieser Anlage für Widget- und Flow-Schätzungen. Homey Energy bleibt unverändert.",
+        "nl": "Totale capaciteit van deze installatie voor schattingen in widgets en Flows. Homey Energy blijft gelijk."
       }
     },
     {

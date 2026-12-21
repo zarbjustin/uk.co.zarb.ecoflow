@@ -1,0 +1,37 @@
+{
+  "id": "solar_surplus_above",
+  "title": {
+    "en": "Estimated Solar surplus exceeds a level",
+    "de": "Geschätzter Solarüberschuss über einem Wert",
+    "nl": "Geschat zonneoverschot boven een grens"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Surplus above [[level]] W",
+    "de": "Überschuss über [[level]] W",
+    "nl": "Overschot boven [[level]] W"
+  },
+  "hint": {
+    "en": "Estimated from matching system readings and limited to export. Battery discharge is excluded.",
+    "de": "Schätzung aus zeitgleichen Systemwerten, begrenzt auf Einspeisung. Keine Batterieentladung.",
+    "nl": "Schatting op basis van gelijktijdige systeemwaarden, beperkt tot teruglevering. Ontladen telt niet mee."
+  }
+}

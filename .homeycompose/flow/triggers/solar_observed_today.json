@@ -1,0 +1,49 @@
+{
+  "id": "solar_observed_today",
+  "title": {
+    "en": "Observed generation passes a daily level",
+    "de": "Gemessener Tagesertrag überschreitet einen Wert",
+    "nl": "Gemeten dagopbrengst passeert een grens"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Energy (kWh)",
+        "de": "Energie (kWh)",
+        "nl": "Energie (kWh)"
+      },
+      "min": 0,
+      "max": 10000,
+      "step": 0.001
+    }
+  ],
+  "titleFormatted": {
+    "en": "Observed today exceeds [[level]] kWh",
+    "de": "Heute gemessen über [[level]] kWh",
+    "nl": "Vandaag gemeten boven [[level]] kWh"
+  },
+  "hint": {
+    "en": "Only the increase observed today since monitoring started. Restarts and source changes start a new baseline.",
+    "de": "Nur der heute seit Messbeginn beobachtete Zuwachs. Neustart oder Quellenwechsel setzt den Startwert neu.",
+    "nl": "Alleen de gemeten toename vandaag sinds de start. Herstart of bronwisseling geeft een nieuw beginpunt."
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "number",
+      "example": 10
+    }
+  ]
+}

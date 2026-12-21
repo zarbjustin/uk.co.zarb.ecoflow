@@ -1,0 +1,76 @@
+{
+  "id": "meter_reading_health",
+  "title": {
+    "en": "Direct CT1 reporting changed",
+    "de": "Direkte CT1-Meldung geändert",
+    "nl": "Directe CT1-meting gewijzigd"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "type": "dropdown",
+      "name": "change",
+      "title": {
+        "en": "Status",
+        "de": "Status",
+        "nl": "Status"
+      },
+      "values": [
+        {
+          "id": "lost",
+          "title": {
+            "en": "lost",
+            "de": "ausgefallen",
+            "nl": "weggevallen"
+          }
+        },
+        {
+          "id": "recovered",
+          "title": {
+            "en": "restored",
+            "de": "wieder verfügbar",
+            "nl": "hersteld"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "seconds",
+      "title": {
+        "en": "Duration (s)",
+        "de": "Dauer (s)",
+        "nl": "Duur (s)"
+      },
+      "min": 1,
+      "max": 1800,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Direct CT1 [[change]] after [[seconds]] s",
+    "de": "Direkte CT1-Messung nach [[seconds]] s [[change]]",
+    "nl": "Directe CT1-meting [[change]] na [[seconds]] s"
+  },
+  "hint": {
+    "en": "Reports recovery only after an observed gap of this length.",
+    "de": "Meldet die Rückkehr erst nach einer beobachteten Lücke dieser Länge.",
+    "nl": "Meldt herstel pas na een gemeten onderbreking van deze duur."
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "string",
+      "example": "lost"
+    }
+  ]
+}
