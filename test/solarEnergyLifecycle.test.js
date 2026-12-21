@@ -512,6 +512,7 @@ test('solar teardown owns pending startup SDK and attribution work before a new 
 test('solar attribution maintenance is coalesced and cannot publish after teardown', async () => {
   const { device, timers } = harness({ generatedWh: 0 }, { meter_power: 0 });
   await device.onInit();
+  await device.attributionTask; // The startup lookup now runs alongside the first power read.
   const hold = deferred();
   let calls = 0;
   device.client.collectStreamUnits = async () => { calls += 1; await hold.promise; return []; };

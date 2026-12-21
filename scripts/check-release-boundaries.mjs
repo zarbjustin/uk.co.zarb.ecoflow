@@ -60,10 +60,12 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
     for (const capability of old.capabilities) assert(current.capabilities.includes(capability));
   }
   const unitTriggers = ['stream_unit_battery_level_crossed', 'stream_unit_charging_started', 'stream_unit_discharging_started'];
+  const systemAlerts = ['stream_5000_soc_crossed', 'stream_5000_activity_changed', 'stream_5000_freshness_changed', 'stream_5000_local_changed'];
+  const systemConditions = ['stream_5000_system_source', 'stream_5000_system_activity', 'stream_5000_system_soc'];
   const additions = {
-    triggers: ['coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers],
+    triggers: ['coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers, ...systemAlerts, 'stream_solar_tracking_lost'],
     conditions: ['coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current',
-      'stream_5000_reading_current', 'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least'],
+      'stream_5000_reading_current', 'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', ...systemConditions],
     actions: ['stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
   };
   for (const [kind, oldCards] of Object.entries(legacy.flow)) {
@@ -101,6 +103,24 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
   assert.deepEqual(contract(app.flow.conditions.find(card => card.id === 'stream_5000_reserve_at_least').args), [
     aggregate, { type: 'number', name: 'percent', min: 0, max: 100, step: 1 },
   ]);
+  const dropdown = (name, ...ids) => ({ name, type: 'dropdown', values: ids.map(id => ({ id })) });
+  const crossing = dropdown('direction', 'above', 'below');
+  const level = { name: 'level', type: 'number', min: 0, max: 100, step: 1 };
+  const activity = ['charging', 'discharging'];
+  const scoped = {
+    stream_5000_soc_crossed: [aggregate, crossing, { ...level, min: 1, max: 99 }],
+    stream_5000_activity_changed: [aggregate, dropdown('change', 'starts', 'stops'), dropdown('activity', ...activity)],
+    stream_5000_freshness_changed: [aggregate, dropdown('field', 'power', 'soc', 'state'), dropdown('change', 'stale', 'recovered')],
+    stream_5000_local_changed: [aggregate, dropdown('change', 'lost', 'recovered')],
+    stream_solar_tracking_lost: [{ ...aggregate, filter: 'driver_id=stream_solar' }],
+    stream_5000_system_soc: [aggregate, crossing, level],
+    stream_5000_system_activity: [aggregate, dropdown('activity', ...activity, 'idle')],
+    stream_5000_system_source: [aggregate, dropdown('source', 'local', 'app'), dropdown('field', 'power', 'soc')],
+  };
+  for (const [id, args] of Object.entries(scoped)) {
+    const kind = systemConditions.includes(id) ? 'conditions' : 'triggers';
+    assert.deepEqual(contract(app.flow[kind].find(card => card.id === id).args), args, id);
+  }
   for (const id of unitTriggers) {
     const unit = app.flow.triggers.find(card => card.id === id);
     const system = app.flow.triggers.find(card => card.id === id.slice('stream_unit_'.length));

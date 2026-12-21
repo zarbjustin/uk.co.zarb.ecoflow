@@ -911,7 +911,12 @@
     "delta": "Local minus cloud",
     "unaligned": "Readings too far apart",
     "battery": "Battery power",
-    "opposite": "Opposite directions"
+    "opposite": "Opposite directions",
+    "last": "Last successful local check",
+    "fallback": "Using cloud readings where available",
+    "partial": "Local and cloud readings",
+    "ago": "seconds ago",
+    "delayed": "Local readings delayed"
   },
   "local_support": {
     "title": "Check local Modbus support",

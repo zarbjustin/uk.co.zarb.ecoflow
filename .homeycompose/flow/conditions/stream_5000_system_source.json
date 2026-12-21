@@ -1,0 +1,79 @@
+{
+  "id": "stream_5000_system_source",
+  "title": {
+    "en": "System reading is current from a source",
+    "de": "Aktueller Systemwert aus einer Quelle",
+    "nl": "Actuele systeemmeting van een bron"
+  },
+  "hint": {
+    "en": "Checks freshness only. Local requires the Home Battery widget option. Fallback readings cannot satisfy a local check.",
+    "de": "Prüft nur die Aktualität. Lokal erfordert die Widget-Option des Heimspeichers. Ersatzwerte gelten nicht als lokal.",
+    "nl": "Controleert alleen de actualiteit. Lokaal vereist de widgetoptie van de thuisbatterij. Vervangende metingen tellen niet als lokaal."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "source",
+      "type": "dropdown",
+      "title": {
+        "en": "Source",
+        "de": "Quelle",
+        "nl": "Bron"
+      },
+      "values": [
+        {
+          "id": "local",
+          "title": {
+            "en": "Local Modbus",
+            "de": "Lokaler Modbus",
+            "nl": "Lokale Modbus"
+          }
+        },
+        {
+          "id": "app",
+          "title": {
+            "en": "EcoFlow app connection",
+            "de": "EcoFlow-App-Verbindung",
+            "nl": "EcoFlow-appverbinding"
+          }
+        }
+      ]
+    },
+    {
+      "name": "field",
+      "type": "dropdown",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "values": [
+        {
+          "id": "power",
+          "title": {
+            "en": "battery power",
+            "de": "Batterieleistung",
+            "nl": "batterijvermogen"
+          }
+        },
+        {
+          "id": "soc",
+          "title": {
+            "en": "charge level",
+            "de": "Ladestand",
+            "nl": "laadniveau"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "[[source]] has a current [[field]] reading",
+    "de": "[[source]] liefert einen aktuellen Wert für [[field]]",
+    "nl": "[[source]] heeft een actuele meting voor [[field]]"
+  }
+}

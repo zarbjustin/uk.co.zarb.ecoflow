@@ -124,9 +124,9 @@
         "nl": "Lokale waarden in de energiestroomwidget gebruiken"
       },
       "hint": {
-        "en": "Reads the linked system every 10 seconds. Enable Modbus TCP with View only in EcoFlow first. Leave Cloud mode on. Repair shows the source of each reading. Homey Energy and Flows stay unchanged.",
-        "de": "Liest das System alle 10 Sekunden. Zuerst Modbus TCP in EcoFlow mit reinem Lesezugriff aktivieren. Cloud-Modus beibehalten. Reparieren zeigt die Datenquellen. Homey Energy und Flows bleiben unverändert.",
-        "nl": "Leest het systeem elke 10 seconden. Zet eerst Modbus TCP in EcoFlow aan met alleen leesrechten. Houd de cloudmodus aan. Repareren toont de bron per waarde. Homey Energy en Flows blijven ongewijzigd."
+        "en": "Reads the system every 10 seconds for the widget and local status Flows. In EcoFlow use Third-Party Control → Modbus TCP → View only. Keep Cloud mode. Homey Energy and battery operation are unchanged.",
+        "de": "Liest alle 10 Sekunden für das Widget und lokale Status-Flows. In EcoFlow unter Drittanbietersteuerung Modbus TCP mit Lesezugriff nutzen. Cloud-Modus beibehalten. Homey Energy und Batteriebetrieb bleiben unverändert.",
+        "nl": "Leest elke 10 seconden voor de widget en lokale status-Flows. Gebruik in EcoFlow Bediening door derden → Modbus TCP → Alleen bekijken. Houd de cloudmodus aan. Homey Energy en batterijwerking blijven ongewijzigd."
       }
     },
     {
@@ -237,9 +237,9 @@
           "min": 5,
           "max": 240,
           "hint": {
-            "en": "This device is monitored over EcoFlow's app connection only — there is no REST polling. If no data arrives within this many minutes the device is shown as unavailable.",
-            "de": "Dieses Gerät wird ausschließlich über die App-Verbindung von EcoFlow überwacht — es gibt kein REST-Polling. Treffen innerhalb dieser Minutenzahl keine Daten ein, wird das Gerät als nicht verfügbar angezeigt.",
-            "nl": "Dit apparaat wordt alleen via de app-verbinding van EcoFlow gevolgd — er is geen REST-polling. Komen er binnen dit aantal minuten geen gegevens binnen, dan wordt het apparaat als niet beschikbaar getoond."
+            "en": "Time without readings from the EcoFlow app connection before this device becomes unavailable. Local widget readings do not change device availability.",
+            "de": "Zeit ohne Daten der EcoFlow-App-Verbindung, bis das Gerät als nicht verfügbar gilt. Lokale Widget-Werte ändern die Verfügbarkeit nicht.",
+            "nl": "Tijd zonder metingen via de EcoFlow-appverbinding voordat dit apparaat niet beschikbaar is. Lokale widgetmetingen veranderen de beschikbaarheid niet."
           }
         },
         {
@@ -267,9 +267,9 @@
           },
           "value": "Homey Energy monitoring · manage battery settings in EcoFlow",
           "hint": {
-            "en": "This verified STREAM 5000 installation is not available through EcoFlow's supported public API. This Home Battery signs in through EcoFlow's app connection and only reads data. Controls remain disabled until a product-specific protocol is verified.",
-            "de": "Diese verifizierte STREAM-5000-Anlage ist nicht über EcoFlows unterstützte öffentliche API verfügbar. Diese Hausbatterie meldet sich über die EcoFlow-App-Verbindung an und liest ausschließlich Daten. Steuerbefehle bleiben deaktiviert, bis ein produktspezifisches Protokoll verifiziert ist.",
-            "nl": "Deze geverifieerde STREAM 5000-installatie is niet beschikbaar via EcoFlows ondersteunde openbare API. Deze thuisbatterij meldt zich aan via de EcoFlow-appverbinding en leest alleen gegevens. Bediening blijft uitgeschakeld totdat een productspecifiek protocol is geverifieerd."
+            "en": "EcoFlow app sign-in supplies live readings. Optional Developer API keys enable supported settings checks and separately authorised reserve requests. Local Modbus checks need View only access. Pairing sends no battery command.",
+            "de": "Die EcoFlow-Anmeldung liefert Live-Werte. Optionale Developer-API-Schlüssel ermöglichen unterstützte Einstellungsprüfungen und separat freigegebene Reserveanfragen. Für lokale Modbus-Prüfungen genügt Lesezugriff. Beim Koppeln wird kein Batteriebefehl gesendet.",
+            "nl": "Aanmelden bij EcoFlow levert actuele metingen. Optionele Developer API-sleutels ondersteunen controles en afzonderlijk toegestane reserveverzoeken. Voor lokale Modbus-controles volstaat alleen lezen. Koppelen stuurt geen batterijopdracht."
           }
         }
       ]

@@ -89,6 +89,7 @@ export class LocalMonitor {
   private readonly scope: (key: string) => LocalPin | null;
   private readonly clock: () => number;
   private lastSeen = 0;
+  private lastContact?: number;
 
   private readonly onStop?: () => void;
 
@@ -117,6 +118,7 @@ export class LocalMonitor {
       this.next = 0;
       this.pending?.abort();
       this.lastSeen = 0;
+      this.lastContact = undefined;
       return false;
     }
     this.lastSeen = now;
@@ -144,6 +146,7 @@ export class LocalMonitor {
       if (request.signal.aborted || !this.valid(result.groupKey)) return;
       if (this.clock() < started || this.clock() - started >= 20000) throw Error('timeout');
       this.sample = result.fields;
+      this.lastContact = this.clock();
       this.status = 'ready';
       this.failures = 0;
     } catch (err) {
@@ -167,8 +170,18 @@ export class LocalMonitor {
     }
   }
 
+  // Health only. No fallback or value from the diagram is a Flow input.
+  current(key?: 'systemBatteryW' | 'systemSoc') {
+    if (!this.valid() || this.status !== 'ready') return false;
+    const now = this.clock();
+    return (key ? [key] : fields).some((field) => field !== 'systemLoadW'
+      && !!observation(this.sample, field, 'local', now));
+  }
+
   view(app: Report, cloud?: Report, solar?: Report) {
     if (!this.valid()) return monitoringView({}, {}, undefined, this.status, this.clock());
-    return monitoringView(this.sample, app, cloud, this.status, this.clock(), solar);
+    const now = this.clock();
+    const contactAge = this.lastContact === undefined ? null : Math.floor((now - this.lastContact) / 1000);
+    return { ...monitoringView(this.sample, app, cloud, this.status, now, solar), contactAge };
   }
 }

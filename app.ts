@@ -2,6 +2,7 @@
 
 import Homey from 'homey';
 import { createHash, randomUUID } from 'crypto';
+import { systemTriggers } from './lib/streamSystemAlerts';
 import { houseInstallationSnapshot } from './lib/houseInstallationSnapshot';
 import { houseReserveFrame, freshReserveSnapshot, assertHouseNoDischarge } from './lib/houseReserveControl';
 import type { ReportingObservation } from './lib/streamReportingDiagnostics';
@@ -82,6 +83,11 @@ module.exports = class EcoFlowApp extends Homey.App {
         (args: any, state: any) => gridNotificationMatches(args, state) && args.channel === state.channel
           && args.device.belowNotificationEventCurrent(args.channel, state.observation),
       );
+      for (const [kind, id] of Object.entries(systemTriggers)) {
+        this.homey.flow.getDeviceTriggerCard?.(id).registerRunListener(
+          (args: any, state: any) => args.device.systemAlertCurrent(kind, args, state),
+        );
+      }
       this.homey.flow.getConditionCard('smartmeter_grid_power_above').registerRunListener(
         (args: any) => args.device.gridPowerAbove(args.direction, args.watts),
       );
@@ -100,6 +106,11 @@ module.exports = class EcoFlowApp extends Homey.App {
       this.homey.flow.getConditionCard('stream_5000_reading_current').registerRunListener(
         (args: any) => args.device.monitoringReadingCurrent(args.field, args.role),
       );
+      for (const kind of ['source', 'activity', 'soc']) {
+        this.homey.flow.getConditionCard(`stream_5000_system_${kind}`).registerRunListener(
+          (args: any) => args.device.systemStatusCondition(kind, args),
+        );
+      }
       for (const [id, kind] of Object.entries({
         coordination_readings_current: 'current',
         coordination_external_priority: 'priority',

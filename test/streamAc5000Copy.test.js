@@ -126,7 +126,16 @@ test('the generated app manifest has clean public copy and monitoring-only discl
   });
   assert.ok(!/experimental|experimentell|experimenteel/i.test(publicCopy));
   assert.match(publicCopy, /Monitoring only/);
-  assert.match(publicCopy, /no supported public API/);
+  assert.doesNotMatch(publicCopy, /no supported public API/);
+  for (const id of ['stream_5000_system', 'stream_5000_unit', 'stream_ac5000']) {
+    const settings = require('../app.json').drivers.find(d => d.id === id).settings.flatMap(x => x.children || [x]);
+    const hint = settings.find(x => x.id === 'experimental_notice').hint;
+    for (const locale of ['en','nl','de']) {
+      assert.match(hint[locale], /Modbus/);
+      assert.match(hint[locale], /API/);
+    }
+    assert.doesNotMatch(hint.en,/not available through|no supported public API/);
+  }
 });
 
 test('physical STREAM 5000 devices expose telemetry but no Homey Energy capabilities', () => {
@@ -159,9 +168,10 @@ test('pairing clearly explains the monitoring-only app connection', () => {
     'utf8',
   );
   assert.ok(!/experimental|experimentell|experimenteel/i.test(html));
-  assert.match(html, /no supported public API/i);
-  assert.match(html, /Monitoring only/i);
-  assert.match(html, /controls are intentionally disabled/i);
+  assert.doesNotMatch(html, /no supported public API/i);
+  assert.match(html, /pairing sends no battery command/i);
+  assert.match(html, /separate permission and developer api keys/i);
+  assert.match(html, /View only/);
 
   const familyHtml = fs.readFileSync(
     path.join(root, 'drivers', 'stream_5000_unit', 'pair', 'app_credentials.html'),

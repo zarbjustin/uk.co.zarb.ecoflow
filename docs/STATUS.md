@@ -1,5 +1,11 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 21 December 2026 — Sprints 9–10, separate 2.1.2 review candidate
+
+The local branch `candidate/stream-212-flow-health` starts at 2.1.1 `dfb8bca`. The [Flow and validation guide](STREAM_212_FLOW_ALERTS.md) covers five new triggers, three conditions, cached source health and the original Solar startup correction. Optional PV labels no longer delay verified generation. Existing device and Energy contracts stay in place. Only the new local reader alerts and source checks use local availability. They cannot alter accounting or battery behaviour.
+
+The offline suite passed 2,138 tests, including delayed panel data, repeated mismatch, source fallback and Flow routing. Homey verified validation and structural release checks passed. Full acceptance remains open. This is uncommitted source. No 2.1.2 CI, installation, Test, Live, physical validation or field resolution is claimed. The active 2.1.1 procedure and soak remain separate. Do not substitute this candidate.
+
 ## 20 December 2026 — 2.1.1 review candidate, Sprints 6–8
 
 Candidate `candidate/stream-sprint6-overview` builds on 2.1.0 commit `382e0f0`. See the [hardware checklist](STREAM_5000_211_VALIDATION.md), [system overview](STREAM_5000_SYSTEM_OVERVIEW.md) and [local monitoring](STREAM_5000_LOCAL_MODBUS.md). Local Node 22 validation passed 2,121 tests without skips, the dependency audit, release boundaries and Homey CLI 4.5.3 verified validation. Lint retained five existing timer warnings. The manifest differs from 2.1.0 only by the version and two Home Battery conditions. Software checks do not establish runtime installation, cloud entitlement, native controls or device accuracy. Monitoring source fingerprint `0c3fef181d600985177a022f3c7e6aeb0e7f0f13ab4329e1017cfcca9a8b573d`.

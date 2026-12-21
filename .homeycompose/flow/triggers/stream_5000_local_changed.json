@@ -1,0 +1,64 @@
+{
+  "id": "stream_5000_local_changed",
+  "title": {
+    "en": "Local readings lost or restored",
+    "de": "Lokale Messwerte fehlen oder sind wieder da",
+    "nl": "Lokale metingen weggevallen of hersteld"
+  },
+  "hint": {
+    "en": "Requires local widget monitoring. Only alerts after the first successful read. Turning monitoring off is silent.",
+    "de": "Erfordert lokale Widget-Messungen. Meldungen erst nach der ersten erfolgreichen Messung. Abschalten bleibt ohne Meldung.",
+    "nl": "Vereist lokale widgetmetingen. Meldingen pas na de eerste geslaagde meting. Uitschakelen geeft geen melding."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "change",
+      "type": "dropdown",
+      "title": {
+        "en": "Change",
+        "de": "Änderung",
+        "nl": "Wijziging"
+      },
+      "values": [
+        {
+          "id": "lost",
+          "title": {
+            "en": "have been missing for 30 seconds",
+            "de": "fehlen seit 30 Sekunden",
+            "nl": "ontbreken 30 seconden"
+          }
+        },
+        {
+          "id": "recovered",
+          "title": {
+            "en": "returned",
+            "de": "sind wieder verfügbar",
+            "nl": "zijn terug"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "Local Modbus readings [[change]]",
+    "de": "Lokale Modbus-Werte [[change]]",
+    "nl": "Lokale Modbus-metingen [[change]]"
+  },
+  "tokens": [
+    {
+      "name": "change",
+      "title": {
+        "en": "Change",
+        "de": "Änderung",
+        "nl": "Wijziging"
+      },
+      "type": "string",
+      "example": "lost"
+    }
+  ]
+}

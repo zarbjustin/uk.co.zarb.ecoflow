@@ -1,0 +1,69 @@
+{
+  "id": "stream_5000_system_soc",
+  "title": {
+    "en": "System charge is above or below a level",
+    "de": "Systemladestand über oder unter einer Schwelle",
+    "nl": "Laadniveau van het systeem boven of onder een grens"
+  },
+  "hint": {
+    "en": "Requires a current system reading from the EcoFlow app connection. Missing data stops the condition.",
+    "de": "Erfordert einen aktuellen Systemwert über die EcoFlow-App-Verbindung. Fehlende Daten stoppen die Prüfung.",
+    "nl": "Vereist een actuele systeemmeting via de EcoFlow-appverbinding. Ontbrekende gegevens stoppen de controle."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "direction",
+      "type": "dropdown",
+      "title": {
+        "en": "Direction",
+        "de": "Richtung",
+        "nl": "Richting"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "above",
+            "de": "über",
+            "nl": "boven"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "below",
+            "de": "unter",
+            "nl": "onder"
+          }
+        }
+      ]
+    },
+    {
+      "name": "level",
+      "type": "number",
+      "title": {
+        "en": "Charge level",
+        "de": "Ladestand",
+        "nl": "Laadniveau"
+      },
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "placeholder": {
+        "en": "%",
+        "de": "%",
+        "nl": "%"
+      }
+    }
+  ],
+  "titleFormatted": {
+    "en": "System charge is [[direction]] [[level]]%",
+    "de": "Systemladestand ist [[direction]] [[level]] %",
+    "nl": "Laadniveau is [[direction]] [[level]]%"
+  }
+}

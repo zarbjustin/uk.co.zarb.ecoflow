@@ -911,7 +911,12 @@
     "delta": "Lokaal min cloud",
     "unaligned": "Metingen te ver uit elkaar",
     "battery": "Batterijvermogen",
-    "opposite": "Tegengestelde richtingen"
+    "opposite": "Tegengestelde richtingen",
+    "last": "Laatste geslaagde lokale controle",
+    "fallback": "Beschikbare cloudmetingen worden gebruikt",
+    "partial": "Lokale en cloudmetingen",
+    "ago": "seconden geleden",
+    "delayed": "Lokale metingen vertraagd"
   },
   "local_support": {
     "title": "Lokale Modbus-ondersteuning controleren",

@@ -101,7 +101,7 @@ export class LocalSession {
   private readonly device: Owner;
   private readonly owner = Symbol('local-monitor');
 
-  constructor(device: Owner) {
+  constructor(device: Owner, private readonly onPoll?: () => void) {
     this.device = device;
   }
 
@@ -207,8 +207,14 @@ export class LocalSession {
     this.monitor = monitor;
     const tick = () => {
       if (this.monitor !== monitor || this.comparing) return; // Do not create a busy failure against our own explicit read.
-      if (device.getSetting(settingKey) === true) monitor.tick().catch(() => monitor.stop());
-      else this.stop();
+      if (device.getSetting(settingKey) !== true) {
+        this.stop();
+        return;
+      }
+      if (monitor.reading) return;
+      monitor.tick().catch(() => monitor.stop()).then(() => {
+        if (this.monitor === monitor) this.onPoll?.();
+      }).catch(() => {});
     };
     // Homey commits the new setting after onSettings resolves.
     this.timer = device.homey.setInterval(tick, 10000);
@@ -256,6 +262,10 @@ export class LocalSession {
       (address, sn, active, port) => readLocalLimits(address, sn, active, undefined, port));
     // No account, group, binding, address or device identity crosses the Repair boundary.
     return { firmware: result.version, rows: result.rows };
+  }
+
+  current(key?: 'systemBatteryW' | 'systemSoc') {
+    return this.device.getSetting(settingKey) === true && this.monitor?.current(key) === true;
   }
 
   snapshot() {

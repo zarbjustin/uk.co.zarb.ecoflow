@@ -1,0 +1,109 @@
+{
+  "id": "stream_5000_freshness_changed",
+  "title": {
+    "en": "System reading expired or recovered",
+    "de": "Systemmesswert veraltet oder wieder aktuell",
+    "nl": "Systeemmeting verlopen of hersteld"
+  },
+  "hint": {
+    "en": "Uses the selected app reading’s expiry time. Local widget data cannot refresh it.",
+    "de": "Nutzt die Gültigkeit des gewählten App-Werts. Lokale Widget-Daten aktualisieren ihn nicht.",
+    "nl": "Gebruikt de geldigheidsduur van de gekozen app-meting. Lokale widgetgegevens verversen deze niet."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "field",
+      "type": "dropdown",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "values": [
+        {
+          "id": "power",
+          "title": {
+            "en": "battery power",
+            "de": "Batterieleistung",
+            "nl": "batterijvermogen"
+          }
+        },
+        {
+          "id": "soc",
+          "title": {
+            "en": "charge level",
+            "de": "Ladestand",
+            "nl": "laadniveau"
+          }
+        },
+        {
+          "id": "state",
+          "title": {
+            "en": "battery state",
+            "de": "Batteriestatus",
+            "nl": "batterijstatus"
+          }
+        }
+      ]
+    },
+    {
+      "name": "change",
+      "type": "dropdown",
+      "title": {
+        "en": "Change",
+        "de": "Änderung",
+        "nl": "Wijziging"
+      },
+      "values": [
+        {
+          "id": "stale",
+          "title": {
+            "en": "expired",
+            "de": "ist veraltet",
+            "nl": "is verlopen"
+          }
+        },
+        {
+          "id": "recovered",
+          "title": {
+            "en": "is current again",
+            "de": "ist wieder aktuell",
+            "nl": "is weer actueel"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "System [[field]] [[change]]",
+    "de": "Systemwert [[field]] [[change]]",
+    "nl": "Systeemmeting [[field]] [[change]]"
+  },
+  "tokens": [
+    {
+      "name": "field",
+      "title": {
+        "en": "Reading",
+        "de": "Messwert",
+        "nl": "Meting"
+      },
+      "type": "string",
+      "example": "power"
+    },
+    {
+      "name": "age",
+      "title": {
+        "en": "Age in seconds",
+        "de": "Alter in Sekunden",
+        "nl": "Leeftijd in seconden"
+      },
+      "type": "number",
+      "example": 181
+    }
+  ]
+}

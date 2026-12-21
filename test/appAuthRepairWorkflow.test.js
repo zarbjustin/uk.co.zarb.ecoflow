@@ -151,7 +151,11 @@ test('live comparison reads the cache only while opened and reports receipt skew
           emit: async name => {
             window.calls.push(name);
             if (window.calls.length === 1) return null;
-            return { validMs: 18000, status: 'ready', readings: {
+            if (window.calls.length === 4) return {
+              validMs: 14000, status: 'unavailable', contactAge: 42, source: 'remote',
+              readings: { systemBatteryW: { value: 0, ageSec: 7, source: 'app' } },
+            };
+            return { validMs: 18000, status: 'ready', contactAge: 2, source: 'mixed', readings: {
               systemSoc: { value: 0, ageSec: 2, source: 'local' },
               systemBatteryW: { value: 6, ageSec: 2, source: 'local' } },
             reference: { value: 33, ageSec: 0, source: 'app' }, reportedState: 'charging',
@@ -172,15 +176,25 @@ test('live comparison reads the cache only while opened and reports receipt skew
       const display = await panel.innerText();
       assert.match(display, /0 %[\s\S]*\+6 W[\s\S]*\+33 W/);
       assert.ok(display.includes(t.widgets.common.charging));
+      assert.ok(display.includes(t.local_monitor.last + ' 2 ' + t.local_monitor.ago));
+      assert.ok(display.includes(t.local_monitor.partial));
       assert.doesNotMatch(display,/undefined|NaN|local_monitor\.|SYNTHETIC/);
       assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth));
       await toggle.click();
       await toggle.click();
       await panel.getByText(t.local_monitor.unaligned).waitFor({timeout: 2000});
-      assert.deepEqual(await page.evaluate(() => window.calls), Array(3).fill('local_monitor_snapshot'));
+      await toggle.click();
+      await toggle.click();
+      await panel.getByText(t.local_monitor.fallback, { exact: false }).waitFor({timeout: 2000});
+      const fallback = await panel.innerText();
+      assert.ok(fallback.includes(t.local_monitor.delayed));
+      assert.ok(fallback.includes(t.local_monitor.last + ' 42 ' + t.local_monitor.ago));
+      assert.match(fallback, /0 W .* 7 s/);
+      assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth));
+      assert.deepEqual(await page.evaluate(() => window.calls), Array(4).fill('local_monitor_snapshot'));
       await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
       assert.equal(await panel.locator('dd').count(), 0);
-      assert.deepEqual(await page.evaluate(() => window.calls), [...Array(3).fill('local_monitor_snapshot'), 'app_account_repair_cancel']);
+      assert.deepEqual(await page.evaluate(() => window.calls), [...Array(4).fill('local_monitor_snapshot'), 'app_account_repair_cancel']);
       await page.close();
     }
   } finally { await browser.close(); }

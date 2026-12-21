@@ -45,6 +45,7 @@ function fixture(t) {
   t.mock.method(Date, 'now', () => f.now);
   t.mock.method(EcoFlowClient.prototype, 'getDeviceList', async options => {
     if (options?.fresh && f.hold) await f.hold;
+    if (!options?.fresh && f.attributionDelay) await f.attributionDelay;
     if (f.failed) throw Error('offline');
     return (f.skipAttribution && !options?.fresh ? [] : f.units).map(sn => ({ sn, shared: f.shared === sn }));
   });
@@ -315,4 +316,96 @@ test('a failed initial scope save cannot expose a new reporter or retire the sav
   assert.equal(f.values.meter_power, initial);
   assert.equal(f.values.measure_power, null);
   assert.equal(f.listeners.size, 0);
+});
+
+test('unchanged main starts generation and subscribes while optional PV labels are delayed', async t => {
+  const f = fixture(t);
+  let release;
+  f.attributionDelay = new Promise(resolve => { release = resolve; });
+  const start = f.start();
+  await new Promise(resolve => setImmediate(resolve));
+  try {
+    assert.equal(f.values.measure_power, 149);
+    assert.deepEqual([...f.listeners.keys()], [a]);
+    assert.equal(f.values.meter_power, initial);
+    await f.emit(600, 60000);
+    assert.equal(f.values.meter_power, 50.595);
+  } finally {
+    release();
+    await start;
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.values.measure_power, 600);
+  assert.equal(f.values.meter_power, 50.595);
+});
+
+test('unchanged main with a cold member list resumes only at a verified baseline', async t => {
+  const f = fixture(t);
+  f.units = [];
+  const d = await f.start();
+  assert.equal(f.values.measure_power, null);
+  assert.equal(f.values.meter_power, initial);
+  assert.equal(f.listeners.size, 0);
+  f.units = [b, a];
+  await f.poll();
+  assert.equal(d.getOriginalSolarReporter(), a);
+  assert.deepEqual([...f.listeners.keys()], [a]);
+  assert.equal(f.values.measure_power, 149);
+  assert.equal(f.values.meter_power, initial);
+  await f.emit(0, 5000);
+  assert.equal(f.values.measure_power, 0);
+  assert.equal(f.values.meter_power, initial);
+});
+
+async function trackingFixture(t) {
+  const f = fixture(t);
+  f.power = 0;
+  const d = await f.start();
+  f.events = [];
+  d.homey.flow = { getDeviceTriggerCard: id => ({ trigger: async (device, tags, state) => {
+    if (device.systemAlertCurrent('solar', {}, state)) f.events.push({ id, tags });
+  } }) };
+  f.ref = 149;
+  f.lag = 0;
+  f.other.stream = [{ solarTrackingReference: main => main === a
+    ? { watts: f.ref, at: f.now - f.lag } : null }];
+  f.repeat = async times => {
+    for (let i = 0; i < times; i++) await f.poll(60000);
+  };
+  return f;
+}
+
+test('a continuous verified daytime mismatch warns once, rearms on recovery and never adds estimated kWh', async t => {
+  const f = await trackingFixture(t);
+  await f.repeat(2);
+  assert.equal(f.events.length, 0);
+  await f.repeat(8);
+  assert.deepEqual(f.events, [{ id: 'stream_solar_tracking_lost', tags: { watts: 149 } }]);
+  assert.equal(f.values.meter_power, initial);
+  f.ref = 0;
+  await f.repeat(1);
+  f.ref = 149;
+  await f.repeat(3);
+  assert.equal(f.events.length, 2);
+  assert.equal(f.values.meter_power, initial);
+});
+
+test('night, delayed reference, overlap, gaps and missing scope cannot produce a Solar warning', async t => {
+  const f = await trackingFixture(t);
+  f.ref = 0;
+  await f.repeat(3);
+  f.ref = 149;
+  f.lag = 31000;
+  await f.repeat(3);
+  f.lag = 0;
+  f.other.stream.push(f.other.stream[0]);
+  await f.repeat(3);
+  f.other.stream.pop();
+  await f.repeat(2);
+  await f.poll(81000);
+  await f.repeat(1);
+  f.units = [];
+  await f.repeat(3);
+  assert.deepEqual(f.events, []);
+  assert.equal(f.values.meter_power, initial);
 });

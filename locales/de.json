@@ -911,7 +911,12 @@
     "delta": "Lokal minus Cloud",
     "unaligned": "Messungen zu weit auseinander",
     "battery": "Akkuleistung",
-    "opposite": "Entgegengesetzte Richtungen"
+    "opposite": "Entgegengesetzte Richtungen",
+    "last": "Letzte erfolgreiche lokale Prüfung",
+    "fallback": "Verfügbare Cloud-Werte werden verwendet",
+    "partial": "Lokale Werte und Cloud-Werte",
+    "ago": "Sekunden zuvor",
+    "delayed": "Lokale Messwerte verzögert"
   },
   "local_support": {
     "title": "Lokalen Modbus-Zugriff prüfen",

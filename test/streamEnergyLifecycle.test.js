@@ -1271,3 +1271,31 @@ test('an interrupted initial main lookup recovers reads only for the stored acco
     await device.onTeardown();
   }
 });
+
+test('Solar reference requires the original verified main and its own fresh PV receipt', async t => {
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const main = 'BK61SYNTHETIC0001';
+  const d = await harness({ mainSn: main, energySourceSn: main }, device => {
+    const has = device.hasCapability.bind(device);
+    device.hasCapability = cap => cap === 'measure_power.pv' || has(cap);
+    device.getAvailable = () => true;
+  });
+  try {
+    d.aggregateBound = true;
+    d.aggregateVerifiedMain = main;
+    d.values['measure_power.pv'] = 149;
+    assert.throws(() => d.solarTrackingReference(main));
+    await d.applyQuota({ powGetPvSum: 149 }, { source: 'mqtt', receivedAt: now });
+    assert.deepEqual(d.solarTrackingReference(main), { at: now, watts: 149 });
+    assert.equal(d.solarTrackingReference('BK61SYNTHETIC0002'), null);
+    d.monitoringEnabled = true;
+    assert.equal(d.solarTrackingReference(main), null);
+    d.monitoringEnabled = false;
+    d.aggregateIdentityConflict = true;
+    assert.equal(d.solarTrackingReference(main), null);
+    d.aggregateIdentityConflict = false;
+    now += 180000;
+    assert.throws(() => d.solarTrackingReference(main));
+  } finally { await d.onTeardown(); }
+});

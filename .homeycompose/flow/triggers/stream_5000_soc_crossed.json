@@ -1,0 +1,81 @@
+{
+  "id": "stream_5000_soc_crossed",
+  "title": {
+    "en": "System charge crossed a threshold",
+    "de": "Systemladestand hat eine Schwelle überschritten",
+    "nl": "Laadniveau van het systeem passeert een grens"
+  },
+  "hint": {
+    "en": "Uses the linked system. Rearms one percentage point across the threshold. The first reading after a gap is the new starting point.",
+    "de": "Gilt für das gesamte System. Erneut aktiv ab einem Prozentpunkt auf der Gegenseite. Nach einer Lücke gilt die erste Messung als Startwert.",
+    "nl": "Geldt voor het hele systeem. Opnieuw actief één procentpunt aan de andere kant. Na een onderbreking geldt de eerste meting als startwaarde."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "direction",
+      "type": "dropdown",
+      "title": {
+        "en": "Direction",
+        "de": "Richtung",
+        "nl": "Richting"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "above",
+            "de": "über",
+            "nl": "boven"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "below",
+            "de": "unter",
+            "nl": "onder"
+          }
+        }
+      ]
+    },
+    {
+      "name": "level",
+      "type": "number",
+      "title": {
+        "en": "Charge level",
+        "de": "Ladestand",
+        "nl": "Laadniveau"
+      },
+      "min": 1,
+      "max": 99,
+      "step": 1,
+      "placeholder": {
+        "en": "%",
+        "de": "%",
+        "nl": "%"
+      }
+    }
+  ],
+  "titleFormatted": {
+    "en": "System charge goes [[direction]] [[level]]%",
+    "de": "Systemladestand geht [[direction]] [[level]] %",
+    "nl": "Laadniveau gaat [[direction]] [[level]]%"
+  },
+  "tokens": [
+    {
+      "name": "battery",
+      "title": {
+        "en": "System charge",
+        "de": "Systemladestand",
+        "nl": "Laadniveau systeem"
+      },
+      "type": "number",
+      "example": 50
+    }
+  ]
+}

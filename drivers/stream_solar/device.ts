@@ -1,6 +1,7 @@
 'use strict';
 
 import { createHash } from 'node:crypto';
+import { AlertDispatch } from '../../lib/streamSystemAlerts';
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { perPvWatts, solarPowerWatts } from '../../lib/streamMapping';
 import { integratePositivePower } from '../../lib/energyIntegration';
@@ -39,7 +40,9 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   private lastTs = 0;
   private lastReceiptTs = 0;
   private attributionTimer: NodeJS.Timeout | null = null;
-  private attributionPending = false;
+  private attributionTask?: Promise<void>;
+  private readonly solarAlerts = new AlertDispatch();
+  private mismatch?: { start: number; reference: number; tile: number; warned: boolean };
   private inputLabels = new Map<string, string>();
   private energyCheckpoint?: EnergyCheckpoint;
   private energySourceSn: string | undefined;
@@ -110,6 +113,8 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   private async withdrawOriginal(reason?: string): Promise<void> {
+    this.mismatch = undefined;
+    this.solarAlerts.reset();
     this.original = undefined;
     this.originalEpoch = undefined;
     this.originalSubscribed = false;
@@ -234,6 +239,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         // One durable choice. The existing precise counter stays with the same Homey device.
         await this.setStoreValue('originalSolarBinding', source);
         this.startLinkedAccounting();
+        this.mismatch = undefined;
         this.resetLiveReadingReceipts();
         await this.setCapabilityValue('measure_power', null).catch(() => this.error('Solar power clear failed'));
       });
@@ -246,6 +252,8 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   private startLinkedAccounting(): void {
+    this.mismatch = undefined;
+    this.solarAlerts.reset();
     this.original = undefined;
     this.inputLabels.clear();
     this.originalEpoch = undefined;
@@ -483,18 +491,18 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
           this.runOriginalPoll(false).catch(() => this.error('Solar verification failed'));
         }
       }, ORIGINAL_VERIFY_MS);
-      // Startup and timer work share Base's drain, including already-started SDK writes.
-      await this.refreshAttributionSettings().catch((e) => this.error('refresh PV attribution', e));
-      if (this.isShuttingDown()) return;
-      this.attributionTimer = this.homey.setInterval(() => {
-        if (this.attributionPending) return;
-        this.attributionPending = true;
-        this.queueDeviceWork(() => this.refreshAttributionSettings())
-          .catch((e) => this.error('refresh PV attribution', e))
+      // Optional labels never hold up the verified system poll or live queue.
+      // Only the final guarded settings write joins the device queue.
+      const refresh = () => {
+        if (this.attributionTask || this.isShuttingDown() || this.binding()) return;
+        this.attributionTask = this.refreshAttributionSettings()
+          .catch(() => this.error('PV input details unavailable'))
           .finally(() => {
-            this.attributionPending = false;
+            this.attributionTask = undefined;
           });
-      }, 30 * 60 * 1000);
+      };
+      refresh();
+      this.attributionTimer = this.homey.setInterval(refresh, 30 * 60 * 1000);
     });
   }
 
@@ -504,7 +512,10 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
       await this.applyLinkedQuota(binding, quota, context);
       return;
     }
-    if (context?.accountingDiscontinuity) this.lastTs = 0;
+    if (context?.accountingDiscontinuity) {
+      this.lastTs = 0;
+      this.mismatch = undefined;
+    }
     if (!this.originalAnchorValid() || !this.originalCurrent()) {
       this.lastTs = 0;
       if (this.original) await this.withdrawOriginal('original_solar.unavailable');
@@ -517,7 +528,10 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     const delivery = context?.mqttDelivery;
     if (delivery && (delivery.retained || delivery.duplicate || delivery.isCurrent?.() === false)) return;
     if (delivery?.connectionEpoch !== undefined) {
-      if (this.originalEpoch !== undefined && this.originalEpoch !== delivery.connectionEpoch) this.lastTs = 0;
+      if (this.originalEpoch !== undefined && this.originalEpoch !== delivery.connectionEpoch) {
+        this.lastTs = 0;
+        this.mismatch = undefined;
+      }
       this.originalEpoch = delivery.connectionEpoch;
     }
     const raw = solarPowerWatts(quota);
@@ -539,6 +553,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
       this.lastTs = now;
       if (raw === undefined || raw < 0 || raw > 100000) {
         this.lastTs = 0;
+        this.mismatch = undefined;
         this.resetLiveReadingReceipts();
         await this.setCapabilityValue('measure_power', null);
         return;
@@ -557,9 +572,57 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         this.energyCheckpoint?.mark();
       }
       if (!wasKnown) this.energyCheckpoint?.mark();
-      await this.applyLiveReading('measure_power', power, now);
+      const applied = await this.applyLiveReading('measure_power', power, now);
       await this.projectEnergy();
+      if (applied && power === 0) this.checkTracking(now);
+      else this.mismatch = undefined;
     }
+  }
+
+  private trackingReference(tile: number) {
+    if (this.binding() || this.changingSource || this.isShuttingDown() || this.energyReadOnly
+      || !this.original || !this.originalCurrent() || this.getCapabilityValue('measure_power') !== 0
+      || Date.now() < tile || Date.now() - tile > 30000) return null;
+    try {
+      const { main } = this.original;
+      const matches = this.homey.drivers.getDriver('stream').getDevices()
+        .map((battery: any) => battery.solarTrackingReference?.(main)).filter(Boolean);
+      if (matches.length !== 1) return null;
+      const { at, watts } = matches[0];
+      if (!Number.isSafeInteger(at) || at > Date.now() || Math.abs(at - tile) > 30000
+        || !Number.isFinite(watts) || watts < 50 || watts > 100000) return null;
+      return { at, watts };
+    } catch {
+      return null;
+    }
+  }
+
+  // Require repeated, aligned evidence for two minutes. A missing source,
+  // a real night-time zero or a gap cannot be interpreted as lost generation.
+  private checkTracking(tile: number) {
+    const ref = this.trackingReference(tile);
+    const last = this.mismatch;
+    if (!ref) {
+      this.mismatch = undefined;
+      return;
+    }
+    if (!last || ref.at < last.reference || tile - last.tile > 75000 || ref.at - last.reference > 75000) {
+      this.mismatch = {
+        start: tile, reference: ref.at, tile, warned: false,
+      };
+      return;
+    }
+    if (ref.at === last.reference) return;
+    last.reference = ref.at;
+    last.tile = tile;
+    if (last.warned || tile - last.start < 120000) return;
+    last.warned = true;
+    this.solarAlerts.send(this, 'solar', 'solar', { watts: ref.watts },
+      () => this.mismatch === last && !!this.trackingReference(last.tile));
+  }
+
+  systemAlertCurrent(kind: 'solar', args: any, state: any) {
+    return kind === 'solar' && this.solarAlerts.current('solar', args, state);
   }
 
   private async projectEnergy(): Promise<void> {
@@ -572,6 +635,8 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   protected async onTeardown(): Promise<void> {
+    this.mismatch = undefined;
+    this.solarAlerts.reset();
     this.original = undefined;
     this.originalPoll = undefined;
     this.originalStarted = false;
@@ -587,6 +652,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     this.inputLabels.clear();
     this.stopLiveReadings();
     if (this.attributionTimer) this.homey.clearInterval(this.attributionTimer);
+    await this.attributionTask;
     this.attributionTimer = null;
     this.lastTs = 0;
     this.lastReceiptTs = 0;
@@ -604,19 +670,23 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     const mainSn = this.getReadSn();
     const current = this.original;
     const units = await collectStreamUnits(this.client);
-    if (this.isShuttingDown() || generation !== this.lifecycleGeneration || mainSn !== this.getReadSn()
-      || (current && (!this.originalCurrent() || current !== this.original))) return;
-    this.inputLabels.clear();
-    units.forEach((u, idx) => {
-      const name = u.device.deviceName || `STREAM Unit ${idx + 1}`;
-      const pv: string[] = [];
-      for (let i = 1; i <= 4; i += 1) {
-        const watts = perPvWatts(u.quota, i);
-        if (watts !== undefined) pv.push(`PV${i} ${Math.round(watts)} W`);
-      }
-      this.inputLabels.set(u.device.sn, `${name}: ${pv.length ? pv.join(', ') : this.homey.__('original_solar.noInput')}`);
+    if (this.isShuttingDown() || generation !== this.lifecycleGeneration) return;
+    await this.queueDeviceWork(async () => {
+      if (this.isShuttingDown() || generation !== this.lifecycleGeneration || this.binding()
+        || mainSn !== this.getReadSn() || (current && current !== this.original)
+        || (this.originalStarted && !this.originalCurrent())) return;
+      this.inputLabels.clear();
+      units.forEach((u, idx) => {
+        const name = u.device.deviceName || `STREAM Unit ${idx + 1}`;
+        const pv: string[] = [];
+        for (let i = 1; i <= 4; i += 1) {
+          const watts = perPvWatts(u.quota, i);
+          if (watts !== undefined) pv.push(`PV${i} ${Math.round(watts)} W`);
+        }
+        this.inputLabels.set(u.device.sn, `${name}: ${pv.join(', ') || this.homey.__('original_solar.noInput')}`);
+      });
+      await this.showInputs(this.original?.members || units.filter((u) => u.mainSn === mainSn).map((u) => u.device.sn));
     });
-    await this.showInputs(current?.members || units.filter((u) => u.mainSn === mainSn).map((u) => u.device.sn));
   }
 
   private async showInputs(members: string[]): Promise<void> {

@@ -193,9 +193,9 @@
           "min": 5,
           "max": 240,
           "hint": {
-            "en": "This device is monitored over EcoFlow's app connection only — there is no REST polling. If no data arrives within this many minutes the device is shown as unavailable.",
-            "de": "Dieses Gerät wird ausschließlich über die App-Verbindung von EcoFlow überwacht — es gibt kein REST-Polling. Treffen innerhalb dieser Minutenzahl keine Daten ein, wird das Gerät als nicht verfügbar angezeigt.",
-            "nl": "Dit apparaat wordt alleen via de app-verbinding van EcoFlow gevolgd — er is geen REST-polling. Komen er binnen dit aantal minuten geen gegevens binnen, dan wordt het apparaat als niet beschikbaar getoond."
+            "en": "Time without readings from the EcoFlow app connection before this device becomes unavailable. Local widget readings do not change device availability.",
+            "de": "Zeit ohne Daten der EcoFlow-App-Verbindung, bis das Gerät als nicht verfügbar gilt. Lokale Widget-Werte ändern die Verfügbarkeit nicht.",
+            "nl": "Tijd zonder metingen via de EcoFlow-appverbinding voordat dit apparaat niet beschikbaar is. Lokale widgetmetingen veranderen de beschikbaarheid niet."
           }
         },
         {
@@ -223,9 +223,9 @@
           },
           "value": "Battery monitoring · manage battery settings in EcoFlow",
           "hint": {
-            "en": "These verified STREAM 5000-family units are not available through EcoFlow's supported public API. This optional physical unit shows unit battery telemetry and separate system house/grid context and does not contribute to Homey Energy. Pair STREAM 5000 Home Battery for the installation's combined energy data. Controls remain disabled until a product-specific protocol is verified.",
-            "de": "Diese verifizierten Geräte der STREAM-5000-Familie sind nicht über EcoFlows unterstützte öffentliche API verfügbar. Diese optionale physische Einheit zeigt Batteriewerte der Einheit und getrennte Haus-/Netzwerte des Systems und trägt nicht zu Homey Energy bei. Koppeln Sie STREAM 5000 Home Battery für die kombinierten Energiedaten der Anlage. Steuerbefehle bleiben deaktiviert, bis ein produktspezifisches Protokoll verifiziert ist.",
-            "nl": "Deze geverifieerde apparaten uit de STREAM 5000-familie zijn niet beschikbaar via EcoFlows ondersteunde openbare API. Deze optionele fysieke unit toont unit-batterijgegevens en aparte huis-/netwaarden van het systeem en draagt niet bij aan Homey Energy. Koppel STREAM 5000 Home Battery voor de gecombineerde energiegegevens van de installatie. Bediening blijft uitgeschakeld totdat een productspecifiek protocol is geverifieerd."
+            "en": "EcoFlow app sign-in supplies live readings. Optional Developer API keys enable supported settings checks and separately authorised reserve requests. Local Modbus checks need View only access. Pairing sends no battery command.",
+            "de": "Die EcoFlow-Anmeldung liefert Live-Werte. Optionale Developer-API-Schlüssel ermöglichen unterstützte Einstellungsprüfungen und separat freigegebene Reserveanfragen. Für lokale Modbus-Prüfungen genügt Lesezugriff. Beim Koppeln wird kein Batteriebefehl gesendet.",
+            "nl": "Aanmelden bij EcoFlow levert actuele metingen. Optionele Developer API-sleutels ondersteunen controles en afzonderlijk toegestane reserveverzoeken. Voor lokale Modbus-controles volstaat alleen lezen. Koppelen stuurt geen batterijopdracht."
           }
         }
       ]

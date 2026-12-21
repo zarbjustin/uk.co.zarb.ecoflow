@@ -1,0 +1,101 @@
+{
+  "id": "stream_5000_activity_changed",
+  "title": {
+    "en": "Sustained battery activity changed",
+    "de": "Anhaltende Batterieaktivität geändert",
+    "nl": "Aanhoudende batterijactiviteit veranderd"
+  },
+  "hint": {
+    "en": "Requires repeated system reports for two minutes. Missing data never means idle.",
+    "de": "Erfordert zwei Minuten lang wiederholte Systemmeldungen. Fehlende Daten bedeuten keinen Stillstand.",
+    "nl": "Vereist twee minuten lang herhaalde systeemmeldingen. Ontbrekende gegevens betekenen geen stilstand."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "change",
+      "type": "dropdown",
+      "title": {
+        "en": "Change",
+        "de": "Änderung",
+        "nl": "Wijziging"
+      },
+      "values": [
+        {
+          "id": "starts",
+          "title": {
+            "en": "starts",
+            "de": "beginnt mit",
+            "nl": "begint met"
+          }
+        },
+        {
+          "id": "stops",
+          "title": {
+            "en": "stops",
+            "de": "beendet",
+            "nl": "stopt met"
+          }
+        }
+      ]
+    },
+    {
+      "name": "activity",
+      "type": "dropdown",
+      "title": {
+        "en": "Activity",
+        "de": "Aktivität",
+        "nl": "Activiteit"
+      },
+      "values": [
+        {
+          "id": "charging",
+          "title": {
+            "en": "charging",
+            "de": "Laden",
+            "nl": "laden"
+          }
+        },
+        {
+          "id": "discharging",
+          "title": {
+            "en": "discharging",
+            "de": "Entladen",
+            "nl": "ontladen"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "The system [[change]] [[activity]] for two minutes",
+    "de": "Das System [[change]] [[activity]] für zwei Minuten",
+    "nl": "Het systeem [[change]] [[activity]] gedurende twee minuten"
+  },
+  "tokens": [
+    {
+      "name": "previous",
+      "title": {
+        "en": "Previous activity",
+        "de": "Vorherige Aktivität",
+        "nl": "Vorige activiteit"
+      },
+      "type": "string",
+      "example": "idle"
+    },
+    {
+      "name": "current",
+      "title": {
+        "en": "Current activity",
+        "de": "Aktuelle Aktivität",
+        "nl": "Huidige activiteit"
+      },
+      "type": "string",
+      "example": "charging"
+    }
+  ]
+}

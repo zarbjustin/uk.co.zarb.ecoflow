@@ -1490,6 +1490,16 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
     return (this.getCapabilityValue('measure_power.grid') as number) < -5;
   }
 
+  /** Same-system comparison only. This cannot supply watts to a Solar meter. */
+  solarTrackingReference(main: string) {
+    if (!this.aggregateBound || this.aggregateIdentityConflict || this.monitoringEnabled
+      || this.mainSn !== main || this.aggregateVerifiedMain !== main || this.energySourceSn !== main) return null;
+    const cap = 'measure_power.pv';
+    this.assertFlowReadings('installation', [cap]);
+    const at = this.legacyFlowReadings.verifiedReceipt(cap, (key) => this.getCapabilityValue(key));
+    return { at, watts: this.getCapabilityValue(cap) };
+  }
+
   solarPowerIs(direction: 'above' | 'below', watts: number): boolean {
     try {
       assertLegacyThreshold(direction, watts, 10000);

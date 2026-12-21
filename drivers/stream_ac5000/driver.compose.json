@@ -194,9 +194,9 @@
           "min": 5,
           "max": 240,
           "hint": {
-            "en": "This device is monitored over EcoFlow's app connection only — there is no REST polling. If no data arrives within this many minutes the device is shown as unavailable.",
-            "de": "Dieses Gerät wird ausschließlich über die App-Verbindung von EcoFlow überwacht — es gibt kein REST-Polling. Treffen innerhalb dieser Minutenzahl keine Daten ein, wird das Gerät als nicht verfügbar angezeigt.",
-            "nl": "Dit apparaat wordt alleen via de app-verbinding van EcoFlow gevolgd — er is geen REST-polling. Komen er binnen dit aantal minuten geen gegevens binnen, dan wordt het apparaat als niet beschikbaar getoond."
+            "en": "Time without readings from the EcoFlow app connection before this device becomes unavailable. Local widget readings do not change device availability.",
+            "de": "Zeit ohne Daten der EcoFlow-App-Verbindung, bis das Gerät als nicht verfügbar gilt. Lokale Widget-Werte ändern die Verfügbarkeit nicht.",
+            "nl": "Tijd zonder metingen via de EcoFlow-appverbinding voordat dit apparaat niet beschikbaar is. Lokale widgetmetingen veranderen de beschikbaarheid niet."
           }
         },
         {
@@ -224,9 +224,9 @@
           },
           "value": "Monitoring only · controls intentionally disabled",
           "hint": {
-            "en": "EcoFlow provides no supported public API for the STREAM AC 5000, so this integration signs in through EcoFlow's app connection and only reads data. Controls are intentionally disabled.",
-            "de": "EcoFlow bietet keine unterstützte öffentliche API für den STREAM AC 5000. Daher meldet sich diese Integration über die EcoFlow-App-Verbindung an und liest ausschließlich Daten. Steuerbefehle sind bewusst deaktiviert.",
-            "nl": "EcoFlow biedt geen ondersteunde openbare API voor de STREAM AC 5000. Daarom meldt deze integratie zich aan via de EcoFlow-appverbinding en leest alleen gegevens. Bediening is bewust uitgeschakeld."
+            "en": "EcoFlow app sign-in supplies live readings. Optional Developer API keys enable supported settings checks and separately authorised reserve requests. Local Modbus checks need View only access. Pairing sends no battery command.",
+            "de": "Die EcoFlow-Anmeldung liefert Live-Werte. Optionale Developer-API-Schlüssel ermöglichen unterstützte Einstellungsprüfungen und separat freigegebene Reserveanfragen. Für lokale Modbus-Prüfungen genügt Lesezugriff. Beim Koppeln wird kein Batteriebefehl gesendet.",
+            "nl": "Aanmelden bij EcoFlow levert actuele metingen. Optionele Developer API-sleutels ondersteunen controles en afzonderlijk toegestane reserveverzoeken. Voor lokale Modbus-controles volstaat alleen lezen. Koppelen stuurt geen batterijopdracht."
           }
         }
       ]

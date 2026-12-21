@@ -2880,3 +2880,46 @@ test('a saved linked monitor waits for driver startup, then resumes only the exa
   } finally {await h.device.onUninit();}
   assert.deepEqual(h.resources(),{timers:0,subscriptions:0});
 });
+
+test('5000 alerts run only for a committed aggregate in this session and conditions never coerce missing data', async t => {
+  let now=100000;t.mock.method(Date,'now',()=>now);
+  const h=await harness(classes.Stream5000UnitDevice);
+  const d=h.device; t.after(()=>d.onUninit());
+  const events=[];
+  d.homey.flow={getDeviceTriggerCard:id=>({ trigger:async(device,tags,state)=>{
+    const matched=device.systemAlertCurrent('soc',{direction:'below',level:20},state);
+    events.push({id,matched,tags});
+  }})};
+  const condition=(kind,props)=>d.systemStatusCondition(kind,props);
+  assert.throws(()=>condition('activity',{activity:'idle'}));
+  assert.throws(()=>condition('source',{field:'power',source:'local'}));
+  const reported=soc=>d.queueTelemetry({measure_power:0,battery_charging_state:'idle',measure_battery:soc},now+=1000,true);
+  await reported(21);await reported(19);
+  assert.equal(events.length,1);
+  assert.equal(events[0].id,'stream_5000_soc_crossed');assert.equal(events[0].matched,true);
+  assert.ok(condition('activity',{activity:'idle'}));
+  assert.ok(condition('source',{field:'power',source:'app'}));
+  assert.ok(condition('soc',{level:20,direction:'below'}));
+  assert.throws(()=>condition('soc',{level:'20',direction:'below'}));
+  d.officialSocEvidence={requestStartedAt:now,receivedAt:now};
+  assert.throws(()=>condition('soc',{level:25,direction:'above'}));
+  await d.resetDeliverySession();
+  await reported(80);
+  assert.equal(events.length,1,'first fresh report after session reset is silent');
+  now+=181000;
+  await d.queueTelemetry({measure_temperature:21},now,true);
+  assert.equal(condition('source',{field:'power',source:'app'}),false);
+  assert.throws(()=>condition('activity',{activity:'idle'}));
+  assert.ok(events.some(e=>e.id==='stream_5000_freshness_changed' && e.tags.field==='power'));
+});
+
+test('Unit Monitors never fire system triggers or satisfy system conditions',async t=>{
+  let now=100000;t.mock.method(Date,'now',()=>now);
+  const {device:d}=await harness(classes.Stream5000PhysicalUnitDevice);
+  t.after(()=>d.onUninit());
+  let calls=0;
+  d.homey.flow={getDeviceTriggerCard:()=>({trigger:()=>{ calls++; }})};
+  for(const value of [25,0,100])await d.queueTelemetry({measure_battery:value},now+=1000,true);
+  assert.equal(calls,0);
+  assert.throws(()=>d.systemStatusCondition('soc',{level:5,direction:'above'}));
+});

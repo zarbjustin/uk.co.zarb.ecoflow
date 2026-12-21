@@ -2,6 +2,9 @@
 
 import Homey from 'homey';
 import type { BatteryInterval } from './stream5000CounterComparison';
+import {
+  AlertDispatch, Field, Reading, Notify, SystemAlerts, validPercent,
+} from './streamSystemAlerts';
 import { LocalSession, settingKey } from './stream5000LocalSession';
 import { streamPairingHint } from './stream5000PairingAccess';
 import { StreamReporterObservations, StreamOwnUnitObservations } from './streamReporterEvidence';
@@ -191,6 +194,77 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private localSession?: LocalSession;
+  private alerts = new SystemAlerts();
+  private readonly dispatch = new AlertDispatch();
+
+  private readonly notify: Notify = (kind, slot, tags, matches) => {
+    this.dispatch.send(this, kind, slot, tags, matches);
+  };
+
+  private alertReading(field: Field): Reading | undefined {
+    if (!this.isEnergyAggregate() || !this.getAvailable() || this.isStopped()) return undefined;
+    try {
+      this.monitoringReadingCurrent(field, 'system');
+      const cap = { power: 'measure_power', state: 'battery_charging_state', soc: 'measure_battery' }[field];
+      const at = this.readingAges.appliedReceiptAt(cap);
+      if (at !== null) return { value: this.getCapabilityValue(cap), at, ttl: stream5000ReadingLimitMs(cap, this.unavailableAfterMs()) };
+    } catch { /* Pending, expired and unverified readings cannot qualify. */ }
+    return undefined;
+  }
+
+  private observeAlerts() {
+    if (!this.isEnergyAggregate() || this.isStopped() || !this.homey.flow) return;
+    const now = Date.now();
+    for (const field of ['soc', 'power', 'state'] as const) {
+      this.alerts.update(field, this.alertReading(field), now, this.notify);
+    }
+  }
+
+  private observeLocalHealth() {
+    if (!this.isEnergyAggregate() || this.isStopped() || !this.homey.flow) return;
+    const active = this.getSetting(settingKey) === true && this.localSession;
+    this.alerts.local(active ? active.current() : null, Date.now(), this.notify);
+  }
+
+  systemAlertCurrent(kind: Parameters<AlertDispatch['current']>[0], args: any, state: any) {
+    if (!this.isEnergyAggregate() || this.isStopped() || !this.dispatch.current(kind, args, state)) return false;
+    if (kind === 'local') {
+      return this.getSetting(settingKey) === true && !!this.localSession
+      && this.localSession.current() === (args.change === 'recovered');
+    }
+    if (kind === 'freshness') return !!this.alertReading(args.field) === (args.change === 'recovered');
+    if (kind === 'activity') {
+      const current = this.alertReading('state')?.value;
+      return current !== undefined && (current === args.activity) === (args.change === 'starts');
+    }
+    if (kind !== 'soc') return false;
+    const value = this.alertReading('soc')?.value;
+    return typeof value === 'number' && (args.direction === 'above' ? value > args.level : value < args.level);
+  }
+
+  systemStatusCondition(kind: string, args: any) {
+    const fail = () => {
+      throw Error(this.homey.__('device.stream_5000_reading_unavailable'));
+    };
+    if (!this.isEnergyAggregate() || this.isStopped()) return fail();
+    if (kind === 'source' && ['soc', 'power'].includes(args.field)) {
+      if (args.source === 'local' && this.localSession && this.getSetting(settingKey) === true) {
+        return this.localSession.current(args.field === 'soc' ? 'systemSoc' : 'systemBatteryW');
+      }
+      if (args.source === 'app') return !!this.alertReading(args.field);
+      return fail();
+    }
+    if (kind === 'activity' && ['charging', 'idle', 'discharging'].includes(args.activity)) {
+      const reading = this.alertReading('state');
+      return reading ? reading.value === args.activity : fail();
+    }
+    if (kind === 'soc' && validPercent(args.level) && ['above', 'below'].includes(args.direction)) {
+      const value = this.alertReading('soc')?.value;
+      if (typeof value === 'number') return args.direction === 'above' ? value > args.level : value < args.level;
+    }
+    return fail();
+  }
+
   private readonly overview = new OverviewSession();
 
   async readCounterComparison(signal: AbortSignal): Promise<BatteryInterval> {
@@ -230,6 +304,8 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   async onInit(): Promise<void> {
+    this.alerts = new SystemAlerts();
+    this.dispatch.reset();
     this.localSession?.stop();
     this.localSession = undefined;
     this.linkedGrid = null;
@@ -416,7 +492,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     await this.subscribe();
     if (this.isStopped()) return;
     if (this.isEnergyAggregate()) {
-      this.localSession = new LocalSession(this);
+      this.localSession = new LocalSession(this, () => this.observeLocalHealth());
       try {
         this.localSession.resume();
       } catch {
@@ -425,6 +501,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     }
     this.refreshOfficialSystemSoc().catch(() => {});
     this.watchdog = this.homey.setInterval(() => {
+      this.observeLocalHealth();
+      this.observeAlerts();
       this.refreshOfficialSystemSoc().catch(() => {});
       if (this.isStopped() || this.availabilityPending) return;
       this.availabilityPending = true;
@@ -527,6 +605,7 @@ export class Stream5000UnitDevice extends Homey.Device {
         }
       } finally {
         this.workRunning = false;
+        this.observeAlerts();
       }
     };
     this.applyChain = this.applyChain.then(drain, drain);
@@ -1294,6 +1373,8 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private resetDeliverySession(): Promise<void> {
+    this.alerts = new SystemAlerts();
+    this.dispatch.reset();
     this.linkedGrid = null;
     this.relayTrace = newRelayTrace();
     this.overview.clear();
@@ -1342,6 +1423,7 @@ export class Stream5000UnitDevice extends Homey.Device {
           throw Error(this.homey.__('local_monitor.verify'));
         }
       } else this.localSession.stop();
+      this.alerts.local(null, Date.now(), this.notify);
     }
     if (changedKeys.includes('reserve_request_enabled')) {
       const app = getApp(this.homey);
@@ -1410,6 +1492,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private async teardown(): Promise<void> {
+    this.dispatch.reset();
     this.localSession?.stop();
     this.localSession = undefined;
     this.linkedGrid = null;

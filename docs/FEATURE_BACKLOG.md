@@ -5,6 +5,12 @@ per-unit detail, aggregated savings, microinverter) and **verified against live
 MQTT** on the account. Each item notes data availability:
 ✅ confirmed in MQTT · 🟡 needs investigation (likely separate API) · ⚙️ derived.
 
+## 21 December 2026 — Sprints 9–10, separate 2.1.2 review candidate
+
+The local branch `candidate/stream-212-flow-health` starts at 2.1.1 `dfb8bca`. The [Flow and validation guide](STREAM_212_FLOW_ALERTS.md) covers five new triggers, three conditions, cached source health and the original Solar startup correction. Optional PV labels no longer delay verified generation. Existing device and Energy contracts stay in place. Only the new local reader alerts and source checks use local availability. They cannot alter accounting or battery behaviour.
+
+The offline suite passed 2,138 tests, including delayed panel data, repeated mismatch, source fallback and Flow routing. Homey verified validation and structural release checks passed. Full acceptance remains open. This is uncommitted source. No 2.1.2 CI, installation, Test, Live, physical validation or field resolution is claimed. The active 2.1.1 procedure and soak remain separate. Do not substitute this candidate.
+
 ## 20 December 2026 — 2.1.1 review candidate, Sprints 6–8
 
 Candidate `candidate/stream-sprint6-overview` builds on 2.1.0 commit `382e0f0`. See the [hardware checklist](STREAM_5000_211_VALIDATION.md), [system overview](STREAM_5000_SYSTEM_OVERVIEW.md) and [local monitoring](STREAM_5000_LOCAL_MODBUS.md). On an approved exact build verify preservation, main/member settings, native comparisons, display ageing, single-owner polling and real service recovery. Record missing observations as open. Keep ES21 and ES22 evidence separate, and distinguish the Homey local reader from EcoFlow network permission. No V3 migration or fresh hardware signoff.

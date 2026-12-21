@@ -128,6 +128,7 @@ test('5000 read-only conditions route to fresh device observations, not a contro
   await app.onInit();
   assert.deepEqual([...listeners.keys()], ['smartmeter_grid_power_above', 'stream_5000_mode_is', 'stream_5000_reserve_enabled',
     'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', 'stream_5000_reading_current',
+    'stream_5000_system_source', 'stream_5000_system_activity', 'stream_5000_system_soc',
     'coordination_readings_current', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_circuit_power_sustained']);
   const device = {
     systemFeedInLimitEnabled: async () => false,
@@ -478,4 +479,31 @@ test('system overview uses only explicit developer reads and retires the account
   assert.equal(app.stream5000OverviewEpoch(),undefined);
   await assert.rejects(app.readStream5000Overview(anchor,signal),/unavailable/);
   assert.equal(calls.length,3);
+});
+
+test('each new read-only system and Solar card routes the exact filter and opaque state to its device', async () => {
+  const { app } = harness();
+  const conditions = new Map(), triggers = new Map();
+  app.homey.flow = {
+    getConditionCard: id => ({ registerRunListener: fn => conditions.set(id, fn) }),
+    getDeviceTriggerCard: id => ({ registerRunListener: fn => triggers.set(id, fn) }),
+  };
+  await app.onInit();
+  const state = { id: 15, slot: 'sample' };
+  const device = {
+    systemStatusCondition: (kind, args) => args.device === device && args.expected === kind,
+    systemAlertCurrent: (kind, args, opaque) => args.device === device && args.expected === kind && opaque === state,
+  };
+  for (const expected of ['source', 'activity', 'soc']) {
+    assert.ok(await conditions.get('stream_5000_system_' + expected)({ device, expected }));
+  }
+  for (const [expected, id] of Object.entries({
+    soc: 'stream_5000_soc_crossed', activity: 'stream_5000_activity_changed',
+    freshness: 'stream_5000_freshness_changed', local: 'stream_5000_local_changed',
+    solar: 'stream_solar_tracking_lost',
+  })) {
+    assert.ok(await triggers.get(id)({ device, expected }, state));
+    assert.equal(await triggers.get(id)({ device, expected }, {}), false);
+  }
+  await app.onUninit();
 });

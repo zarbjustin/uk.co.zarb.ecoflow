@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -964,6 +964,393 @@
               "nl": "Zonnevermogen"
             },
             "example": 450
+          }
+        ]
+      },
+      {
+        "id": "stream_5000_activity_changed",
+        "title": {
+          "en": "Sustained battery activity changed",
+          "de": "Anhaltende Batterieaktivität geändert",
+          "nl": "Aanhoudende batterijactiviteit veranderd"
+        },
+        "hint": {
+          "en": "Requires repeated system reports for two minutes. Missing data never means idle.",
+          "de": "Erfordert zwei Minuten lang wiederholte Systemmeldungen. Fehlende Daten bedeuten keinen Stillstand.",
+          "nl": "Vereist twee minuten lang herhaalde systeemmeldingen. Ontbrekende gegevens betekenen geen stilstand."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "change",
+            "type": "dropdown",
+            "title": {
+              "en": "Change",
+              "de": "Änderung",
+              "nl": "Wijziging"
+            },
+            "values": [
+              {
+                "id": "starts",
+                "title": {
+                  "en": "starts",
+                  "de": "beginnt mit",
+                  "nl": "begint met"
+                }
+              },
+              {
+                "id": "stops",
+                "title": {
+                  "en": "stops",
+                  "de": "beendet",
+                  "nl": "stopt met"
+                }
+              }
+            ]
+          },
+          {
+            "name": "activity",
+            "type": "dropdown",
+            "title": {
+              "en": "Activity",
+              "de": "Aktivität",
+              "nl": "Activiteit"
+            },
+            "values": [
+              {
+                "id": "charging",
+                "title": {
+                  "en": "charging",
+                  "de": "Laden",
+                  "nl": "laden"
+                }
+              },
+              {
+                "id": "discharging",
+                "title": {
+                  "en": "discharging",
+                  "de": "Entladen",
+                  "nl": "ontladen"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "The system [[change]] [[activity]] for two minutes",
+          "de": "Das System [[change]] [[activity]] für zwei Minuten",
+          "nl": "Het systeem [[change]] [[activity]] gedurende twee minuten"
+        },
+        "tokens": [
+          {
+            "name": "previous",
+            "title": {
+              "en": "Previous activity",
+              "de": "Vorherige Aktivität",
+              "nl": "Vorige activiteit"
+            },
+            "type": "string",
+            "example": "idle"
+          },
+          {
+            "name": "current",
+            "title": {
+              "en": "Current activity",
+              "de": "Aktuelle Aktivität",
+              "nl": "Huidige activiteit"
+            },
+            "type": "string",
+            "example": "charging"
+          }
+        ]
+      },
+      {
+        "id": "stream_5000_freshness_changed",
+        "title": {
+          "en": "System reading expired or recovered",
+          "de": "Systemmesswert veraltet oder wieder aktuell",
+          "nl": "Systeemmeting verlopen of hersteld"
+        },
+        "hint": {
+          "en": "Uses the selected app reading’s expiry time. Local widget data cannot refresh it.",
+          "de": "Nutzt die Gültigkeit des gewählten App-Werts. Lokale Widget-Daten aktualisieren ihn nicht.",
+          "nl": "Gebruikt de geldigheidsduur van de gekozen app-meting. Lokale widgetgegevens verversen deze niet."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "field",
+            "type": "dropdown",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "values": [
+              {
+                "id": "power",
+                "title": {
+                  "en": "battery power",
+                  "de": "Batterieleistung",
+                  "nl": "batterijvermogen"
+                }
+              },
+              {
+                "id": "soc",
+                "title": {
+                  "en": "charge level",
+                  "de": "Ladestand",
+                  "nl": "laadniveau"
+                }
+              },
+              {
+                "id": "state",
+                "title": {
+                  "en": "battery state",
+                  "de": "Batteriestatus",
+                  "nl": "batterijstatus"
+                }
+              }
+            ]
+          },
+          {
+            "name": "change",
+            "type": "dropdown",
+            "title": {
+              "en": "Change",
+              "de": "Änderung",
+              "nl": "Wijziging"
+            },
+            "values": [
+              {
+                "id": "stale",
+                "title": {
+                  "en": "expired",
+                  "de": "ist veraltet",
+                  "nl": "is verlopen"
+                }
+              },
+              {
+                "id": "recovered",
+                "title": {
+                  "en": "is current again",
+                  "de": "ist wieder aktuell",
+                  "nl": "is weer actueel"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "System [[field]] [[change]]",
+          "de": "Systemwert [[field]] [[change]]",
+          "nl": "Systeemmeting [[field]] [[change]]"
+        },
+        "tokens": [
+          {
+            "name": "field",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "type": "string",
+            "example": "power"
+          },
+          {
+            "name": "age",
+            "title": {
+              "en": "Age in seconds",
+              "de": "Alter in Sekunden",
+              "nl": "Leeftijd in seconden"
+            },
+            "type": "number",
+            "example": 181
+          }
+        ]
+      },
+      {
+        "id": "stream_5000_local_changed",
+        "title": {
+          "en": "Local readings lost or restored",
+          "de": "Lokale Messwerte fehlen oder sind wieder da",
+          "nl": "Lokale metingen weggevallen of hersteld"
+        },
+        "hint": {
+          "en": "Requires local widget monitoring. Only alerts after the first successful read. Turning monitoring off is silent.",
+          "de": "Erfordert lokale Widget-Messungen. Meldungen erst nach der ersten erfolgreichen Messung. Abschalten bleibt ohne Meldung.",
+          "nl": "Vereist lokale widgetmetingen. Meldingen pas na de eerste geslaagde meting. Uitschakelen geeft geen melding."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "change",
+            "type": "dropdown",
+            "title": {
+              "en": "Change",
+              "de": "Änderung",
+              "nl": "Wijziging"
+            },
+            "values": [
+              {
+                "id": "lost",
+                "title": {
+                  "en": "have been missing for 30 seconds",
+                  "de": "fehlen seit 30 Sekunden",
+                  "nl": "ontbreken 30 seconden"
+                }
+              },
+              {
+                "id": "recovered",
+                "title": {
+                  "en": "returned",
+                  "de": "sind wieder verfügbar",
+                  "nl": "zijn terug"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "Local Modbus readings [[change]]",
+          "de": "Lokale Modbus-Werte [[change]]",
+          "nl": "Lokale Modbus-metingen [[change]]"
+        },
+        "tokens": [
+          {
+            "name": "change",
+            "title": {
+              "en": "Change",
+              "de": "Änderung",
+              "nl": "Wijziging"
+            },
+            "type": "string",
+            "example": "lost"
+          }
+        ]
+      },
+      {
+        "id": "stream_5000_soc_crossed",
+        "title": {
+          "en": "System charge crossed a threshold",
+          "de": "Systemladestand hat eine Schwelle überschritten",
+          "nl": "Laadniveau van het systeem passeert een grens"
+        },
+        "hint": {
+          "en": "Uses the linked system. Rearms one percentage point across the threshold. The first reading after a gap is the new starting point.",
+          "de": "Gilt für das gesamte System. Erneut aktiv ab einem Prozentpunkt auf der Gegenseite. Nach einer Lücke gilt die erste Messung als Startwert.",
+          "nl": "Geldt voor het hele systeem. Opnieuw actief één procentpunt aan de andere kant. Na een onderbreking geldt de eerste meting als startwaarde."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "direction",
+            "type": "dropdown",
+            "title": {
+              "en": "Direction",
+              "de": "Richtung",
+              "nl": "Richting"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "name": "level",
+            "type": "number",
+            "title": {
+              "en": "Charge level",
+              "de": "Ladestand",
+              "nl": "Laadniveau"
+            },
+            "min": 1,
+            "max": 99,
+            "step": 1,
+            "placeholder": {
+              "en": "%",
+              "de": "%",
+              "nl": "%"
+            }
+          }
+        ],
+        "titleFormatted": {
+          "en": "System charge goes [[direction]] [[level]]%",
+          "de": "Systemladestand geht [[direction]] [[level]] %",
+          "nl": "Laadniveau gaat [[direction]] [[level]]%"
+        },
+        "tokens": [
+          {
+            "name": "battery",
+            "title": {
+              "en": "System charge",
+              "de": "Systemladestand",
+              "nl": "Laadniveau systeem"
+            },
+            "type": "number",
+            "example": 50
+          }
+        ]
+      },
+      {
+        "id": "stream_solar_tracking_lost",
+        "title": {
+          "en": "Solar stays at zero while the Home Battery reports generation",
+          "de": "Solar bleibt trotz gemeldeter Erzeugung bei null",
+          "nl": "Zonnevermogen blijft nul terwijl de thuisbatterij opwekking meldt"
+        },
+        "hint": {
+          "en": "Original STREAM only. Compares fresh reports from the same system for two minutes with at least 50 W on the Home Battery. No energy is added.",
+          "de": "Nur für das ursprüngliche STREAM. Vergleicht zwei Minuten lang aktuelle Werte desselben Systems bei mindestens 50 W am Heimspeicher. Keine Energie wird hinzugefügt.",
+          "nl": "Alleen voor de oorspronkelijke STREAM. Vergelijkt actuele metingen van hetzelfde systeem twee minuten lang vanaf 50 W op de thuisbatterij. Er wordt geen energie toegevoegd."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_solar"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "watts",
+            "title": {
+              "en": "Reported solar watts",
+              "de": "Gemeldete Solarleistung in Watt",
+              "nl": "Gemeld zonnevermogen in watt"
+            },
+            "type": "number",
+            "example": 149
           }
         ]
       },
@@ -2088,6 +2475,214 @@
             "filter": "driver_id=stream_5000_system|stream_5000_unit|stream_ac5000"
           }
         ]
+      },
+      {
+        "id": "stream_5000_system_activity",
+        "title": {
+          "en": "Battery activity is",
+          "de": "Batterieaktivität ist",
+          "nl": "Batterijactiviteit is"
+        },
+        "hint": {
+          "en": "Requires a current system reading from the EcoFlow app connection. Missing data stops the condition.",
+          "de": "Erfordert einen aktuellen Systemwert über die EcoFlow-App-Verbindung. Fehlende Daten stoppen die Prüfung.",
+          "nl": "Vereist een actuele systeemmeting via de EcoFlow-appverbinding. Ontbrekende gegevens stoppen de controle."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "activity",
+            "type": "dropdown",
+            "title": {
+              "en": "Activity",
+              "de": "Aktivität",
+              "nl": "Activiteit"
+            },
+            "values": [
+              {
+                "id": "charging",
+                "title": {
+                  "en": "charging",
+                  "de": "Laden",
+                  "nl": "laden"
+                }
+              },
+              {
+                "id": "discharging",
+                "title": {
+                  "en": "discharging",
+                  "de": "Entladen",
+                  "nl": "ontladen"
+                }
+              },
+              {
+                "id": "idle",
+                "title": {
+                  "en": "idle",
+                  "de": "Leerlauf",
+                  "nl": "in rust"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "System activity !{{is|is not}} [[activity]]",
+          "de": "Systemaktivität !{{ist|ist nicht}} [[activity]]",
+          "nl": "Systeemactiviteit !{{is|is niet}} [[activity]]"
+        }
+      },
+      {
+        "id": "stream_5000_system_soc",
+        "title": {
+          "en": "System charge is above or below a level",
+          "de": "Systemladestand über oder unter einer Schwelle",
+          "nl": "Laadniveau van het systeem boven of onder een grens"
+        },
+        "hint": {
+          "en": "Requires a current system reading from the EcoFlow app connection. Missing data stops the condition.",
+          "de": "Erfordert einen aktuellen Systemwert über die EcoFlow-App-Verbindung. Fehlende Daten stoppen die Prüfung.",
+          "nl": "Vereist een actuele systeemmeting via de EcoFlow-appverbinding. Ontbrekende gegevens stoppen de controle."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "direction",
+            "type": "dropdown",
+            "title": {
+              "en": "Direction",
+              "de": "Richtung",
+              "nl": "Richting"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "name": "level",
+            "type": "number",
+            "title": {
+              "en": "Charge level",
+              "de": "Ladestand",
+              "nl": "Laadniveau"
+            },
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "placeholder": {
+              "en": "%",
+              "de": "%",
+              "nl": "%"
+            }
+          }
+        ],
+        "titleFormatted": {
+          "en": "System charge is [[direction]] [[level]]%",
+          "de": "Systemladestand ist [[direction]] [[level]] %",
+          "nl": "Laadniveau is [[direction]] [[level]]%"
+        }
+      },
+      {
+        "id": "stream_5000_system_source",
+        "title": {
+          "en": "System reading is current from a source",
+          "de": "Aktueller Systemwert aus einer Quelle",
+          "nl": "Actuele systeemmeting van een bron"
+        },
+        "hint": {
+          "en": "Checks freshness only. Local requires the Home Battery widget option. Fallback readings cannot satisfy a local check.",
+          "de": "Prüft nur die Aktualität. Lokal erfordert die Widget-Option des Heimspeichers. Ersatzwerte gelten nicht als lokal.",
+          "nl": "Controleert alleen de actualiteit. Lokaal vereist de widgetoptie van de thuisbatterij. Vervangende metingen tellen niet als lokaal."
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "source",
+            "type": "dropdown",
+            "title": {
+              "en": "Source",
+              "de": "Quelle",
+              "nl": "Bron"
+            },
+            "values": [
+              {
+                "id": "local",
+                "title": {
+                  "en": "Local Modbus",
+                  "de": "Lokaler Modbus",
+                  "nl": "Lokale Modbus"
+                }
+              },
+              {
+                "id": "app",
+                "title": {
+                  "en": "EcoFlow app connection",
+                  "de": "EcoFlow-App-Verbindung",
+                  "nl": "EcoFlow-appverbinding"
+                }
+              }
+            ]
+          },
+          {
+            "name": "field",
+            "type": "dropdown",
+            "title": {
+              "en": "Reading",
+              "de": "Messwert",
+              "nl": "Meting"
+            },
+            "values": [
+              {
+                "id": "power",
+                "title": {
+                  "en": "battery power",
+                  "de": "Batterieleistung",
+                  "nl": "batterijvermogen"
+                }
+              },
+              {
+                "id": "soc",
+                "title": {
+                  "en": "charge level",
+                  "de": "Ladestand",
+                  "nl": "laadniveau"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "[[source]] has a current [[field]] reading",
+          "de": "[[source]] liefert einen aktuellen Wert für [[field]]",
+          "nl": "[[source]] heeft een actuele meting voor [[field]]"
+        }
       }
     ],
     "actions": [
@@ -4451,9 +5046,9 @@
             "nl": "Lokale waarden in de energiestroomwidget gebruiken"
           },
           "hint": {
-            "en": "Reads the linked system every 10 seconds. Enable Modbus TCP with View only in EcoFlow first. Leave Cloud mode on. Repair shows the source of each reading. Homey Energy and Flows stay unchanged.",
-            "de": "Liest das System alle 10 Sekunden. Zuerst Modbus TCP in EcoFlow mit reinem Lesezugriff aktivieren. Cloud-Modus beibehalten. Reparieren zeigt die Datenquellen. Homey Energy und Flows bleiben unverändert.",
-            "nl": "Leest het systeem elke 10 seconden. Zet eerst Modbus TCP in EcoFlow aan met alleen leesrechten. Houd de cloudmodus aan. Repareren toont de bron per waarde. Homey Energy en Flows blijven ongewijzigd."
+            "en": "Reads the system every 10 seconds for the widget and local status Flows. In EcoFlow use Third-Party Control → Modbus TCP → View only. Keep Cloud mode. Homey Energy and battery operation are unchanged.",
+            "de": "Liest alle 10 Sekunden für das Widget und lokale Status-Flows. In EcoFlow unter Drittanbietersteuerung Modbus TCP mit Lesezugriff nutzen. Cloud-Modus beibehalten. Homey Energy und Batteriebetrieb bleiben unverändert.",
+            "nl": "Leest elke 10 seconden voor de widget en lokale status-Flows. Gebruik in EcoFlow Bediening door derden → Modbus TCP → Alleen bekijken. Houd de cloudmodus aan. Homey Energy en batterijwerking blijven ongewijzigd."
           }
         },
         {
@@ -4564,9 +5159,9 @@
               "min": 5,
               "max": 240,
               "hint": {
-                "en": "This device is monitored over EcoFlow's app connection only — there is no REST polling. If no data arrives within this many minutes the device is shown as unavailable.",
-                "de": "Dieses Gerät wird ausschließlich über die App-Verbindung von EcoFlow überwacht — es gibt kein REST-Polling. Treffen innerhalb dieser Minutenzahl keine Daten ein, wird das Gerät als nicht verfügbar angezeigt.",
-                "nl": "Dit apparaat wordt alleen via de app-verbinding van EcoFlow gevolgd — er is geen REST-polling. Komen er binnen dit aantal minuten geen gegevens binnen, dan wordt het apparaat als niet beschikbaar getoond."
+                "en": "Time without readings from the EcoFlow app connection before this device becomes unavailable. Local widget readings do not change device availability.",
+                "de": "Zeit ohne Daten der EcoFlow-App-Verbindung, bis das Gerät als nicht verfügbar gilt. Lokale Widget-Werte ändern die Verfügbarkeit nicht.",
+                "nl": "Tijd zonder metingen via de EcoFlow-appverbinding voordat dit apparaat niet beschikbaar is. Lokale widgetmetingen veranderen de beschikbaarheid niet."
               }
             },
             {
@@ -4594,9 +5189,9 @@
               },
               "value": "Homey Energy monitoring · manage battery settings in EcoFlow",
               "hint": {
-                "en": "This verified STREAM 5000 installation is not available through EcoFlow's supported public API. This Home Battery signs in through EcoFlow's app connection and only reads data. Controls remain disabled until a product-specific protocol is verified.",
-                "de": "Diese verifizierte STREAM-5000-Anlage ist nicht über EcoFlows unterstützte öffentliche API verfügbar. Diese Hausbatterie meldet sich über die EcoFlow-App-Verbindung an und liest ausschließlich Daten. Steuerbefehle bleiben deaktiviert, bis ein produktspezifisches Protokoll verifiziert ist.",
-                "nl": "Deze geverifieerde STREAM 5000-installatie is niet beschikbaar via EcoFlows ondersteunde openbare API. Deze thuisbatterij meldt zich aan via de EcoFlow-appverbinding en leest alleen gegevens. Bediening blijft uitgeschakeld totdat een productspecifiek protocol is geverifieerd."
+                "en": "EcoFlow app sign-in supplies live readings. Optional Developer API keys enable supported settings checks and separately authorised reserve requests. Local Modbus checks need View only access. Pairing sends no battery command.",
+                "de": "Die EcoFlow-Anmeldung liefert Live-Werte. Optionale Developer-API-Schlüssel ermöglichen unterstützte Einstellungsprüfungen und separat freigegebene Reserveanfragen. Für lokale Modbus-Prüfungen genügt Lesezugriff. Beim Koppeln wird kein Batteriebefehl gesendet.",
+                "nl": "Aanmelden bij EcoFlow levert actuele metingen. Optionele Developer API-sleutels ondersteunen controles en afzonderlijk toegestane reserveverzoeken. Voor lokale Modbus-controles volstaat alleen lezen. Koppelen stuurt geen batterijopdracht."
               }
             }
           ]
@@ -4823,9 +5418,9 @@
               "min": 5,
               "max": 240,
               "hint": {
-                "en": "This device is monitored over EcoFlow's app connection only — there is no REST polling. If no data arrives within this many minutes the device is shown as unavailable.",
-                "de": "Dieses Gerät wird ausschließlich über die App-Verbindung von EcoFlow überwacht — es gibt kein REST-Polling. Treffen innerhalb dieser Minutenzahl keine Daten ein, wird das Gerät als nicht verfügbar angezeigt.",
-                "nl": "Dit apparaat wordt alleen via de app-verbinding van EcoFlow gevolgd — er is geen REST-polling. Komen er binnen dit aantal minuten geen gegevens binnen, dan wordt het apparaat als niet beschikbaar getoond."
+                "en": "Time without readings from the EcoFlow app connection before this device becomes unavailable. Local widget readings do not change device availability.",
+                "de": "Zeit ohne Daten der EcoFlow-App-Verbindung, bis das Gerät als nicht verfügbar gilt. Lokale Widget-Werte ändern die Verfügbarkeit nicht.",
+                "nl": "Tijd zonder metingen via de EcoFlow-appverbinding voordat dit apparaat niet beschikbaar is. Lokale widgetmetingen veranderen de beschikbaarheid niet."
               }
             },
             {
@@ -4853,9 +5448,9 @@
               },
               "value": "Battery monitoring · manage battery settings in EcoFlow",
               "hint": {
-                "en": "These verified STREAM 5000-family units are not available through EcoFlow's supported public API. This optional physical unit shows unit battery telemetry and separate system house/grid context and does not contribute to Homey Energy. Pair STREAM 5000 Home Battery for the installation's combined energy data. Controls remain disabled until a product-specific protocol is verified.",
-                "de": "Diese verifizierten Geräte der STREAM-5000-Familie sind nicht über EcoFlows unterstützte öffentliche API verfügbar. Diese optionale physische Einheit zeigt Batteriewerte der Einheit und getrennte Haus-/Netzwerte des Systems und trägt nicht zu Homey Energy bei. Koppeln Sie STREAM 5000 Home Battery für die kombinierten Energiedaten der Anlage. Steuerbefehle bleiben deaktiviert, bis ein produktspezifisches Protokoll verifiziert ist.",
-                "nl": "Deze geverifieerde apparaten uit de STREAM 5000-familie zijn niet beschikbaar via EcoFlows ondersteunde openbare API. Deze optionele fysieke unit toont unit-batterijgegevens en aparte huis-/netwaarden van het systeem en draagt niet bij aan Homey Energy. Koppel STREAM 5000 Home Battery voor de gecombineerde energiegegevens van de installatie. Bediening blijft uitgeschakeld totdat een productspecifiek protocol is geverifieerd."
+                "en": "EcoFlow app sign-in supplies live readings. Optional Developer API keys enable supported settings checks and separately authorised reserve requests. Local Modbus checks need View only access. Pairing sends no battery command.",
+                "de": "Die EcoFlow-Anmeldung liefert Live-Werte. Optionale Developer-API-Schlüssel ermöglichen unterstützte Einstellungsprüfungen und separat freigegebene Reserveanfragen. Für lokale Modbus-Prüfungen genügt Lesezugriff. Beim Koppeln wird kein Batteriebefehl gesendet.",
+                "nl": "Aanmelden bij EcoFlow levert actuele metingen. Optionele Developer API-sleutels ondersteunen controles en afzonderlijk toegestane reserveverzoeken. Voor lokale Modbus-controles volstaat alleen lezen. Koppelen stuurt geen batterijopdracht."
               }
             }
           ]
@@ -5083,9 +5678,9 @@
               "min": 5,
               "max": 240,
               "hint": {
-                "en": "This device is monitored over EcoFlow's app connection only — there is no REST polling. If no data arrives within this many minutes the device is shown as unavailable.",
-                "de": "Dieses Gerät wird ausschließlich über die App-Verbindung von EcoFlow überwacht — es gibt kein REST-Polling. Treffen innerhalb dieser Minutenzahl keine Daten ein, wird das Gerät als nicht verfügbar angezeigt.",
-                "nl": "Dit apparaat wordt alleen via de app-verbinding van EcoFlow gevolgd — er is geen REST-polling. Komen er binnen dit aantal minuten geen gegevens binnen, dan wordt het apparaat als niet beschikbaar getoond."
+                "en": "Time without readings from the EcoFlow app connection before this device becomes unavailable. Local widget readings do not change device availability.",
+                "de": "Zeit ohne Daten der EcoFlow-App-Verbindung, bis das Gerät als nicht verfügbar gilt. Lokale Widget-Werte ändern die Verfügbarkeit nicht.",
+                "nl": "Tijd zonder metingen via de EcoFlow-appverbinding voordat dit apparaat niet beschikbaar is. Lokale widgetmetingen veranderen de beschikbaarheid niet."
               }
             },
             {
@@ -5113,9 +5708,9 @@
               },
               "value": "Monitoring only · controls intentionally disabled",
               "hint": {
-                "en": "EcoFlow provides no supported public API for the STREAM AC 5000, so this integration signs in through EcoFlow's app connection and only reads data. Controls are intentionally disabled.",
-                "de": "EcoFlow bietet keine unterstützte öffentliche API für den STREAM AC 5000. Daher meldet sich diese Integration über die EcoFlow-App-Verbindung an und liest ausschließlich Daten. Steuerbefehle sind bewusst deaktiviert.",
-                "nl": "EcoFlow biedt geen ondersteunde openbare API voor de STREAM AC 5000. Daarom meldt deze integratie zich aan via de EcoFlow-appverbinding en leest alleen gegevens. Bediening is bewust uitgeschakeld."
+                "en": "EcoFlow app sign-in supplies live readings. Optional Developer API keys enable supported settings checks and separately authorised reserve requests. Local Modbus checks need View only access. Pairing sends no battery command.",
+                "de": "Die EcoFlow-Anmeldung liefert Live-Werte. Optionale Developer-API-Schlüssel ermöglichen unterstützte Einstellungsprüfungen und separat freigegebene Reserveanfragen. Für lokale Modbus-Prüfungen genügt Lesezugriff. Beim Koppeln wird kein Batteriebefehl gesendet.",
+                "nl": "Aanmelden bij EcoFlow levert actuele metingen. Optionele Developer API-sleutels ondersteunen controles en afzonderlijk toegestane reserveverzoeken. Voor lokale Modbus-controles volstaat alleen lezen. Koppelen stuurt geen batterijopdracht."
               }
             }
           ]

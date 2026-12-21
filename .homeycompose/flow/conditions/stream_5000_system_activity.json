@@ -1,0 +1,60 @@
+{
+  "id": "stream_5000_system_activity",
+  "title": {
+    "en": "Battery activity is",
+    "de": "Batterieaktivität ist",
+    "nl": "Batterijactiviteit is"
+  },
+  "hint": {
+    "en": "Requires a current system reading from the EcoFlow app connection. Missing data stops the condition.",
+    "de": "Erfordert einen aktuellen Systemwert über die EcoFlow-App-Verbindung. Fehlende Daten stoppen die Prüfung.",
+    "nl": "Vereist een actuele systeemmeting via de EcoFlow-appverbinding. Ontbrekende gegevens stoppen de controle."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "activity",
+      "type": "dropdown",
+      "title": {
+        "en": "Activity",
+        "de": "Aktivität",
+        "nl": "Activiteit"
+      },
+      "values": [
+        {
+          "id": "charging",
+          "title": {
+            "en": "charging",
+            "de": "Laden",
+            "nl": "laden"
+          }
+        },
+        {
+          "id": "discharging",
+          "title": {
+            "en": "discharging",
+            "de": "Entladen",
+            "nl": "ontladen"
+          }
+        },
+        {
+          "id": "idle",
+          "title": {
+            "en": "idle",
+            "de": "Leerlauf",
+            "nl": "in rust"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "System activity !{{is|is not}} [[activity]]",
+    "de": "Systemaktivität !{{ist|ist nicht}} [[activity]]",
+    "nl": "Systeemactiviteit !{{is|is niet}} [[activity]]"
+  }
+}

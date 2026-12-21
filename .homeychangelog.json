@@ -1,4 +1,9 @@
 {
+  "2.1.2": {
+    "en": "New STREAM 5000 Home Battery alerts and conditions for charge, activity and fresh readings. Check local monitoring health in Repair. Original STREAM Solar can report generation while panel details load and warn about sustained differences.",
+    "de": "Neue Meldungen und Bedingungen für Ladestand, Aktivität und aktuelle Werte des STREAM 5000 Heimspeichers. Lokale Messungen unter Reparieren prüfen. STREAM Solar zeigt Erzeugung schon beim Laden der Moduldaten und warnt bei anhaltenden Abweichungen.",
+    "nl": "Nieuwe meldingen en voorwaarden voor laadniveau, activiteit en actuele metingen van de STREAM 5000 thuisbatterij. Controleer lokale metingen via Repareren. STREAM Solar toont opwekking tijdens het laden van paneeldetails en waarschuwt bij aanhoudende verschillen."
+  },
   "2.1.1": {
     "en": "STREAM 5000 and AC 5000 Home Battery now shows system settings in Repair. Check reserve and grid feed-in limits in Flows. Optional local monitoring uses fewer requests and recovers after connection loss.",
     "de": "Der STREAM 5000 und AC 5000 Heimspeicher zeigt Systemeinstellungen unter Reparieren. Prüfe Reserve und Einspeisebegrenzung in Flows. Lokale Messungen benötigen weniger Abfragen und werden nach Verbindungsabbrüchen fortgesetzt.",

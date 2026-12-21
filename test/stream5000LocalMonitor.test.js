@@ -312,3 +312,29 @@ test('a temporarily absent Unit Monitor can return, while ambiguity stops pollin
   assert.equal(independent.snapshot().status,'ready');
   assert.equal(session.snapshot().status,'scope');
 });
+
+test('last successful contact survives fallback but cloud fields never satisfy local freshness', async () => {
+  let clock = now, up = true;
+  const m = new LocalMonitor(pin('system'), async () => {
+    if (!up) throw Error('discovery');
+    return { fields: { systemBatteryW: { value: 0, receivedAt: clock } }, groupKey: 'system' };
+  }, pin, () => clock);
+  assert.equal(m.view({}).contactAge, null);
+  await m.tick();
+  assert.ok(m.current('systemBatteryW'));
+  assert.equal(m.current('systemSoc'), false);
+  clock += 10000;
+  up = false;
+  await m.tick();
+  const fallback = m.view(power(33));
+  assert.equal(fallback.contactAge, 10);
+  assert.equal(fallback.source, 'remote');
+  assert.equal(m.current('systemBatteryW'), false);
+  clock += 20000;
+  up = true;
+  await m.tick();
+  assert.ok(m.current('systemBatteryW'));
+  assert.equal(m.view({}).contactAge, 0);
+  m.stop();
+  assert.equal(m.current(), false);
+});

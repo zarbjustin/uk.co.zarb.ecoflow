@@ -75,6 +75,11 @@ export class LegacyFlowReadings {
     this.fields.set(cap, { value, at });
   }
 
+  verifiedReceipt(cap: string, current: (cap: string) => unknown): number {
+    this.assert([cap], current);
+    return this.fields.get(cap)!.at;
+  }
+
   assert(caps: string[], current: (cap: string) => unknown, coherent = false, now = Date.now()): void {
     const fields = caps.map((cap) => {
       const entry = this.fields.get(cap);

@@ -1,0 +1,32 @@
+{
+  "id": "stream_solar_tracking_lost",
+  "title": {
+    "en": "Solar stays at zero while the Home Battery reports generation",
+    "de": "Solar bleibt trotz gemeldeter Erzeugung bei null",
+    "nl": "Zonnevermogen blijft nul terwijl de thuisbatterij opwekking meldt"
+  },
+  "hint": {
+    "en": "Original STREAM only. Compares fresh reports from the same system for two minutes with at least 50 W on the Home Battery. No energy is added.",
+    "de": "Nur für das ursprüngliche STREAM. Vergleicht zwei Minuten lang aktuelle Werte desselben Systems bei mindestens 50 W am Heimspeicher. Keine Energie wird hinzugefügt.",
+    "nl": "Alleen voor de oorspronkelijke STREAM. Vergelijkt actuele metingen van hetzelfde systeem twee minuten lang vanaf 50 W op de thuisbatterij. Er wordt geen energie toegevoegd."
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=stream_solar"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "watts",
+      "title": {
+        "en": "Reported solar watts",
+        "de": "Gemeldete Solarleistung in Watt",
+        "nl": "Gemeld zonnevermogen in watt"
+      },
+      "type": "number",
+      "example": 149
+    }
+  ]
+}

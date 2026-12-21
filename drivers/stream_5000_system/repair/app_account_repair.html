@@ -364,7 +364,15 @@
   function render(view) {
     rows.replaceChildren();
     message.textContent = tr(view ? view.status : 'off');
-    if (!view || !view.validMs) return;
+    if (!view) return;
+    const note = text => { message.textContent += ' · ' + text; };
+    if (Number.isSafeInteger(view.contactAge) && view.contactAge >= 0) {
+      if (view.contactAge >= 20 && view.status === 'unavailable') message.textContent = tr('delayed');
+      note(tr('last') + ' ' + view.contactAge + ' ' + tr('ago'));
+    }
+    if (!view.validMs) return;
+    if (view.source === 'remote') note(tr('fallback'));
+    if (view.source === 'mixed') note(tr('partial'));
     const source = reading => Homey.__('local_battery_comparison.' + reading.source);
     for (const [key, name] of [['systemSoc','soc'], ['systemBatteryW','battery'], ['systemGridW','grid'],
       ['systemPvW','pv'], ['systemLoadW','load']]) {
