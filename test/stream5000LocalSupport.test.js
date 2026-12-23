@@ -66,7 +66,7 @@ function fixture(options = {}) {
   const limits = (signal = new AbortController().signal) => reader.readLocalLimits(host, options.serial || sn, signal, connect, 1502);
   const preview = () => reader.readPowerSnapshot(host, options.serial || sn, new AbortController().signal, connect, 1502);
   const inspect = () => reader.readControlState(host, options.serial || sn, new AbortController().signal, connect, 1502);
-  return { requests, run, socket, live, energy, limits, preview, inspect };
+  return { requests, run, socket, live, energy, limits, preview, inspect, connect };
 }
 test('only requested FC03 points for ES21 and ES22, wire identity first, no private IDs, controls or heartbeat', async () => {
   for (const serial of [sn, 'ES22SYNTHETIC001']) {
@@ -592,4 +592,96 @@ test('Repair exposes preview on the system only and never sends internals or cre
   assert.deepEqual(Object.keys(out).sort(),['maxWh','mode','model','soc','validMs','version','watts']);
   await api.disconnect();
   assert.deepEqual(await api.preview_local_power({}),{error:'unavailable'});
+});
+
+test('one linked comparison uses only 5 + 29 + 5 FC03 reads and never takes a member echo or a second support socket', async t => {
+  const { LocalSession } = require('../.homeybuild/lib/stream5000LocalSession');
+  const member = 'ES21SYNTHETIC002', main = sn;
+  const discovery = [member,main].map(id=>({id,address:host,port:1502,txt:{serial:id}}));
+  const unit = {getData:()=>({sn:main})};
+  const homey = {
+    app:{latestStream5000Report:()=>({main,fields:{systemBatteryW:{value:-921,receivedAt:Date.now()}}})},
+    setTimeout, clearTimeout, settings:{get:()=>null},
+    drivers:{getDriver:id=>({getDevices:()=>id==='stream_5000_unit'?[unit]:[]})},
+    discovery:{getStrategy:()=>({getDiscoveryResults:()=>discovery})},
+  };
+  const owner = {homey, getData:()=>({sn:member}),getSetting:()=>false,
+    getComparisonReadings:()=>({systemBatteryW:{value:-920,receivedAt:Date.now()}})};
+  const session = new LocalSession(owner);
+  const api = await handlers('stream_5000_system',owner.getData,{},{
+    compareLocalSystem:signal=>session.comparisonSample(signal),
+  });
+  const originalMember=reader.readLocalMonitor, originalMain=reader.readPowerSnapshot;
+  let wires=[],stale=false;
+  t.mock.method(reader,'readLocalMonitor',async(addr,serial,signal,unused,port,memberOnly)=>{
+    assert.equal(serial,member);assert.equal(memberOnly,true);
+    const f=fixture({serial,role:0,relink:stale && wires.length===2});wires.push(f);
+    return originalMember(addr,serial,signal,f.connect,port,memberOnly);
+  });
+  t.mock.method(reader,'readPowerSnapshot',async(addr,serial,signal,unused,port)=>{
+    assert.equal(serial,main);
+    const f=fixture({serial,change(offset,b){
+      if(offset===0x20c)b.writeFloatBE(-900);
+      if(offset===0x206)b.writeFloatBE(22000000);
+      if(offset===0x217)b.writeUInt16BE(100);
+      if(offset===0x2200||offset===0x1610||offset===0x800)b.writeUInt16BE(0);
+      if(offset>=0x1600 && offset<=0x160e)b.writeUInt32BE(0);
+    }});wires.push(f);
+    return originalMain(addr,serial,signal,f.connect,port);
+  });
+  for(const name of ['readLocalStream5000','checkLocalStream5000'])t.mock.method(reader,name,()=>assert.fail('unexpected supplementary read'));
+  const r=await api.compare_local_readings('');
+  assert.deepEqual(wires.map(f=>f.requests.length),[5,29,5]);
+  assert.ok(wires.every(f=>f.socket.closed));
+  assert.deepEqual(wires[0].requests,[3,0x1001,0x1004,0x1001,0x1004]);
+  assert.deepEqual(wires[2].requests,wires[0].requests);
+  assert.equal(r.systemBatteryW,-900);assert.equal(r.app.systemBatteryW.delta,-20);
+  assert.equal(r.cloud.systemBatteryW.delta,-21);
+  assert.deepEqual(r.diagnostic,{loadStatus:'invalid',allLimitsZero:true,reserve:100,floor:0});
+  assert.doesNotMatch(JSON.stringify(r),/SYNTHETIC|groupKey|192\.168|22000000|receipt(s|Key)|secret/);
+  assert.equal(session.snapshot(),null);
+  stale=true;wires=[];
+  await assert.rejects(api.compare_local_readings(''),/scope/);
+  assert.deepEqual(wires.map(f=>f.requests.length),[5,29,5]);
+  session.stop();
+});
+
+test('load diagnostics distinguish absent, unsupported, invalid and unqualified readings without fabricating limits', async () => {
+  for(const [options,expected] of [
+    [{exception:{0x206:2}},'unsupported'],[{exception:{0x206:3}},'unavailable'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(-1)}},'invalid'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(NaN)}},'invalid'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(0)}},'unverified'],
+    [{serial:'ES22SYNTHETIC001'},'unverified'],
+  ]){
+    const f=fixture(options),sample=await f.preview();
+    assert.equal(sample.loadStatus,expected);
+    assert.equal(f.requests.length,29);
+    assert.ok(sample.receipts.battery>=sample.at && sample.receipts.battery<=sample.last);
+  }
+});
+
+test('grouped live and individual diagnostic decoders agree on signed battery, grid, solar and SOC', async () => {
+  for (const serial of [sn, 'ES22SYNTHETIC001']) {
+    for (const battery of [-985.5, -50, -0.25, 0, 0.25, 100, 524.125, 1100]) {
+      const change = (offset, bytes) => {
+        if (offset === 0x208 && bytes.length === 14) {
+          bytes.writeFloatBE(-440); bytes.writeFloatBE(800, 4);
+          bytes.writeFloatBE(battery, 8); bytes.writeUInt16BE(65, 12);
+        } else if (offset === 0x208) bytes.writeFloatBE(-440);
+        else if (offset === 0x20a) bytes.writeFloatBE(800);
+        else if (offset === 0x20c) bytes.writeFloatBE(battery);
+        else if (offset === 0x20e) bytes.writeUInt16BE(65);
+      };
+      const { fields } = await fixture({ serial, change }).live(undefined, false, { individual: false });
+      const { values } = await fixture({ serial, change }).preview();
+      for (const [name, field, expected] of [
+        ['battery', 'systemBatteryW', battery], ['soc', 'systemSoc', 65],
+        ['pv', 'systemPvW', 800], ['grid', 'systemGridW', -440],
+      ]) {
+        assert.equal(fields[field].value, expected);
+        assert.equal(values[name], expected);
+      }
+    }
+  }
 });

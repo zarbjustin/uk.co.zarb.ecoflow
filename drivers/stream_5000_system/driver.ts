@@ -81,12 +81,21 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
     session.setHandler('local_monitor_snapshot', () => device.getLocalMonitoring?.() ?? null);
     const interval = new DaylightComparison();
     const compare = async (host: unknown, phase?: 'start' | 'finish') => {
+      if (limits.signal.aborted) throw Error('unavailable');
+      // A paired anchor can be a member. Automatic comparisons must verify
+      // membership around one main read, without extra support connections.
+      if (typeof host !== 'string') throw Error('invalid');
+      if (!phase && host === '') {
+        const paired = device.getData().sn;
+        const result = await device.compareLocalSystem(limits.signal);
+        if (limits.signal.aborted || device.getData().sn !== paired) throw Error('unavailable');
+        return result;
+      }
       // Only retain a daylight endpoint after the read, identity and discovery
       // checks all succeed. A rejected reply must not start or finish an interval.
       const serial = device.getData().sn;
       const local = await withLocalBattery(this.homey, device, host, (address, sn, port) => {
         if (phase) return readLocalStream5000(address, sn, undefined, port, true);
-        if (port) return readLocalStream5000(address, sn, undefined, port);
         return readLocalStream5000(address, sn);
       });
       if (!local || device.getData().sn !== serial) throw Error('identity');
@@ -103,7 +112,14 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
       } catch { /* No cloud evidence. */ }
       return compareReadings(local, serial, app ?? {}, cloud, solar, now);
     };
-    session.setHandler('compare_local_readings', (host: unknown) => compare(host));
+    session.setHandler('compare_local_readings', async (host: unknown) => {
+      try {
+        return await compare(host);
+      } catch (error) {
+        const category = error instanceof Error ? error.message : '';
+        throw Error(['discovery', 'scope', 'identity', 'busy', 'timeout', 'invalid'].includes(category) ? category : 'unavailable');
+      }
+    });
     session.setHandler('compare_solar_endpoint', async (input: { address: string; phase: string }) => {
       if (input?.phase !== 'start' && input?.phase !== 'finish') throw Error('invalid');
       return compare(input.address, input.phase);

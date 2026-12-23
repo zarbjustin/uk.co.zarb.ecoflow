@@ -2,7 +2,7 @@ import type Homey from 'homey';
 import { appAuthCredentialsRevision } from './appAuthPairing';
 import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
-import { selectedSolar } from './stream5000Comparison';
+import { linkedComparison, selectedSolar } from './stream5000Comparison';
 import {
   LocalPollPlan, readControlState, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
 } from './stream5000LocalComparison';
@@ -253,7 +253,9 @@ export class LocalSession {
           || !this.stillBound(saved)))) throw Error('scope');
       const current = () => mainUnit(device, serial) === main && this.scope(serial, result.groupKey)?.scope === pin.scope
         && (!enabled || (this.liveMain === serial && this.stillBound(pin) && device.getSetting(settingKey) === true));
-      return { scope: pin.scope, result, current };
+      return {
+        scope: pin.scope, result, current, serial,
+      };
     } finally {
       signal.removeEventListener('abort', cancel);
       if (this.comparing === request) this.comparing = undefined;
@@ -276,6 +278,14 @@ export class LocalSession {
     return {
       version, point, target, at,
     };
+  }
+
+  async comparisonSample(signal: AbortSignal) {
+    const { result, serial, current } = await this.explicitRead(signal,
+      (address, sn, active, port) => readPowerSnapshot(address, sn, active, undefined, port));
+    if (signal.aborted || !current()) throw Error('scope');
+    const app = this.device.getComparisonReadings();
+    return linkedComparison(result, serial, app, cloud(this.device), generation(this.device) ?? null, Date.now());
   }
 
   async previewSample(signal: AbortSignal) {

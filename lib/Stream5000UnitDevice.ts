@@ -424,6 +424,15 @@ export class Stream5000UnitDevice extends Homey.Device {
     }, repair ? undefined : notify, repair);
   }
 
+  async compareLocalSystem(signal: AbortSignal) {
+    const { localSession, deliveryGeneration } = this;
+    if (!localSession || !this.isEnergyAggregate() || this.isStopped()) throw Error('unavailable');
+    const reading = await localSession.comparisonSample(signal);
+    if (signal.aborted || this.localSession !== localSession || this.deliveryGeneration !== deliveryGeneration
+      || this.isStopped()) throw Error('unavailable');
+    return reading;
+  }
+
   async inspectControlState(signal: AbortSignal) {
     const { localSession, deliveryGeneration } = this;
     if (!localSession || !this.isEnergyAggregate() || this.isStopped() || !this.getAvailable()) throw Error('unavailable');
@@ -1043,16 +1052,14 @@ export class Stream5000UnitDevice extends Homey.Device {
   getComparisonReadings(): import('./stream5000Monitoring').Report {
     const values: import('./stream5000Monitoring').Report = {};
     if (!this.isEnergyAggregate() || this.isStopped() || this.subscriptionState !== 'active' || !this.getAvailable()) return values;
-    const ages = this.getReadingDiagnostics() as Record<string, { stale?: boolean; applicationStatus?: string }>;
+    const now = Date.now();
     for (const [key, capability] of [
       ['systemSoc', 'measure_battery'], ['systemBatteryW', 'measure_power'],
       ['systemGridW', 'measure_power.grid'], ['systemLoadW', 'measure_power.load'],
     ] as const) {
       if (key === 'systemSoc' && this.officialSocEvidence) continue;
-      if (ages[capability]?.stale !== false || ages[capability].applicationStatus !== 'applied') continue;
-      const receivedAt = this.readingAges.appliedReceiptAt(capability);
-      const value = this.getCapabilityValue(capability);
-      if (receivedAt !== null && typeof value === 'number') values[key] = { value, receivedAt };
+      const reading = this.input(capability, now);
+      if (reading) values[key] = { value: reading.value, receivedAt: reading.at };
     }
     return values;
   }

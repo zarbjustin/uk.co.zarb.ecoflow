@@ -3100,3 +3100,30 @@ test('power plan opt-in, local loss, changed account and teardown invalidate pre
   assert.equal(d.latestPowerPreview(),undefined);
   await assert.rejects(d.previewPower(input),/unavailable/);
 });
+
+test('comparison omits a power update mid-application and readings from a previous delivery generation', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const { device } = await harness(classes.Stream5000UnitDevice);
+  t.after(() => device.onUninit());
+  await device.queueTelemetry({ measure_power: -200, 'measure_power.load': 700 }, now, true);
+  const write = device.setCapabilityValue.bind(device);
+  let release; let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const pending = new Promise(resolve => { release = resolve; });
+  t.mock.method(device, 'setCapabilityValue', async (key, value) => {
+    await write(key, value);
+    if (key === 'measure_power' && value === -300) { entered(); await pending; }
+  });
+  now += 1000;
+  const apply = device.queueTelemetry({ measure_power: -300 }, now, true);
+  await started;
+  try {
+    assert.equal(device.getCapabilityValue('measure_power'), -300);
+    assert.equal(device.getComparisonReadings().systemBatteryW, undefined);
+    assert.equal(device.getComparisonReadings().systemLoadW.value, 700);
+  } finally { release(); await apply; }
+  assert.deepEqual(device.getComparisonReadings().systemBatteryW, { value: -300, receivedAt: now });
+  device.deliveryGeneration++;
+  assert.deepEqual(device.getComparisonReadings(), {});
+});

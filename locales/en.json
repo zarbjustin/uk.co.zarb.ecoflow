@@ -938,13 +938,13 @@
     "dischargeLimit": "Discharge power limit",
     "floor": "Discharge floor",
     "ceiling": "Charge ceiling",
-    "reserve": "Backup reserve level",
+    "reserve": "Reported backup reserve",
     "grid": "Grid limits",
     "portInput": "Grid port input",
     "portOutput": "Grid port output",
     "meterInput": "Meter import",
     "meterOutput": "Meter export",
-    "note": "These watts describe what’s available or allowed. For actual power, see live readings. The reserve level alone can’t tell you whether backup is on.",
+    "note": "A zero limit does not establish how much power is allowed. Backup reserve is separate from the discharge floor. Even 100% does not confirm backup is active.",
     "snapshot": "One snapshot · clears after 20 seconds"
   },
   "counter_check": {
@@ -1059,11 +1059,11 @@
   "local_battery_comparison": {
     "pv": "System solar power",
     "load": "Home load",
-    "app": "EcoFlow app feed",
+    "app": "Homey app feed",
     "cloud": "Developer API",
     "solar": "Homey Solar",
     "local": "Local",
-    "comparison": "Reports received within 30 seconds. Differences are relative to the local value. Receipt time cannot confirm when the device measured it.",
+    "comparison": "Homey calculates battery power from reported energy flows. Modbus reports it directly. Δ is the displayed source minus local, shown for readings received less than 5 seconds apart. Devices may measure at different times.",
     "sign": "App and cloud use positive watts for charging and grid import. Local signs are shown as received.",
     "opposite": "Opposite sign",
     "daylight": "Compare solar energy",
@@ -1084,7 +1084,7 @@
     "samples": "Solar updates",
     "skew": "Start / end timing gaps",
     "title": "Compare local battery readings",
-    "help": "Leave the address empty to use the network address and port advertised by this paired battery. Alternatively enter its private IPv4 address for port 502. Modbus TCP must already be enabled. Select Read once to compare system readings.",
+    "help": "Leave the address blank to verify the linked system. Modbus TCP must be on. View only is enough. To check just the paired unit, enter its private IPv4 address (port 502).",
     "address": "Battery IP address (optional)",
     "read": "Read once",
     "grid": "System grid power",
@@ -1092,6 +1092,11 @@
     "soc": "System battery level",
     "time": "Received",
     "failed": "No verified reading. Check the paired battery address and its Modbus connection.",
-    "unknown": "Unavailable"
+    "unknown": "Unavailable",
+    "gap": "Receipt gap",
+    "direct": "Direct check of the paired unit. The system link was not checked.",
+    "loadUnverified": "Withheld until verified",
+    "backup": "Backup reserve and the discharge floor are separate. Even 100% does not confirm backup is on.",
+    "zeroLimits": "All eight power limits report 0 W. The usable limits are unknown."
   }
 }

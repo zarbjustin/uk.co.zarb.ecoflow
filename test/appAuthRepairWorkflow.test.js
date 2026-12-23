@@ -100,7 +100,8 @@ test('local comparison and both daylight endpoints are explicit, translated and 
             window.calls.push([name, input]);
             if (name === 'compare_local_readings') return {
               receivedAt: 1000, systemSoc: 0, systemGridW: -10, systemPvW: 800,
-              solar: { systemPvW: { value: 799, delta: -1, ageSec: 2 } },
+              solar: { systemPvW: { value: 799, delta: -1, ageSec: 2, skewMs: 750 } },
+              diagnostic: { loadStatus: 'invalid', allLimitsZero: true, reserve: 100, floor: 0 },
               cloud: { systemGridW: { value: 10, delta: 20, oppositeSign: true, ageSec: 1 } },
             };
             if (name !== 'compare_solar_endpoint') throw Error('unexpected request');
@@ -116,7 +117,8 @@ test('local comparison and both daylight endpoints are explicit, translated and 
       assert.deepEqual(await page.evaluate(() => window.calls), []);
       await page.locator('#local-read').click();
       const instant = await page.locator('#local-result').innerText();
-      for (const text of ['0 %', '800 W', '799 W', '2 s', 'Δ -1 W', t.opposite]) assert.ok(instant.includes(text));
+      for (const text of ['0 %', '800 W', '799 W', '2 s', 'Δ -1 W', t.opposite, t.gap, '750 ms',
+        translations.local_support.invalid, t.zeroLimits, t.backup, translations.local_limits.reserve, '100 %', translations.local_limits.floor]) assert.ok(instant.includes(text));
       const button = page.locator('#solar-compare');
       await button.click();
       assert.equal(await button.textContent(), t.finish);
@@ -368,5 +370,64 @@ test('grid and limits use one explicit read, preserve zero and remove expired, f
       assert.equal(await page.locator('#consent').isChecked(),false);
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+test('one-off local checks release a lost request, discard late replies and expire without polling', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 760 } });
+    await page.clock.install({ time: new Date(200000) });
+    const source = fs.readFileSync(path.join(__dirname, '..', 'drivers/stream_5000_system/repair/app_account_repair.html'), 'utf8');
+    const translations = require('../locales/en.json');
+    await page.setContent('<div id="root"></div>');
+    await page.evaluate(messages => {
+      window.pending = [];
+      window.Homey = {
+        __: key => key.split('.').reduce((v, k) => v?.[k], messages) || key,
+        emit: name => new Promise(resolve => window.pending.push({ name, resolve })),
+      };
+    }, translations);
+    await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
+    for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
+    const summary = page.locator('#local-comparison summary'), read = page.locator('#local-read');
+    const result = page.locator('#local-result'), solar = page.locator('#solar-compare');
+    const reply = (i, w) => page.evaluate(([index, watts]) => window.pending[index].resolve({
+      receivedAt: Date.now(), systemBatteryW: watts,
+    }), [i, w]);
+    await summary.click();
+    await read.click();
+    await page.clock.fastForward(10001);
+    assert.equal(await result.innerText(), translations.system_overview.expired);
+    assert.ok(await solar.isEnabled());
+    await read.click();
+    await reply(0, 123);
+    assert.equal(await result.innerText(), '');
+    assert.ok(await read.isDisabled());
+    await summary.click();
+    await page.waitForFunction(() => !document.querySelector('#local-read').disabled);
+    await summary.click();
+    await read.click();
+    await reply(2, 789);
+    await reply(1, 456);
+    assert.match(await result.innerText(), /789 W/);
+    assert.doesNotMatch(await result.innerText(), /123 W|456 W/);
+    await page.clock.fastForward(20001);
+    assert.equal(await result.innerText(), translations.system_overview.expired);
+    await solar.click();
+    await summary.click();
+    await summary.click();
+    assert.ok(await read.isDisabled());
+    await page.evaluate(() => window.pending[3].resolve({ status: 'started', dueAt: Date.now() + 1800000 }));
+    assert.ok(await read.isEnabled());
+    await page.evaluate(() => { window.Homey.emit = async () => { throw Error('scope'); }; });
+    await read.click();
+    assert.equal(await result.innerText(), translations.local_limits.scope);
+    await page.evaluate(() => { window.Homey.emit = async () => { throw Error('private details'); }; });
+    await read.click();
+    assert.equal(await result.innerText(), translations.local_battery_comparison.failed);
+    assert.deepEqual(await page.evaluate(() => window.pending.map(p => p.name)), [
+      'compare_local_readings', 'compare_local_readings', 'compare_local_readings', 'compare_solar_endpoint',
+    ]);
   } finally { await browser.close(); }
 });

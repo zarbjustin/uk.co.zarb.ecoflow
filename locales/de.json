@@ -938,13 +938,13 @@
     "dischargeLimit": "Max. Entladeleistung",
     "floor": "Entladegrenze",
     "ceiling": "Ladegrenze",
-    "reserve": "Notstromreserve",
+    "reserve": "Gemeldete Notstromreserve",
     "grid": "Netzgrenzen",
     "portInput": "Netzanschluss · Eingang",
     "portOutput": "Netzanschluss · Ausgang",
     "meterInput": "Zähler · Bezug",
     "meterOutput": "Zähler · Einspeisung",
-    "note": "Die Wattwerte zeigen die verfügbare oder erlaubte Leistung. Die tatsächliche Leistung steht in den Live-Werten. Der Reservewert allein sagt nichts darüber aus, ob die Reserve aktiv ist.",
+    "note": "Eine Grenze von null gibt keine verlässliche Auskunft über die zulässige Leistung. Die Notstromreserve ist von der Entladegrenze unabhängig. Auch 100 % bestätigen keinen aktiven Notstrombetrieb.",
     "snapshot": "Momentaufnahme · wird nach 20 Sekunden ausgeblendet"
   },
   "counter_check": {
@@ -1059,11 +1059,11 @@
   "local_battery_comparison": {
     "pv": "PV-Leistung der Anlage",
     "load": "Hausverbrauch",
-    "app": "EcoFlow-App-Daten",
+    "app": "Homey-App",
     "cloud": "Developer API",
     "solar": "Homey Solar",
     "local": "Lokal",
-    "comparison": "Berichte der letzten 30 Sekunden. Differenzen beziehen sich auf den lokalen Wert. Empfangszeit ist keine bestätigte Messzeit.",
+    "comparison": "Homey berechnet die Batterieleistung aus den gemeldeten Energieflüssen. Modbus meldet sie direkt. Δ ist die angezeigte Quelle abzüglich des lokalen Werts bei weniger als 5 Sekunden Empfangsabstand. Die Messzeitpunkte können abweichen.",
     "sign": "App und Cloud melden Laden und Netzbezug positiv. Lokale Vorzeichen bleiben unverändert.",
     "opposite": "Anderes Vorzeichen",
     "daylight": "Solarenergie vergleichen",
@@ -1084,7 +1084,7 @@
     "samples": "Solar-Meldungen",
     "skew": "Zeitversatz Anfang / Ende",
     "title": "Lokale Batteriewerte vergleichen",
-    "help": "Lass das Feld leer, um die von dieser gekoppelten Batterie gemeldete Netzwerkadresse und den Port zu verwenden. Alternativ kannst du die private IPv4-Adresse für Port 502 eingeben. Modbus TCP muss bereits aktiviert sein. Wähle „Einmal lesen“, um die Systemwerte zu vergleichen.",
+    "help": "Adresse leer lassen, um das verbundene System zu prüfen. Modbus TCP muss aktiv sein. Lesezugriff genügt. Für das gekoppelte Gerät allein die private IPv4-Adresse eingeben (Port 502).",
     "address": "IP-Adresse der Batterie (optional)",
     "read": "Einmal lesen",
     "grid": "Netzleistung des Systems",
@@ -1092,6 +1092,11 @@
     "soc": "Ladezustand des Systems",
     "time": "Empfangen",
     "failed": "Kein bestätigter Messwert. Prüfe die Adresse und die Modbus-Verbindung der gekoppelten Batterie.",
-    "unknown": "Nicht verfügbar"
+    "unknown": "Nicht verfügbar",
+    "gap": "Empfangsabstand",
+    "direct": "Direkte Prüfung des gekoppelten Geräts. Der Systemverbund wurde nicht geprüft.",
+    "loadUnverified": "Bis zur Prüfung ausgeblendet",
+    "backup": "Notstromreserve und Entladegrenze sind getrennte Werte. Auch 100 % bestätigen keinen aktiven Notstrombetrieb.",
+    "zeroLimits": "Alle acht Leistungsgrenzen melden 0 W. Die nutzbaren Grenzen sind unbekannt."
   }
 }

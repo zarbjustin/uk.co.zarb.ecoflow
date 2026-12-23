@@ -938,13 +938,13 @@
     "dischargeLimit": "Max. ontlaadvermogen",
     "floor": "Ontlaadgrens",
     "ceiling": "Laadgrens",
-    "reserve": "Niveau noodreserve",
+    "reserve": "Gemelde back-upreserve",
     "grid": "Netlimieten",
     "portInput": "Netpoort · ingang",
     "portOutput": "Netpoort · uitgang",
     "meterInput": "Meter · afname",
     "meterOutput": "Meter · teruglevering",
-    "note": "De wattages geven aan wat er beschikbaar of toegestaan is. Kijk bij de livewaarden voor het werkelijke vermogen. Aan het reserveniveau alleen zie je niet of de noodreserve actief is.",
+    "note": "Een limiet van nul zegt niet hoeveel vermogen is toegestaan. De back-upreserve staat los van de ontlaadgrens. Ook 100% bevestigt niet dat back-up actief is.",
     "snapshot": "Momentopname · verdwijnt na 20 seconden"
   },
   "counter_check": {
@@ -1059,11 +1059,11 @@
   "local_battery_comparison": {
     "pv": "Zonnevermogen systeem",
     "load": "Huisverbruik",
-    "app": "EcoFlow-appgegevens",
+    "app": "Homey-app",
     "cloud": "Developer API",
     "solar": "Homey Solar",
     "local": "Lokaal",
-    "comparison": "Rapporten ontvangen binnen 30 seconden. Verschillen zijn ten opzichte van de lokale waarde. Ontvangsttijd bevestigt geen meettijd.",
+    "comparison": "Homey berekent het batterijvermogen uit de gemelde energiestromen. Modbus geeft het rechtstreeks door. Δ is de getoonde bron min de lokale waarde bij minder dan 5 seconden verschil in ontvangsttijd. De meetmomenten kunnen verschillen.",
     "sign": "In app en cloud is laden en netafname positief. Lokale tekens blijven ongewijzigd.",
     "opposite": "Tegengesteld teken",
     "daylight": "Zonne-energie vergelijken",
@@ -1084,7 +1084,7 @@
     "samples": "Solar-metingen",
     "skew": "Tijdsverschil begin / einde",
     "title": "Lokale batterijmetingen vergelijken",
-    "help": "Laat het adres leeg om het netwerkadres en de poort te gebruiken die deze gekoppelde batterij doorgeeft. Of vul het privé-IPv4-adres in voor poort 502. Modbus TCP moet al aanstaan. Kies Een keer uitlezen om de systeemwaarden te vergelijken.",
+    "help": "Laat het adres leeg om het gekoppelde systeem te controleren. Modbus TCP moet actief zijn. Alleen lezen is voldoende. Vul het privé-IPv4-adres in om alleen de gekoppelde unit te controleren (poort 502).",
     "address": "IP-adres van de batterij (optioneel)",
     "read": "Een keer uitlezen",
     "grid": "Netvermogen van het systeem",
@@ -1092,6 +1092,11 @@
     "soc": "Laadniveau van het systeem",
     "time": "Ontvangen",
     "failed": "Geen bevestigde meting. Controleer het adres en de Modbus-verbinding van de gekoppelde batterij.",
-    "unknown": "Niet beschikbaar"
+    "unknown": "Niet beschikbaar",
+    "gap": "Tijdsverschil",
+    "direct": "Directe controle van de gekoppelde unit. De systeemkoppeling is niet gecontroleerd.",
+    "loadUnverified": "In afwachting van verificatie",
+    "backup": "De back-upreserve staat los van de ontlaadgrens. Ook 100% bevestigt niet dat back-up actief is.",
+    "zeroLimits": "Alle acht vermogenslimieten geven 0 W aan. De bruikbare limieten zijn onbekend."
   }
 }

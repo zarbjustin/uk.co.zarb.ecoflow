@@ -1,5 +1,19 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 23 December 2026 — Sprint 34 · Linked Modbus diagnostics
+
+The 2.3.1 Development candidate on `candidate/stream-local-diagnostics` builds on 2.3.0 commit `4696184c5b66f312143a35844b5e40717d9f2d4c`. The application manifest differs from 2.2.0 only in version. Verify exact CI, installation and physical observations separately. Store channels remain independent.
+
+See [the one-off check and open evidence](STREAM_5000_LOCAL_MODBUS.md).
+
+Automatic Repair now checks the linked main once with member verification on both sides when needed. The per-field comparison requires a receipt gap below five seconds. Pending SDK writes and prior delivery generations cannot supply app values. Lost comparison replies expire. Inverted bounds and incomplete zero-limit sets are withheld. The backup ratio is independent of the discharge floor. No wattage adjustment, local load promotion, automation, counter or control changes.
+
+Node 22.23.4 with the committed lockfile passed 2,240 tests, Homey CLI 4.5.3 verified validation, notices comparison, structural release checks and dependency audit. Lint passed with five existing timer warnings. 2.3.1 software fingerprint `464b3e2ed6a9547e5f8b299de68368f2637c73e31fa91a6d4967ae0257eaebff`. LM Studio high reasoning and Astra reviewed the design and source. Neither is hardware acceptance.
+
+Changed in the isolated worktree alongside the two handovers, `docs/STREAM_5000_LOCAL_MODBUS.md`, the manifests, package version, lockfile and changelog — `drivers/stream_5000_system/driver.ts`, `drivers/stream_5000_system/repair/app_account_repair.html`, `lib/Stream5000UnitDevice.ts`, `lib/stream5000Comparison.ts`, `lib/stream5000LocalComparison.ts`, `lib/stream5000LocalSession.ts`, `locales/de.json`, `locales/en.json`, `locales/nl.json`, `test/appAuthRepairWorkflow.test.js`, `test/stream5000Comparison.test.js`, `test/stream5000Lifecycle.test.js`, `test/stream5000LocalComparison.test.js`, `test/stream5000LocalSupport.test.js`.
+
+Before a non-clean Development update, verify the exact candidate, current operating window, preservation baseline and recovery package. Confirm the classified load response, native backup status and independent limits on ES21. Compare natural idle, discharge and a previously scheduled charging period after 23:00. Earlier observations came from a separate Mac reader. The cause of the power gap, enabled backup state, meaning of zero limits, ES22, hardware controls and normal-use soak remain open.
+
 ## 23 December 2026 — 2.3.0 separate source candidate
 
 [Sprints 29–33](STREAM_230_CONTROL_REHEARSAL.md) cover stop ordering, measured change, exclusive durable study claims, 10,000 offline trials and a localised Repair exercise. A one-off read inspects the signed Modbus target without changing Energy or preview cards. Hardware, CI on this candidate and Sprint 34 are still open. No active controls, store changes or change to the separate 2.2.0 installation plan.

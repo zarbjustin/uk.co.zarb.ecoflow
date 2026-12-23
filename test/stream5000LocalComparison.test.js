@@ -124,12 +124,23 @@ test('Repair resolves only the paired service on an explicit blank-address reque
     return { getDiscoveryResults: () => results };
   } } };
   const session = { setHandler: (id, fn) => handlers.set(id, fn) };
-  await driver.onRepair(session, { getData: () => ({ sn }) });
+  const {LocalSession}=require('../.homeybuild/lib/stream5000LocalSession');
+  driver.homey.setTimeout=setTimeout; driver.homey.clearTimeout=clearTimeout;
+  const device={homey:driver.homey, getData:()=>({sn}),getSetting:()=>false,getComparisonReadings:()=>({})};
+  const local=new LocalSession(device);
+  t.mock.method(reader,'readPowerSnapshot',async(address,serial,signal,connect,port)=>{
+    assert.ok(signal instanceof AbortSignal);
+    reads.push([address,serial,connect,port]);
+    const at=Date.now();
+    return {groupKey:'verified',values:{pv:0},receipts:{pv:at},loadStatus:'unavailable',at,last:at};
+  });
+  await driver.onRepair(session, {...device,compareLocalSystem:signal=>local.comparisonSample(signal)});
   const compare = handlers.get('compare_local_readings');
   assert.equal(reads.length, 0);
   await assert.rejects(compare(''), /discovery/);
   results.paired = { id: sn.toLowerCase(), address: host, port: '1502', txt: { serial: sn } };
-  await compare('');
+  assert.equal((await compare('')).systemPvW,0);
+  await assert.rejects(compare(null), /invalid/);
   results.duplicate = results.paired;
   await assert.rejects(compare(''), /discovery/);
   await compare(host);
@@ -254,4 +265,24 @@ test('a rejected discovery reply cannot seed a Solar interval in Repair', async 
   assert.equal(result.status, 'measured');
   assert.equal(result.homeyWh, 500);
   assert.equal(result.localWh, 500);
+});
+
+test('automatic comparison discards a changed pairing and sanitises unexpected failures', async () => {
+  const Driver = loadSystemDriver();
+  const driver = new Driver();
+  driver.homey = { settings: { get: () => null } };
+  const handlers = new Map();
+  let serial = sn, fail = false;
+  await driver.onRepair({ setHandler: (name, fn) => handlers.set(name, fn) }, {
+    getData: () => ({ sn: serial }),
+    async compareLocalSystem() {
+      if (fail) throw Error('private address, raw diagnostic or serial');
+      serial = 'ES21SYNTHETIC002';
+      return { systemBatteryW: 300 };
+    },
+  });
+  const read = handlers.get('compare_local_readings');
+  await assert.rejects(read(''), { message: 'unavailable' });
+  fail = true;
+  await assert.rejects(read(''), { message: 'unavailable' });
 });

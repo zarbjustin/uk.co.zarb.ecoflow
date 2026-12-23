@@ -1,4 +1,9 @@
 {
+  "2.3.1": {
+    "en": "Compare STREAM 5000 readings with the linked main battery in Repair. See when readings arrived and why local load, limits or reserve readings need care. The check is read-only.",
+    "de": "Vergleiche unter Reparatur die STREAM 5000-Werte mit denen der verbundenen Hauptbatterie. Sieh die Empfangszeiten und Hinweise zu Hausverbrauch, Leistungsgrenzen und Reserve. Die Prüfung liest nur Daten.",
+    "nl": "Vergelijk via Repareren de STREAM 5000-metingen met die van de gekoppelde hoofdbatterij. Bekijk de ontvangsttijden en uitleg over huisverbruik, vermogenslimieten en reserve. De controle leest alleen gegevens."
+  },
   "2.3.0": {
     "en": "STREAM 5000 Home Battery now offers a practice session in Repair and a separate read-only check for retained Modbus targets. No battery commands are sent.",
     "de": "Die STREAM 5000 Heimbatterie bietet unter Reparatur eine Übung und eine separate Abfrage gespeicherter Modbus-Sollwerte. Es werden keine Batteriebefehle gesendet.",

@@ -1,5 +1,32 @@
 # STREAM 5000 local Modbus monitoring
 
+## Sprint 34 · One linked-system comparison
+
+This source change follows the 2.3.0 rehearsal. It needs a separate installation and hardware check.
+
+On the existing **STREAM 5000 Home Battery**, open **Repair → Compare local battery readings**. Leave the address empty and tap **Read once**. Homey uses the existing system association and local discovery. The check needs Modbus TCP with at least View only access. It does not save a setting, start the local widget, submit account repair or change the battery.
+
+- For a device paired through a member, Homey checks the member, reads the main once, then verifies the member again. The successful path uses three connections and 5 + 29 + 5 holding-register reads. A main paired directly needs only its own 29 reads. The one-off comparison includes two checks of the control point selector. It never reads a power target or writes to the battery. Run pack and firmware support diagnostics separately.
+- A changed pairing, group, role, main or active binding cancels the comparison. An explicit IP still checks the paired unit directly on port 502. It cannot establish the system link. Keep the separate solar interval and energy counter checks distinct.
+- **Δ** is the other source minus the signed local value. The one-off comparison shows a difference and checks for opposite signs only with receipt times less than five seconds apart for that field. Other sources can provide context for up to 30 seconds. A pending Homey update, earlier connection or missing local receipt cannot establish a match. The live widget retains its own timing and sign convention. Neither receipt proves when the hardware measured the value.
+- A lost reply releases the comparison controls after ten seconds. The result clears 20 seconds after the tap, or sooner when closed or hidden. Opening the panel alone starts no read.
+
+### Reading the result
+
+The [EcoFlow Local API register table](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/local-api.html) distinguishes these system values.
+
+| Reading | Interpretation |
+| --- | --- |
+| Battery W, 40525 | Signed floating point. Positive is charging. Homey derives the app feed from incoming and outgoing energy flows in one report. A different sampling instant or calculation may give a different result. Keep the measured values unchanged. |
+| Consumption W, 40519 | Local load remains unqualified. The panel distinguishes an unsupported register, an unavailable response, an invalid value and a plausible value awaiting verification. No local load is inferred or added to Energy. |
+| Charge and discharge capability, 45121 and 45122 | These separate fields are in **Grid and battery limits**. They cannot substitute for a missing or zero limit. |
+| Eight power limits, 45633 to 45647 in steps of two | Battery, property meter, inverter and grid port. Report all eight as zero only with all eight valid receipts. Zero does not establish usable power. Preview checks still require positive bounds for the requested direction. |
+| Backup reserve, 40536 | This is a ratio. A value of 100% cannot establish that backup is enabled. Compare with the separate discharge floor at 48705 and ceiling at 48706. Inverted bounds are invalid. Do not bypass the conservative reserve check. |
+
+### Remaining hardware evidence
+
+After approval of an exact Development archive and preservation checks, compare on an existing linked ES21 system in natural idle and discharge. Use a normal scheduled charging interval after 23:00 for the charging comparison. Record receipt gaps, the local load status, native system battery watts and direction, backup enablement if visible, floor, and separately reported capability and limit fields. Keep an absent native field unverified. Use a separate support check only if a specific identity or firmware question remains. Do not change a mode, reserve or task to obtain evidence. ES22 and physical power control require their own validation.
+
 ## Features shared by 2.1.0 and 2.1.1
 
 Start from an **existing** STREAM 5000 Home Battery, 5000 Unit Monitor or legacy AC 5000 monitor. Open **Repair → Check local Modbus support**. Leave the separate account login and confirmation alone. No pairing, new device or migration is needed.
@@ -34,7 +61,7 @@ In 2.1.2, [two new Flow cards](STREAM_212_FLOW_ALERTS.md) can check local reader
 
 A short ES21 comparison showed a small positive local reading alongside a larger positive cloud reading. System grid import minus household load agreed with the reported system flow in the sampled no-solar interval. These readings may share an underlying calculation. There is no independent measurement of stored energy or cell current. Do not apply a fixed offset or assume a constant conversion loss. A four-unit system percentage cannot be reconstructed from just two pack percentages.
 
-The comparison displays local minus cloud only when battery receipts are within ten seconds. It flags opposite signs. The cloud label uses the app's existing threshold, above +5 W for charging or below −5 W for discharging. This describes reported system flow. No new cell-charging claim is made. Direct household load at 40519 failed plausibility checks during the trial, so the live view omits that register entirely. The one-off check still rejects out-of-range replies.
+The live widget displays local minus cloud only when battery receipts are within ten seconds. It flags opposite signs. The cloud label uses the app's existing threshold, above +5 W for charging or below −5 W for discharging. This describes reported system flow. No new cell-charging claim is made. Direct household load at 40519 failed plausibility checks during the trial, so the live view omits that register entirely. The one-off check still rejects out-of-range replies.
 
 ## Compare energy counters
 

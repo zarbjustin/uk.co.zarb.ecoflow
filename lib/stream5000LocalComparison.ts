@@ -442,7 +442,13 @@ export async function readPowerSnapshot(host: unknown, expectedSerial: string, s
   const version = items[0].value;
   if (typeof version !== 'string' || version !== items[items.length - 1].value) throw Error('scope');
   const values = Object.fromEntries(items.map((field) => [field.key, field.value]));
+  // Per-register receipt, not the end of the group check. Preserve why load
+  // was withheld without exposing raw frames or promoting it to a live field.
+  const receipts = Object.fromEntries(items.map((field) => [field.key, field.receivedAt]));
+  const load = items.find((field) => field.key === 'load');
+  let loadStatus: LocalSupportRow['status'] | 'unverified' = load?.missing ?? 'unavailable';
+  if (load && !load.missing) loadStatus = load.value === null ? 'invalid' : 'unverified';
   return {
-    groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
+    receipts, loadStatus, groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
   };
 }

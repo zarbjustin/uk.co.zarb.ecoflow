@@ -285,39 +285,85 @@
   const format = (n, unit) => Number.isFinite(n) ? n.toLocaleString() + ' ' + unit : tr('unknown');
   const time = at => new Date(at).toLocaleTimeString();
   const busy = state => { solar.disabled = button.disabled = host.disabled = state; };
-  let phase = 'start';
+  let phase = 'start', generation = 0, timer, solarBusy = false;
+  function clearReading() {
+    generation++;
+    clearTimeout(timer);
+    busy(solarBusy);
+    result.textContent = '';
+  }
+  root.addEventListener('toggle', () => { if (!root.open) clearReading(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearReading(); });
+  window.addEventListener('pagehide', clearReading);
   host.addEventListener('input', () => {
-    result.textContent = total.textContent = '';
+    clearReading();
+    total.textContent = '';
     phase = 'start';
     solar.textContent = tr(phase);
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (button.disabled) return;
+    if (button.disabled || document.hidden || !root.open) return;
+    clearReading();
     busy(true);
-    result.textContent = '';
+    const ticket = generation, started = Date.now();
+    const active = () => ticket === generation && root.open && !document.hidden;
+    const expired = Homey.__('system_overview.expired');
+    timer = setTimeout(() => {
+      if (!active()) return;
+      clearReading();
+      result.textContent = expired;
+    }, 10000);
     try {
       const r = await Homey.emit('compare_local_readings', host.value.trim());
+      if (!active()) return;
+      const elapsed = Date.now() - started;
+      if (elapsed < 0 || elapsed >= 10000) { result.textContent = expired; return; }
+      const d = r.diagnostic;
       const lines = [tr('time') + ' · ' + time(r.receivedAt)];
+      if (host.value.trim()) lines.push(tr('direct'));
+      const limit = key => Homey.__('local_limits.' + key);
       for (const [field, key, unit] of [
         ['systemSoc', 'soc', '%'], ['systemBatteryW', 'battery', 'W'], ['systemGridW', 'grid', 'W'],
         ['systemPvW', 'pv', 'W'], ['systemLoadW', 'load', 'W'],
       ]) {
+        if (key === 'load' && !d && !r.app?.[field] && !r.cloud?.[field]) continue;
         lines.push('', tr(key));
         if (key !== 'load') lines.push(tr('local') + ' · ' + format(r[field], unit));
+        else if (d) {
+          const status = ['unsupported','invalid','unavailable'].includes(d.loadStatus)
+            ? Homey.__('local_support.' + d.loadStatus) : tr('loadUnverified');
+          lines.push(tr('local') + ' · ' + status);
+        }
         for (const source of key === 'pv' ? ['solar', 'cloud'] : ['app', 'cloud']) {
           const row = r[source]?.[field];
-          const age = row ? ' · ' + format(row.ageSec, 's') : '';
+          if (!row) continue;
+          const age = ' · ' + format(row.ageSec, 's');
           const delta = row?.delta == null ? '' : ' · Δ ' + format(row.delta, unit === '%' ? 'pp' : unit);
-          lines.push(tr(source) + ' · ' + format(row?.value, unit) + age + delta + (row?.oppositeSign ? ' · ' + tr('opposite') : ''));
+          const gap = Number.isFinite(row?.skewMs) ? ' · ' + tr('gap') + ' ' + format(row.skewMs, 'ms') : '';
+          lines.push(tr(source) + ' · ' + format(row?.value, unit) + age + gap + delta + (row?.oppositeSign ? ' · ' + tr('opposite') : ''));
         }
       }
+      if (d) {
+        lines.push('', limit('reserve') + ' · ' + format(d.reserve, '%'), limit('floor') + ' · ' + format(d.floor, '%'));
+        if (d.allLimitsZero) lines.push(tr('zeroLimits'));
+        lines.push(tr('backup'));
+      }
       result.textContent = lines.join('\n');
-    } catch { result.textContent = tr('failed'); }
-    finally { busy(false); }
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (active()) result.textContent = expired; }, 20000 - elapsed);
+    } catch (err) {
+      if (!active()) return;
+      clearTimeout(timer);
+      const reason = err?.message;
+      if (['scope', 'discovery'].includes(reason)) result.textContent = Homey.__('local_limits.' + reason);
+      else if (['busy', 'timeout', 'invalid', 'identity'].includes(reason)) result.textContent = Homey.__('local_support.errors.' + reason);
+      else result.textContent = tr('failed');
+    } finally { if (ticket === generation) busy(solarBusy); }
   });
   solar.addEventListener('click', async () => {
     if (solar.disabled) return;
+    solarBusy = true;
     busy(true);
     total.textContent = '';
     try {
@@ -335,7 +381,7 @@
         tr('skew') + ' · ' + format(r.startSkewMs, 'ms') + ' / ' + format(r.endSkewMs, 'ms'));
       total.textContent = lines.join('\n');
     } catch { total.textContent = tr('failed'); phase = 'start'; }
-    finally { solar.textContent = tr(phase); busy(false); }
+    finally { solarBusy = false; solar.textContent = tr(phase); busy(false); }
   });
 })();
 </script>

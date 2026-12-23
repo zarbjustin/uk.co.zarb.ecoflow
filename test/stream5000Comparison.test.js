@@ -279,3 +279,61 @@ test('signed comparison accepts nested system watts only alongside verified SOC 
   }
   assert.deepEqual(cloudFields({sysEnergyStreamReport:{gridPwr:'0',bpPwr:null,pvPwr:-1,loadPwr:Infinity}},start),{});
 });
+
+test('linked comparison aligns each receipt independently and requires strictly less than five seconds for a delta', () => {
+  const { linkedComparison } = require('../.homeybuild/lib/stream5000Comparison');
+  const last = start + 4500;
+  const sample = {
+    at: start, last, loadStatus: 'unverified',
+    values: { battery: -900, soc: 0, grid: -22, pv: 0, load: 800, reserve: 100, floor: 0, ceiling: 100,
+      chargeLimit: 0, dischargeLimit: 0, portInput: 0, portOutput: 0, inverterInput: 0, inverterOutput: 0,
+      meterInput: 0, meterOutput: 0 },
+  };
+  sample.receipts = Object.fromEntries(Object.keys(sample.values).map(key => [key, start + 4000]));
+  sample.receipts.soc = start + 1000;
+  const input = {
+    systemBatteryW: { value: 920, receivedAt: start - 999 }, systemSoc: { value: 0, receivedAt: start - 999 },
+    systemLoadW: { value: 850, receivedAt: start }, systemGridW: { value: 9, receivedAt: start - 1000 },
+  };
+  const check = (now = last, tile = null) => linkedComparison(sample, main, input, undefined, tile, now);
+  const r = check();
+  assert.equal(r.app.systemBatteryW.skewMs, 4999);
+  assert.equal(r.app.systemBatteryW.delta, 1820);
+  assert.equal(r.app.systemBatteryW.oppositeSign, true);
+  assert.equal(r.app.systemSoc.skewMs, 1999);
+  assert.equal(r.app.systemSoc.delta, 0);
+  assert.equal(r.app.systemGridW.skewMs, 5000);
+  assert.equal(r.app.systemGridW.delta, null);
+  assert.equal(r.app.systemGridW.oppositeSign, false);
+  assert.equal(r.app.systemLoadW.delta, null);
+  assert.equal(r.systemLoadW, undefined);
+  assert.equal(r.diagnostic.allLimitsZero, true);
+  assert.equal(r.diagnostic.floor, 0);
+  assert.equal(r.diagnostic.reserve, 100);
+  assert.throws(() => check(last - 1), /unavailable/);
+  assert.throws(() => check(start + 8000), /unavailable/);
+  assert.throws(() => check(last, { main: other }), /unavailable/);
+  sample.values.floor = 90;
+  sample.values.ceiling = 70;
+  assert.equal(check().diagnostic.floor, null);
+  sample.values.floor = 0;
+  Object.assign(sample.receipts, { soc: null, grid: last + 1, battery: start - 1, reserve: null, ceiling: null, portInput: last + 1 });
+  const malformed = check();
+  assert.equal(malformed.systemBatteryW, null);
+  assert.equal(malformed.systemSoc, null);
+  assert.equal(malformed.systemGridW, null);
+  assert.equal(malformed.app.systemBatteryW.delta, null);
+  assert.deepEqual(malformed.diagnostic, { loadStatus: 'unverified', allLimitsZero: false, reserve: null, floor: null });
+});
+
+test('a raw 100 percent backup ratio or zero bounds never become authority to request power', () => {
+  const { powerPlan } = require('../.homeybuild/lib/stream5000PowerPlan');
+  const snapshot = { model: 'ES21', version: 'demo', at: start, last: start,
+    values: { connection: 'onGrid', faults: 0, point: 0, pointAfter: 0, soc: 65, reserve: 100, floor: 0, ceiling: 100,
+      availableCharge: 1500, availableDischarge: 1500, chargeLimit: 0, dischargeLimit: 500, portInput: 0, portOutput: 500,
+      inverterInput: 0, inverterOutput: 500, meterInput: 0, meterOutput: 500 } };
+  const plan = (mode, stopAt) => powerPlan({ mode, stopAt, watts: 100, minutes: 5 }, snapshot, start);
+  assert.throws(() => plan('discharge', 60), /level/);
+  assert.throws(() => plan('charge', 80), /limits/);
+  assert.throws(() => plan('solar', 80), /limits/);
+});
