@@ -323,7 +323,10 @@ test('linked comparison aligns each receipt independently and requires strictly 
   assert.equal(malformed.systemSoc, null);
   assert.equal(malformed.systemGridW, null);
   assert.equal(malformed.app.systemBatteryW.delta, null);
-  assert.deepEqual(malformed.diagnostic, { loadStatus: 'unverified', allLimitsZero: false, reserve: null, floor: null });
+  assert.deepEqual(malformed.diagnostic, {
+    loadStatus: 'unverified', loadReason: undefined, allLimitsZero: false, reserve: null, floor: null,
+    validLimits: 7, zeroLimits: 7, availableCharge: null, availableDischarge: null, chargeLimit: 0, dischargeLimit: 0,
+  });
 });
 
 test('a raw 100 percent backup ratio or zero bounds never become authority to request power', () => {
@@ -336,4 +339,88 @@ test('a raw 100 percent backup ratio or zero bounds never become authority to re
   assert.throws(() => plan('discharge', 60), /level/);
   assert.throws(() => plan('charge', 80), /limits/);
   assert.throws(() => plan('solar', 80), /limits/);
+});
+
+test('a one-shot comparison separates changed power, repeated cache receipts and genuinely renewed samples', () => {
+  const { linkedComparison } = require('../.homeybuild/lib/stream5000Comparison');
+  const stamp = start + 2000;
+  const sample = { at: start, last: stamp, values: { battery: 400, grid: 0, soc: 72 },
+    receipts: { battery: stamp, grid: stamp, soc: stamp }, loadStatus: 'unavailable' };
+  const fields = (value, receivedAt) => ({
+    systemBatteryW: { value, receivedAt }, systemGridW: { value: 0, receivedAt }, systemSoc: { value: 72, receivedAt },
+  });
+  const before = { app: fields(350, start), cloud: { main, fields: fields(350, start) }, at: start };
+  const compare = (w, ts, pre = before) => linkedComparison(sample, main, fields(w, ts),
+    { main, fields: fields(w, ts) }, null, stamp + 3000, pre);
+  for (const source of ['app', 'cloud']) {
+    for (const ts of [start, stamp - 1, stamp + 1]) {
+      const row = compare(-410, ts)[source].systemBatteryW;
+      assert.equal(row.value, -410);
+      assert.equal(row.timing, 'changed');
+      assert.equal(row.delta, null);
+      assert.equal(row.oppositeSign, false);
+      assert.equal(row.order, ts < stamp ? 'earlier' : 'later');
+    }
+    const renewed = compare(350, stamp)[source].systemBatteryW;
+    assert.equal(renewed.delta,-50);
+    assert.equal(renewed.timing,undefined);
+    assert.equal(renewed.skewMs,0);
+    const repeated = compare(350,start)[source].systemBatteryW;
+    assert.equal(repeated.timing,'reused');
+    assert.equal(repeated.skewMs,2000);
+    assert.equal(repeated.ageSec,5);
+    assert.equal(repeated.delta,-50); // Repair shows context. Reuse cannot establish a second observation.
+    const first = compare(410, stamp, { app:{}, at:start })[source].systemBatteryW;
+    assert.equal(first.delta,10);
+    assert.equal(first.skewMs,0);
+    const regressed = compare(350,start-1)[source].systemBatteryW;
+    assert.equal(regressed.delta,null);
+    assert.equal(regressed.timing,'regressed');
+    const tooFar = compare(350,stamp-5000)[source].systemBatteryW;
+    assert.equal(tooFar.delta,null);
+    assert.equal(tooFar.timing,'outsideWindow');
+    assert.equal(compare(410,stamp)[source].systemGridW.delta,0);
+    assert.equal(compare(410,stamp)[source].systemSoc.delta,0);
+    assert.equal(compare(410,stamp+3001)[source].systemBatteryW,undefined);
+  }
+  const mismatch = { ...before, cloud: { main: other, fields: before.cloud.fields } };
+  assert.equal(compare(410,stamp,mismatch).cloud.systemBatteryW.delta,10);
+  const noCurrent = linkedComparison(sample,main,{},undefined,null,stamp,before);
+  assert.deepEqual(noCurrent.app,{});
+  assert.deepEqual(noCurrent.cloud,{});
+});
+
+test('eight complete limits are distinct from mixed, unavailable and invalid bounds even with positive capabilities', () => {
+  const { linkedComparison } = require('../.homeybuild/lib/stream5000Comparison');
+  const names = ['chargeLimit','dischargeLimit','portInput','portOutput','inverterInput','inverterOutput','meterInput','meterOutput'];
+  const values = { availableCharge: 1200, availableDischarge: 900, ...Object.fromEntries(names.map(n=>[n,0])) };
+  const receipts = Object.fromEntries(Object.keys(values).map(n=>[n,start]));
+  const check = () => linkedComparison({ at:start,last:start,values,receipts,loadStatus:'unsupported' },
+    main,{},undefined,null,start).diagnostic;
+  assert.equal(check().allLimitsZero,true);
+  assert.equal(check().availableCharge,1200);
+  assert.equal(check().chargeLimit,0);
+  for (const [i,name] of names.entries()) {
+    values[name]=250;
+    assert.equal(check().validLimits,8);
+    assert.equal(check().zeroLimits,7-i);
+    assert.equal(check().allLimitsZero,false);
+  }
+  for (const bad of [null, -1, 1.2, 100001, NaN, Infinity, '0']) {
+    values.chargeLimit=bad;
+    assert.equal(check().chargeLimit,null);
+    assert.equal(check().validLimits,7);
+  }
+  values.availableDischarge=0xffff;
+  receipts.availableCharge=start+1;
+  assert.equal(check().availableDischarge,null);
+  assert.equal(check().availableCharge,null);
+  values.availableDischarge=800;
+  for (const name of names) delete receipts[name];
+  const missing=check();
+  assert.equal(missing.allLimitsZero,false);
+  assert.equal(missing.validLimits,0);
+  assert.equal(missing.zeroLimits,0);
+  assert.equal(missing.availableDischarge,800);
+  assert.equal(missing.dischargeLimit,null);
 });

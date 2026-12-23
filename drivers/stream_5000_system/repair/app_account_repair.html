@@ -267,6 +267,10 @@
     <button id="local-read" type="submit" data-local-key="read"></button>
   </form>
   <p id="local-result" role="status" style="white-space:pre-line"></p>
+  <details id="local-checks" hidden style="overflow-wrap:anywhere">
+    <summary></summary>
+    <p style="white-space:pre-line"></p>
+  </details>
   <p data-local-key="comparison"></p>
   <p data-local-key="sign"></p>
   <h3 data-local-key="daylight"></h3>
@@ -286,7 +290,38 @@
   const time = at => new Date(at).toLocaleTimeString();
   const busy = state => { solar.disabled = button.disabled = host.disabled = state; };
   let phase = 'start', generation = 0, timer, solarBusy = false;
+  const checks = root.querySelector('#local-checks');
+  const label = key => Homey.__('comparison_checks.' + key);
+  checks.querySelector('summary').textContent = label('title');
+  function clearChecks() {
+    checks.hidden = true;
+    checks.open = false;
+    checks.querySelector('p').textContent = '';
+  }
+  function showChecks(report, receivedAt) {
+    if (host.value.trim() || report?.decision !== 'hold' || !report.checks
+        || !Number.isSafeInteger(receivedAt) || report.evaluatedAt !== receivedAt) return;
+    const lines = [label('intro'), time(receivedAt)];
+    for (const key of ['main','grid','faults','selector','charge','discharge','levels','load','target',
+      'backup','members','stability','measurement','tasks','recovery']) {
+      const check = report.checks[key];
+      if (!['unknown','failed','verified'].includes(check?.status)
+          || !['conflict','snapshot','missing','zero','positive','unconfirmed','separate'].includes(check.reason)) continue;
+      const observed = Number.isSafeInteger(check.observedAt) && check.observedAt <= receivedAt
+        && receivedAt - check.observedAt <= 5000;
+      if (!observed && check.status !== 'unknown') continue;
+      const profile = key === 'main' && ['ES21','ES22'].includes(report.model)
+        && typeof report.firmware === 'string' && /^(?:\d{1,3}\.){3}\d{1,3}$/.test(report.firmware)
+        ? ' · ' + report.model + ' ' + report.firmware : '';
+      lines.push('', label(key) + profile, label(check.status) + ' · ' + label(check.reason)
+        + (observed ? ' · ' + time(check.observedAt) : ''));
+    }
+    if (lines.length <= 2) return;
+    checks.querySelector('p').textContent = lines.join('\n');
+    checks.hidden = false;
+  }
   function clearReading() {
+    clearChecks();
     generation++;
     clearTimeout(timer);
     busy(solarBusy);
@@ -333,7 +368,9 @@
         else if (d) {
           const status = ['unsupported','invalid','unavailable'].includes(d.loadStatus)
             ? Homey.__('local_support.' + d.loadStatus) : tr('loadUnverified');
-          lines.push(tr('local') + ' · ' + status);
+          const reason = d.loadStatus === 'invalid' && ['nonFinite','negative','aboveRange'].includes(d.loadReason)
+            ? ' · ' + tr(d.loadReason) : '';
+          lines.push(tr('local') + ' · ' + status + reason);
         }
         for (const source of key === 'pv' ? ['solar', 'cloud'] : ['app', 'cloud']) {
           const row = r[source]?.[field];
@@ -341,17 +378,32 @@
           const age = ' · ' + format(row.ageSec, 's');
           const delta = row?.delta == null ? '' : ' · Δ ' + format(row.delta, unit === '%' ? 'pp' : unit);
           const gap = Number.isFinite(row?.skewMs) ? ' · ' + tr('gap') + ' ' + format(row.skewMs, 'ms') : '';
-          lines.push(tr(source) + ' · ' + format(row?.value, unit) + age + gap + delta + (row?.oppositeSign ? ' · ' + tr('opposite') : ''));
+          const order = ['earlier','later'].includes(row.order) ? ' ' + tr(row.order) : '';
+          const timing = ['outsideWindow','changed','regressed','reused'].includes(row.timing) ? ' · ' + tr(row.timing) : '';
+          lines.push(tr(source) + ' · ' + format(row.value, unit) + age + gap + order + timing + delta
+            + (row.oppositeSign ? ' · ' + tr('opposite') : ''));
         }
       }
       if (d) {
         lines.push('', limit('reserve') + ' · ' + format(d.reserve, '%'), limit('floor') + ' · ' + format(d.floor, '%'));
+        if (Number.isInteger(d.validLimits)) {
+          lines.push('', tr('limitsHeading'));
+          for (const key of ['availableCharge','chargeLimit','availableDischarge','dischargeLimit']) {
+            lines.push(limit(key) + ' · ' + format(d[key], 'W'));
+          }
+          if (d.validLimits < 8) lines.push(tr('partialLimits') + ' ' + d.validLimits + '/8');
+          else if (d.zeroLimits === 0) lines.push(tr('positiveLimits'));
+          else if (!d.allLimitsZero) lines.push(tr('mixedLimits') + ' ' + d.zeroLimits + '/8');
+        }
         if (d.allLimitsZero) lines.push(tr('zeroLimits'));
         lines.push(tr('backup'));
       }
       result.textContent = lines.join('\n');
       clearTimeout(timer);
-      timer = setTimeout(() => { if (active()) result.textContent = expired; }, 20000 - elapsed);
+      showChecks(r.readiness, r.receivedAt);
+      timer = setTimeout(() => {
+        if (active()) { clearChecks(); result.textContent = expired; }
+      }, 20000 - elapsed);
     } catch (err) {
       if (!active()) return;
       clearTimeout(timer);

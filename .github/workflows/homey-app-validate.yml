@@ -24,3 +24,5 @@ jobs:
       - run: npx --yes homey@4.5.3 app validate --level verified
       - name: Verify bundled upstream notice
         run: cmp THIRD_PARTY_NOTICES.txt .homeybuild/THIRD_PARTY_NOTICES.txt
+      - name: Verify read-only Modbus reader in the Homey package
+        run: node scripts/check-stream-5000-modbus-package.cjs .homeybuild

@@ -14,6 +14,7 @@ const solar = { ...fixed, mode:'solar', watts:450 };
 const sample = (dt=0, values={}, extra={}) => ({
   model:'ES21', version:'1.2.3.4', qualified:'ES21/1.2.3.4', role:'main', main:'alpha', group:'one',
   members:['member'],accountRevision:'first',tasksClear:true,reserveIdle:true,coordinatorIdle:true,
+  batteryAt:T+dt,meterId:'independent-sensor',meterKind:'battery',
   measuredAt:T+dt,independentWatts:0,targetAfter:extra.target??0,
   link:'link', owner:'test', session:'session', permission:'simulated-control', attended:true,
   nativeStop:true, exclusive:true, releaseVerified:true, directionVerified:true,
@@ -93,12 +94,12 @@ function start(journal=new StudyJournal(':memory:', true), input=fixed) {
   assert.equal(echo(p,c,T+220).state,'awaiting-power');
   return p;
 }
-const active=(dt,edits={},values={})=>sample(dt,{point:1,pointAfter:1,...values},{target:100,independentWatts:100,measuredAt:T+dt,...edits});
+const active=(dt,edits={},values={})=>sample(dt,{point:1,pointAfter:1,battery:edits.target??100,...values},{target:100,independentWatts:100,measuredAt:T+dt,...edits});
 test('echo, measured power, release request and independent restoration are four different outcomes',()=>{
   for (const input of [fixed,discharge]){
     const journal=new StudyJournal(':memory:', true), p=start(journal,input);
     const target=input===discharge?-100:100;
-    assert.equal(p.step(active(500,{target,independentWatts:0}),T+500).state,'awaiting-power');
+    assert.equal(p.step(active(500,{target,independentWatts:0},{battery:0}),T+500).state,'awaiting-power');
     assert.equal(p.step(active(5000,{target,independentWatts:target}),T+5000).state,'observed');
     const stop=p.step(active(6000,{target}),T+6000,true);
     assert.equal(stop.state,'releasing');
@@ -157,10 +158,10 @@ test('connection loss can leave a target active or expire it, neither is a confi
 });
 test('heartbeat is conditional on fresh receipts and never extends the fixed end',()=>{
   const p=start();
-  for(let t=5000;t<=60000;t+=5000){
+  for(const t of [5000,10000,15000,20000,25000,30000,35000,40000,45000,50000,55000,58000]){
     const out=p.step(active(t),T+t);
-    if(t===25000||t===45000||t===60000){
-      assert.equal(out.frame.readUInt16BE(8),t===60000?45649:40608);
+    if(t===25000||t===45000||t===58000){
+      assert.equal(out.frame.readUInt16BE(8),t===58000?45649:40608);
       echo(p,out,T+t+1);
     }else assert.equal(out.frame,undefined);
   }

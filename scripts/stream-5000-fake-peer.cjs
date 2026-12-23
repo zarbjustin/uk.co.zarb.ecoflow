@@ -5,9 +5,29 @@
 const { Pilot, StudyJournal } = require('./stream-5000-control-pilot.cjs');
 const epoch = Date.UTC(2026, 11, 23, 23, 5);
 const fixed = Object.freeze({ mode: 'charge', watts: 100, minutes: 1, stopAt: 80 });
+// A scripted meter is independent of simulated target, plant and grid. Once
+// supplied, no observation ever falls back to the ideal legacy fixture.
+class MeterTrace {
+  constructor(rows) {
+    if (!Array.isArray(rows)) throw Error('meter-trace');
+    this.rows = rows.map(({at,watts,delay=0,noise=0}) => {
+      if (!Number.isSafeInteger(at) || !Number.isSafeInteger(delay) || delay < 0
+        || !Number.isFinite(watts) || !Number.isFinite(noise)) throw Error('meter-trace');
+      return { at, due:at+delay, watts:watts+noise };
+    }).sort((a,b)=>a.due-b.due);
+  }
+  read(at) {
+    const sample = this.rows.findLast(row=>row.due<=at);
+    return {measuredAt:sample?.at, independentWatts:sample?.watts};
+  }
+}
+
 class FakePeer {
-  constructor({ timeoutClears = true, disconnectClears = false, retain = false, resume = true } = {}) {
+  constructor({ timeoutClears = true, disconnectClears = false, retain = false, resume = true, meterTrace, nativeResumeWatts=0 } = {}) {
     Object.assign(this, { timeoutClears, disconnectClears, retain, resume });
+    this.meter = meterTrace === undefined ? null : new MeterTrace(meterTrace);
+    this.nativeResumeWatts = nativeResumeWatts;
+    this.stopped = false;
     this.point = this.target = this.power = 0;
     this.native = this.connected = true;
     this.events = [];
@@ -25,9 +45,11 @@ class FakePeer {
       link: 'fake-link', session: 'study-channel', owner: 'study-owner', accountRevision: 'revision',
       permission: 'simulated-control', attended: true, exclusive: true, nativeStop: true,
       directionVerified: true, releaseVerified: true, reserveIdle: true, tasksClear: true, coordinatorIdle: true,
-      at, last: at, authorisedUntil: at + 60000, measuredAt: at, independentWatts: this.power,
+      at, last: at, authorisedUntil: at + 60000, meterKind: 'battery', meterId: 'independent-test-meter',
+      batteryAt: extra.last ?? at,
+      ...(this.meter ? this.meter.read(at) : { measuredAt:extra.last ?? at, independentWatts:this.power }),
       targetAfter: this.target, target: this.target, nativeRestored: this.native, restoredAt: at,
-      physicalStop: this.power === 0,
+      physicalStop: this.stopped,
       values: {
         connection: 'onGrid', faults: 0, point: this.point, pointAfter: this.point,
         availableCharge: 750, availableDischarge: 600, chargeLimit: 600, dischargeLimit: 550,
@@ -75,6 +97,7 @@ class FakePeer {
     } else if (register === 45649 && value === 1) {
       this.events.push('select');
       this.native = false;
+      this.stopped = false;
       this.point = 1;
       this.power = this.target;
     } else if (register === 45649 && value === 0) {
@@ -86,7 +109,9 @@ class FakePeer {
   }
   handback() {
     this.generation++;
-    this.point = this.power = 0;
+    this.point = 0;
+    this.stopped = true;
+    this.power = this.resume ? this.nativeResumeWatts : 0;
     if (!this.retain) this.target = 0;
     this.native = this.resume;
   }

@@ -1,5 +1,31 @@
 # Codex cross-machine handover
 
+## 23 December 2026 — 2.4.0 Development source review
+
+The reviewed source for Sprints 35–40 is on `candidate/stream-240-control-readiness`, based on `26cb161`. The earlier offline checkpoint below describes the work before committing. Keep the separate Sprint 35 comparison worktree and the older diagnostic checkout intact. Resolve the candidate commit from the branch and check the exact GitHub validation run before deployment. No installation, store release, controls or settings change belongs to this source review.
+
+Use [the readiness checklist](STREAM_240_CONTROL_READINESS.md) and the existing [monitoring notes](STREAM_5000_LOCAL_MODBUS.md). The scheduled read-only comparison uses the earlier 2.3.1 reader. Verify its separate receipt before any new installation. A result from that reader cannot clear the new interface or physical gates. For 2.4.0 require fresh approval for the exact non-clean Development archive, a verified rollback artifact, native safety and preservation checks, then the linked read-only Repair comparison. Keep the optional address empty. Never submit account Repair or start a task to obtain a sample.
+
+## 23 December 2026 — Sprints 36–40 · 2.4.0 offline Development candidate
+
+At the initial offline review, the separate local branch `candidate/stream-240-control-readiness` in the `stream-240-control-readiness` worktree had uncommitted changes on `26cb16144f37b56ec34ccbeb3683b9f271c82bed`. It includes a verified copy of Sprint 35. The older diagnostic checkout and the 2.3.1 comparison worktree have separate pending work. Preserve all three. That initial review ended before commit, push or CI. No installation, publication or battery change took place.
+
+The candidate’s `docs/STREAM_240_CONTROL_READINESS.md` records the decisions and outstanding evidence. The excluded study in `scripts/stream-5000-{control-pilot,study-journal,fake-peer,study-channel,fault-study}.cjs` now shares a fixed stop deadline, fences ownership across restarts and handles delayed and conflicting evidence. The new `scripts/check-stream-5000-modbus-package.cjs` guard runs in the validation workflow. The linked result in `lib/stream5000{LocalComparison,LocalSession,Comparison,Readiness}.ts`, the system Repair page and the three locales report read-only findings. The retained target remains a separate explicit check. No new cards, permissions or accounting changes.
+
+Local Node 22 checks passed all 2,284 tests and the 10,000-case seeded replay. Lint had five existing timer warnings. Audit, structural release checks, diff checks and verified Homey 4.5.3 validation passed. The unpacked archive matched the build and passed 12 FC03 recorder plans. Review archive SHA-256 `c6d37a421c528d47ee15071113e3cfb5536eaaa2e5b771c9ccd0739a828c6ead`. LM Studio high-reasoning reviews and Astra validation covered offline software only.
+
+**Hold hardware controls and full release.** The one-time read-only comparison remains pinned to the earlier reader. Check its separate outcome before comparing against discharge. Reconcile sign, timing, zero bounds, load and backup. Independently qualify measurement, linked members, native emergency stop and restoration. The future example requires separate review and permission. No volunteer testing or automatic retries.
+
+## 23 December 2026 — Sprint 35 · Modbus timing, load and power limits
+
+The previous 2.3.1 Development installation and read-only check are recorded against commit `26cb161` on `candidate/stream-local-diagnostics`. That receipt does not cover the uncommitted Sprint 35 work in the separate `stream-local-diagnostics` worktree. The older diagnostic checkout has independent changes. Preserve both. No installation, store submission, new CI or battery change belongs to this sprint.
+
+The new Repair comparison uses the existing FC03 sequence. It labels receipt order and reuse, withholds misleading differences during a change and classifies rejected load values. It shows battery capability separately from the two battery limits and records coverage and zeros across all eight bounds. See `lib/stream5000Comparison.ts`, `lib/stream5000LocalComparison.ts`, `lib/stream5000LocalSession.ts`, the `stream_5000_system` Repair view, English, German and Dutch locales, and the comparison, support and Repair workflow tests.
+
+The earlier discharge observations give no reliable calibration. One read-only charging observation was scheduled separately. Check its separate private receipt before reporting an outcome. It uses the packaged 2.3.1 reader on the Mac against the paired system and Homey observations. It cannot validate the unpublished interface, individual member power, native measurement time, ES22 or hardware controls. Keep local load, usable bounds, natural steady-state comparisons, native agreement and hardware gates open. No automatic rerun.
+
+Local checks passed with Node 22, 2,242 tests, verified Homey CLI 4.5.3 validation, notices comparison, dependency audit, structural release checks and diff checks. Lint has five existing timer warnings. Independent source review and synthetic read-only rehearsal are separate from physical acceptance.
+
 ## 23 December 2026 — Sprint 34 · Linked Modbus diagnostics
 
 The 2.3.1 Development candidate on `candidate/stream-local-diagnostics` builds on 2.3.0 commit `4696184c5b66f312143a35844b5e40717d9f2d4c`. The application manifest differs from 2.2.0 only in version. Verify exact CI, installation and physical observations separately. Store channels remain independent.

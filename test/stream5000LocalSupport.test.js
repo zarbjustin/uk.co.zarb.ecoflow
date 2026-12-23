@@ -637,9 +637,31 @@ test('one linked comparison uses only 5 + 29 + 5 FC03 reads and never takes a me
   assert.deepEqual(wires[2].requests,wires[0].requests);
   assert.equal(r.systemBatteryW,-900);assert.equal(r.app.systemBatteryW.delta,-20);
   assert.equal(r.cloud.systemBatteryW.delta,-21);
-  assert.deepEqual(r.diagnostic,{loadStatus:'invalid',allLimitsZero:true,reserve:100,floor:0});
+  assert.equal(r.readiness.decision,'hold');
+  assert.equal(r.readiness.firmware,'1.1.7.34');
+  assert.equal(r.readiness.checks.main.status,'verified');
+  assert.equal(r.readiness.checks.charge.status,'failed');
+  assert.equal(r.readiness.checks.discharge.status,'failed');
+  assert.equal(r.readiness.checks.selector.status,'verified');
+  assert.equal(r.readiness.checks.backup.status,'unknown');
+  assert.equal(r.readiness.checks.target.status,'unknown');
+  assert.deepEqual(r.diagnostic,{
+    loadStatus:'invalid',loadReason:'aboveRange',allLimitsZero:true,reserve:100,floor:0,
+    validLimits:8,zeroLimits:8,availableCharge:52,availableDischarge:52,chargeLimit:0,dischargeLimit:0,
+  });
   assert.doesNotMatch(JSON.stringify(r),/SYNTHETIC|groupKey|192\.168|22000000|receipt(s|Key)|secret/);
   assert.equal(session.snapshot(),null);
+  // Cache changed while the same 39-read plan ran. Suppress the delta only for that source.
+  let reads=0;wires=[];
+  owner.getComparisonReadings=()=>({systemBatteryW:{value:++reads===1?-920:1200,receivedAt:Date.now()}});
+  const changed=await api.compare_local_readings('');
+  assert.equal(reads,2);
+  assert.deepEqual(wires.map(f=>f.requests.length),[5,29,5]);
+  assert.equal(changed.app.systemBatteryW.timing,'changed');
+  assert.equal(changed.app.systemBatteryW.value,1200);
+  assert.equal(changed.app.systemBatteryW.delta,null);
+  assert.equal(changed.app.systemBatteryW.oppositeSign,false);
+  assert.equal(changed.cloud.systemBatteryW.delta,-21);
   stale=true;wires=[];
   await assert.rejects(api.compare_local_readings(''),/scope/);
   assert.deepEqual(wires.map(f=>f.requests.length),[5,29,5]);
@@ -647,15 +669,30 @@ test('one linked comparison uses only 5 + 29 + 5 FC03 reads and never takes a me
 });
 
 test('load diagnostics distinguish absent, unsupported, invalid and unqualified readings without fabricating limits', async () => {
-  for(const [options,expected] of [
+  for(const [options,expected,reason] of [
     [{exception:{0x206:2}},'unsupported'],[{exception:{0x206:3}},'unavailable'],
-    [{change(o,b){if(o===0x206)b.writeFloatBE(-1)}},'invalid'],
-    [{change(o,b){if(o===0x206)b.writeFloatBE(NaN)}},'invalid'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(-1)}},'invalid','negative'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(NaN)}},'invalid','nonFinite'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(Infinity)}},'invalid','nonFinite'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(100001)}},'invalid','aboveRange'],
+    [{change(o,b){if(o===0x206)b.writeFloatBE(100000)}},'unverified'],
     [{change(o,b){if(o===0x206)b.writeFloatBE(0)}},'unverified'],
     [{serial:'ES22SYNTHETIC001'},'unverified'],
   ]){
     const f=fixture(options),sample=await f.preview();
     assert.equal(sample.loadStatus,expected);
+    assert.equal(sample.loadReason,reason);
+    const {linkedComparison}=require('../.homeybuild/lib/stream5000Comparison');
+    const result=linkedComparison(sample,sn,{},undefined,null,Date.now());
+    assert.equal(result.diagnostic.loadStatus,expected);
+    assert.equal(result.diagnostic.loadReason,reason);
+    assert.equal(result.systemLoadW,undefined);
+    if(reason){
+      sample.receipts.load=null;
+      const invalid=linkedComparison(sample,sn,{},undefined,null,Date.now());
+      assert.equal(invalid.diagnostic.loadStatus,'unavailable');
+      assert.equal(invalid.diagnostic.loadReason,undefined);
+    }
     assert.equal(f.requests.length,29);
     assert.ok(sample.receipts.battery>=sample.at && sample.receipts.battery<=sample.last);
   }

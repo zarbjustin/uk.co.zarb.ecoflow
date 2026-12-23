@@ -39,7 +39,7 @@ function runStudy(count = 512, seed = 23033) {
         s.deliver(activation, 200);
         assert.equal(s.step(400).state, 'observed');
         let ms = 400;
-        const end = fault === 'expiry' ? 60000 : 2000 + random(55000);
+        const end = fault === 'expiry' ? 58000 : 2000 + random(55000);
         while (ms + 5000 < end && ms < 53000) {
           ms += 1000 + random(4000);
           const op = s.step(ms);

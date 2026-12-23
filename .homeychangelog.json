@@ -1,4 +1,9 @@
 {
+  "2.4.0": {
+    "en": "In Repair, compare local STREAM 5000 readings and see which checks are still missing. The comparison remains read-only.",
+    "de": "Vergleiche unter Reparatur lokale STREAM 5000-Messwerte und sieh, welche Prüfungen noch fehlen. Der Vergleich liest nur Daten.",
+    "nl": "Vergelijk via Repareren de lokale STREAM 5000-metingen en bekijk welke controles nog ontbreken. De vergelijking leest alleen gegevens."
+  },
   "2.3.1": {
     "en": "Compare STREAM 5000 readings with the linked main battery in Repair. See when readings arrived and why local load, limits or reserve readings need care. The check is read-only.",
     "de": "Vergleiche unter Reparatur die STREAM 5000-Werte mit denen der verbundenen Hauptbatterie. Sieh die Empfangszeiten und Hinweise zu Hausverbrauch, Leistungsgrenzen und Reserve. Die Prüfung liest nur Daten.",

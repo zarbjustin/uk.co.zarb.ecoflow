@@ -1,5 +1,20 @@
 # STREAM 5000 local Modbus monitoring
 
+## Development 2.4.0 · Read-only comparison checks
+
+The linked Repair comparison adds **What this reading confirms** in English, Dutch and German. It uses existing register receipts and asks for no further access. Positive limits and an idle selector do not grant control. See [Sprints 36–40, software evidence and outstanding hardware checks](STREAM_240_CONTROL_READINESS.md).
+
+## Sprint 35 · Interpreting a changing reading
+
+The source update applies to **STREAM 5000 Home Battery → Repair → Compare local battery readings → Read once**. It keeps the existing register sequence and takes no additional network samples. The published channels and installed 2.3.1 are separate from this update.
+
+- The receipt gap tells you whether a reading arrived earlier or later than the local register. The app compares the existing Homey and Developer API caches before and after a linked check. It shows the final value and withholds the difference and sign warning if the value changed against a fresh earlier observation, the timestamp regressed or the gap reached five seconds. A repeated receipt keeps its original time. An absent final value stays absent.
+- A single fresh receipt or a reused reading within the five-second limit can still show a difference in Repair. This gives context only. For hardware validation, use two-sided observations. Require a Homey receipt definitely before and another definitely after the local battery receipt. Include age rounding and response time in the five-second bound and withhold a stable comparison if any readings in that interval disagree. Multiple polls of one receipt do not establish two observations.
+- Local consumption can be unsupported, unavailable, negative, non-finite, above the supported range or awaiting verification. Even a plausible reading remains outside the live load and Energy paths. No guessed sign, offset or scaling is applied.
+- Read **charge and discharge capability** separately from the battery limits. The summary checks all eight battery, meter, inverter and grid-port limits. It distinguishes partial coverage, all zero, mixed and all positive. Even positive limits alone cannot establish how much power is usable. Preserve the independent backup, floor and power-preview safeguards.
+
+The linked validation checks member identity, role and group before and after reading the main unit. Firmware and system power in this sequence belong to the main unit. The separate member firmware and individual battery power require their own evidence.
+
 ## Sprint 34 · One linked-system comparison
 
 This source change follows the 2.3.0 rehearsal. It needs a separate installation and hardware check.

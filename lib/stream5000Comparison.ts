@@ -1,3 +1,4 @@
+import { comparisonChecks } from './stream5000Readiness';
 import type { readPowerSnapshot } from './stream5000LocalComparison';
 import { boundedWatts, LocalReading } from './stream5000LocalComparison';
 import type { Report, ReportField, CloudReport } from './stream5000Monitoring';
@@ -33,10 +34,30 @@ export function selectedSolar(homey: any, address: string, now: number): Solar |
 type Receipts = Partial<Record<ReportField, number | null>>;
 type Difference = {
   skewMs?: number;
+  order?: 'earlier' | 'later';
+  timing?: 'outsideWindow' | 'changed' | 'regressed' | 'reused';
   value: number | null; ageSec: number; delta: number | null; oppositeSign: boolean;
 };
 
-function compare(report: Report | undefined, local: LocalReading, now: number, receipts?: Receipts) {
+type Before = { app: Report; cloud?: CloudReport; at: number };
+type PriorReport = { fields: Report; at: number };
+
+// Never choose a closer value by magnitude. Earlier cache evidence can
+// veto a misleading delta, but cannot replace the final reading.
+function timing(field: ReportField, value: number, receivedAt: number, localAt: number,
+  before?: PriorReport): Difference['timing'] {
+  if (Math.abs(receivedAt - localAt) >= DELTA_WINDOW_MS) return 'outsideWindow';
+  const prior = before?.fields[field];
+  if (!before || !prior || !Number.isSafeInteger(before.at) || before.at > localAt
+    || !Number.isSafeInteger(prior.receivedAt) || prior.receivedAt <= 0 || prior.receivedAt > before.at
+    || before.at - prior.receivedAt >= DELTA_WINDOW_MS) return undefined;
+  if (receivedAt < prior.receivedAt) return 'regressed';
+  if (prior.value !== value) return 'changed';
+  return receivedAt === prior.receivedAt ? 'reused' : undefined;
+}
+
+function compare(report: Report | undefined, local: LocalReading, now: number, receipts?: Receipts,
+  before?: PriorReport) {
   const result: Partial<Record<ReportField, Difference>> = {};
   for (const field of ['systemGridW', 'systemBatteryW', 'systemSoc', 'systemPvW', 'systemLoadW'] as const) {
     const obs = report?.[field];
@@ -54,7 +75,9 @@ function compare(report: Report | undefined, local: LocalReading, now: number, r
       const at = receipts ? receipts[field] : local.receivedAt;
       if (reference != null && typeof at === 'number' && Number.isSafeInteger(at) && at > 0 && at <= now) {
         row.skewMs = Math.abs(obs.receivedAt - at);
-        if (row.skewMs < DELTA_WINDOW_MS) {
+        if (row.skewMs) row.order = obs.receivedAt < at ? 'earlier' : 'later';
+        row.timing = timing(field, value, obs.receivedAt, at, before);
+        if (!row.timing || row.timing === 'reused') {
           row.delta = value - reference;
           row.oppositeSign = signed && reference * value < 0;
         }
@@ -69,7 +92,7 @@ function compare(report: Report | undefined, local: LocalReading, now: number, r
 // or availability writes. Local signed values are shown as received, not corrected.
 export function compareReadings(
   local: LocalReading, address: string, app: Report, cloud: CloudReport | undefined, solar: Solar | null, now: number,
-  receipts?: Receipts,
+  receipts?: Receipts, before?: Before,
 ) {
   const valid = Number.isSafeInteger(local.receivedAt) && local.receivedAt > 0
     && local.receivedAt <= now && now - local.receivedAt <= ALIGN_MS;
@@ -84,8 +107,10 @@ export function compareReadings(
   };
   return {
     ...reading,
-    app: compare(valid ? app : undefined, reading, now, receipts),
-    cloud: compare(matched ? cloud?.fields : undefined, reading, now, receipts),
+    app: compare(valid ? app : undefined, reading, now, receipts,
+      before && { fields: before.app, at: before.at }),
+    cloud: compare(matched ? cloud?.fields : undefined, reading, now, receipts,
+      before?.cloud && before.cloud.main === address ? { fields: before.cloud.fields, at: before.at } : undefined),
     solar: compare(valid && solar ? { systemPvW: { value: solar.watts, receivedAt: solar.receivedAt } } : undefined, reading, now, receipts),
   };
 }
@@ -93,7 +118,7 @@ export function compareReadings(
 // The linked comparison shares the preview reader, never the preview action.
 export function linkedComparison(
   sample: Awaited<ReturnType<typeof readPowerSnapshot>>, main: string,
-  app: Report, cloud: CloudReport | undefined, solar: Solar | null, now: number,
+  app: Report, cloud: CloudReport | undefined, solar: Solar | null, now: number, before?: Before,
 ) {
   const {
     at, last, values: v, receipts, loadStatus,
@@ -122,11 +147,33 @@ export function linkedComparison(
   const ceiling = level('ceiling');
   const limits = ['chargeLimit', 'dischargeLimit', 'portInput', 'portOutput',
     'meterInput', 'meterOutput', 'inverterInput', 'inverterOutput'];
+  const watts = (key: string) => {
+    const value = read(key);
+    return Number.isInteger(value) ? boundedWatts(value, false) : null;
+  };
+  const bounds = limits.map(watts);
+  const validLimits = bounds.filter((value) => value !== null).length;
+  const zeroLimits = bounds.filter((value) => value === 0).length;
+  const capability = (key: string) => {
+    const value = watts(key);
+    return value !== null && value < 0xffff ? value : null;
+  };
+  const loadAt = receipts.load;
+  const loadReceived = typeof loadAt === 'number' && Number.isSafeInteger(loadAt) && loadAt >= at && loadAt <= last;
+  const missingLoad = loadStatus === 'unsupported' || loadStatus === 'unavailable';
   return {
-    ...compareReadings(local, main, app, cloud, solar, now, times),
+    ...compareReadings(local, main, app, cloud, solar, now, times, before),
+    readiness: comparisonChecks(sample, main, { watts, capability, level }),
     diagnostic: {
-      loadStatus,
-      allLimitsZero: limits.every((key) => read(key) === 0),
+      loadStatus: missingLoad || loadReceived ? loadStatus : 'unavailable',
+      loadReason: loadReceived && loadStatus === 'invalid' ? sample.loadReason : undefined,
+      allLimitsZero: zeroLimits === limits.length,
+      validLimits,
+      zeroLimits,
+      availableCharge: capability('availableCharge'),
+      availableDischarge: capability('availableDischarge'),
+      chargeLimit: watts('chargeLimit'),
+      dischargeLimit: watts('dischargeLimit'),
       reserve: level('reserve'),
       floor: floor !== null && ceiling !== null && floor <= ceiling ? floor : null,
     },

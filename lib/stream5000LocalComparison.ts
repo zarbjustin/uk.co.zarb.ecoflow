@@ -287,6 +287,13 @@ const livePoints = points.filter((p) => Object.prototype.hasOwnProperty.call(liv
 const liveBlock = { ...reads[1], parts: livePoints };
 export type LocalPollPlan = { individual: boolean };
 
+// Classify rejected consumption without retaining or displaying the raw float.
+function rejectedLoad(data: Buffer) {
+  const watts = data.readFloatBE();
+  if (!Number.isFinite(watts)) return 'nonFinite' as const;
+  return watts < 0 ? 'negative' as const : 'aboveRange' as const;
+}
+
 async function readScoped(host: unknown, expectedSerial: string, signal: AbortSignal, connect: Connect,
   port: number, memberOnly: boolean, selected: readonly Point[], poll?: LocalPollPlan) {
   const plan = [role, group, ...selected, role, group];
@@ -317,6 +324,8 @@ async function readScoped(host: unknown, expectedSerial: string, signal: AbortSi
         value: values[i + 2],
         receivedAt: typeof reply === 'object' ? reply.receivedAt : null,
         missing: typeof reply === 'object' ? undefined : reply,
+        loadReason: point.key === 'load' && typeof reply === 'object' && values[i + 2] === null
+          ? rejectedLoad(reply.data) : undefined,
       };
     }),
   };
@@ -445,10 +454,11 @@ export async function readPowerSnapshot(host: unknown, expectedSerial: string, s
   // Per-register receipt, not the end of the group check. Preserve why load
   // was withheld without exposing raw frames or promoting it to a live field.
   const receipts = Object.fromEntries(items.map((field) => [field.key, field.receivedAt]));
+  receipts.firmwareStart = items[0].receivedAt;
   const load = items.find((field) => field.key === 'load');
   let loadStatus: LocalSupportRow['status'] | 'unverified' = load?.missing ?? 'unavailable';
   if (load && !load.missing) loadStatus = load.value === null ? 'invalid' : 'unverified';
   return {
-    receipts, loadStatus, groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
+    receipts, loadStatus, loadReason: load?.loadReason, groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
   };
 }

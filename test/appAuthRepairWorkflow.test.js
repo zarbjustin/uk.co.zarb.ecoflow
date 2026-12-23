@@ -21,7 +21,7 @@ test('paired Home Battery local comparison is one explicit read and never submit
     }, require('../locales/en.json'));
     await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
     for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
-    await page.locator('#local-comparison summary').click();
+    await page.locator('#local-comparison > summary').click();
 
     assert.deepEqual(await page.evaluate(() => window.calls), []);
     await page.locator('#local-read').click();
@@ -100,8 +100,17 @@ test('local comparison and both daylight endpoints are explicit, translated and 
             window.calls.push([name, input]);
             if (name === 'compare_local_readings') return {
               receivedAt: 1000, systemSoc: 0, systemGridW: -10, systemPvW: 800,
+              readiness: {decision:'hold',evaluatedAt:1000,model:'ES21',firmware:'1.1.7.34',checks:{
+                main:{status:'verified',reason:'snapshot',observedAt:950},
+                target:{status:'unknown',reason:'separate',observedAt:null},
+                charge:{status:'failed',reason:'zero',observedAt:960},
+                grid:{status:'verified',reason:'snapshot',observedAt:1001},
+                tasks:{status:'unknown',reason:'secret',observedAt:null},
+              }},
               solar: { systemPvW: { value: 799, delta: -1, ageSec: 2, skewMs: 750 } },
-              diagnostic: { loadStatus: 'invalid', allLimitsZero: true, reserve: 100, floor: 0 },
+              app: { systemBatteryW: { value: 400, ageSec: 1, delta: null, timing: 'changed', order: 'later', skewMs: 320 } },
+              diagnostic: { loadStatus: 'invalid', loadReason: 'aboveRange', allLimitsZero: true, reserve: 100, floor: 0,
+                validLimits: 8, zeroLimits: 8, chargeLimit: 0, availableCharge: 900, availableDischarge: null, dischargeLimit: 0 },
               cloud: { systemGridW: { value: 10, delta: 20, oppositeSign: true, ageSec: 1 } },
             };
             if (name !== 'compare_solar_endpoint') throw Error('unexpected request');
@@ -113,12 +122,24 @@ test('local comparison and both daylight endpoints are explicit, translated and 
       }, translations);
       await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
       for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
-      await page.locator('#local-comparison summary').click();
+      await page.locator('#local-comparison > summary').click();
       assert.deepEqual(await page.evaluate(() => window.calls), []);
       await page.locator('#local-read').click();
       const instant = await page.locator('#local-result').innerText();
+      const checks = page.locator('#local-checks');
+      await checks.locator('summary').click();
+      const content = await checks.innerText();
+      const labels = translations.comparison_checks;
+      for (const text of [labels.title,labels.intro,labels.verified,labels.failed,labels.unknown,labels.separate,
+        labels.charge,labels.zero,labels.snapshot,'ES21','1.1.7.34']) assert.ok(content.includes(text));
+      assert.doesNotMatch(content,/secret|undefined|comparison_checks\./);
+      assert.equal(content.includes(labels.grid), false);
+      assert.equal(await checks.evaluate(node=>node.scrollWidth<=node.clientWidth),true);
+      assert.equal(await checks.locator('button,input').count(),0);
       for (const text of ['0 %', '800 W', '799 W', '2 s', 'Δ -1 W', t.opposite, t.gap, '750 ms',
-        translations.local_support.invalid, t.zeroLimits, t.backup, translations.local_limits.reserve, '100 %', translations.local_limits.floor]) assert.ok(instant.includes(text));
+        translations.local_support.invalid, t.aboveRange, t.limitsHeading, t.zeroLimits, t.backup, t.later, t.changed, '320 ms',
+        translations.local_limits.availableCharge, '900 W', translations.local_limits.chargeLimit, '0 W',
+        translations.local_limits.reserve, '100 %', translations.local_limits.floor]) assert.ok(instant.includes(text));
       const button = page.locator('#solar-compare');
       await button.click();
       assert.equal(await button.textContent(), t.finish);
@@ -132,6 +153,36 @@ test('local comparison and both daylight endpoints are explicit, translated and 
         ['compare_local_readings', ''], ['compare_solar_endpoint', { address: '', phase: 'start' }],
         ['compare_solar_endpoint', { address: '', phase: 'finish' }],
       ]);
+      await page.locator('#local-address').fill('192.168.1.45');
+      assert.equal(await checks.isVisible(),false);
+      assert.equal(await checks.locator('p').textContent(),'');
+      await page.locator('#local-read').click();
+      assert.equal(await checks.isVisible(),false);
+      await page.locator('#local-address').fill('');
+      await page.clock.install();
+      await page.locator('#local-read').click();
+      assert.equal(await checks.isVisible(),true);
+      await page.clock.fastForward(20001);
+      assert.equal(await checks.isVisible(),false);
+      assert.equal(await checks.locator('p').textContent(),'');
+      for (const [validLimits, zeroLimits, message] of [
+        [0,0,t.partialLimits], [7,7,t.partialLimits], [8,3,t.mixedLimits], [8,0,t.positiveLimits],
+      ]) {
+        await page.evaluate(([validLimits,zeroLimits]) => {
+          window.Homey.emit = async () => ({
+            receivedAt: 1000,
+            app: { systemBatteryW: { value: 350, ageSec: 2, delta: 20, timing: 'reused', order: 'earlier', skewMs: 2000 } },
+            diagnostic: { loadStatus: 'unavailable', validLimits, zeroLimits, allLimitsZero: false },
+          });
+        }, [validLimits, zeroLimits]);
+        await page.locator('#local-read').click();
+        const update = await page.locator('#local-result').innerText();
+        for (const expected of [message, t.earlier, t.reused, 'Δ 20 W']) assert.ok(update.includes(expected));
+        if (validLimits < 8) assert.ok(update.includes(validLimits + '/8'));
+        assert.equal(update.includes(t.zeroLimits), false);
+        assert.equal(await page.locator('#local-result').evaluate(node=>node.scrollWidth <= node.clientWidth), true);
+        assert.doesNotMatch(update, /local_battery_comparison\.|undefined|NaN/);
+      }
       assert.deepEqual(errors, []);
       await page.close();
     }
@@ -390,7 +441,7 @@ test('one-off local checks release a lost request, discard late replies and expi
     }, translations);
     await page.locator('#root').evaluate((root, content) => { root.innerHTML = content; }, source);
     for (const script of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) await page.addScriptTag({ content: script[1] });
-    const summary = page.locator('#local-comparison summary'), read = page.locator('#local-read');
+    const summary = page.locator('#local-comparison > summary'), read = page.locator('#local-read');
     const result = page.locator('#local-result'), solar = page.locator('#solar-compare');
     const reply = (i, w) => page.evaluate(([index, watts]) => window.pending[index].resolve({
       receivedAt: Date.now(), systemBatteryW: watts,

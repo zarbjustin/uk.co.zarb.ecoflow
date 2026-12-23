@@ -281,11 +281,13 @@ export class LocalSession {
   }
 
   async comparisonSample(signal: AbortSignal) {
+    // Cache reads only. Keep the original receipts and never poll for a match.
+    const before = { app: this.device.getComparisonReadings(), cloud: cloud(this.device), at: Date.now() };
     const { result, serial, current } = await this.explicitRead(signal,
       (address, sn, active, port) => readPowerSnapshot(address, sn, active, undefined, port));
     if (signal.aborted || !current()) throw Error('scope');
     const app = this.device.getComparisonReadings();
-    return linkedComparison(result, serial, app, cloud(this.device), generation(this.device) ?? null, Date.now());
+    return linkedComparison(result, serial, app, cloud(this.device), generation(this.device) ?? null, Date.now(), before);
   }
 
   async previewSample(signal: AbortSignal) {

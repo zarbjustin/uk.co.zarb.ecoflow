@@ -37,7 +37,7 @@ function progress(s) {
 }
 
 test('timer, fresh sample and manual stop in either order issue one release with a fixed end', () => {
-  for (const ms of [1000, 58000, 60000]) for (const first of [true, false]) {
+  for (const ms of [1000, 58000, 59998]) for (const first of [true, false]) {
     const s = running();
     if (ms > 1000) progress(s);
     const stop = () => ms === 1000 ? s.pilot.stop(epoch + ms) : s.pilot.tick(epoch + ms);
@@ -164,7 +164,7 @@ test('a matching reading cannot arrive after the observation deadline and rescue
       s.deliver(s.step(500, {}, {}, false, 50), 500);
     }
     const due = reduction ? 10500 : 10200;
-    assert.equal(s.step(due-1, {independentWatts:0}).state, 'awaiting-power');
+    assert.equal(s.step(due-1, {independentWatts:0}, {battery:0}).state, 'awaiting-power');
     if (tickFirst) assert.equal(s.pilot.tick(epoch+due).state, 'stop-due');
     assert.equal(s.step(due).state, 'releasing');
   }
@@ -269,7 +269,13 @@ test('invalid transitions, stale journal writers and failed persistence cannot a
 });
 test('a process lost on either side of a reply leaves a durable, redacted, non-replayable record', t => {
   for (const [phase, body] of [
-    ['intent-target','s.begin()'], ['staged','s.deliver(s.begin(),0)'], ['awaiting-power','s.select()'],
+    ['intent-target','s.begin()'], ['staged','s.deliver(s.begin(),0)'],
+    ['intent-heartbeat','s.deliver(s.begin(),0);s.step(100)'],
+    ['primed','s.deliver(s.begin(),0);s.deliver(s.step(100),100)'],
+    ['intent-point','s.deliver(s.begin(),0);s.deliver(s.step(100),100);s.step(200)'],
+    ['awaiting-power','s.select()'],
+    ['observed','s.select();s.step(500)'],
+    ['stop-due','s.select();s.step(500);s.pilot.stop(s.start+600)'],
     ['intent-stop','s.select();s.step(500,{}, {}, true)'],
     ['verifying-release','s.select();s.deliver(s.step(500,{}, {}, true),500)'],
   ]) {
