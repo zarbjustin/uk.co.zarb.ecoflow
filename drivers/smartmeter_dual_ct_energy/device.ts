@@ -38,8 +38,12 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   private singlePhaseFeed = new DualCtSinglePhaseFeed();
   private messageEvidence = new DualCtMessageEvidence();
   private readonly communityFeedback = new DualCtCommunityFeedback();
-  private readonly details = new DualCtEnergyDetails(this, () => Date.now(), () => this.adapter?.currentLinkedPhaseOne(this.getData().sn) ?? null);
+  private readonly details = new DualCtEnergyDetails(this, () => Date.now(),
+    () => this.adapter?.currentLinkedPhaseOne(this.getData().sn) ?? null,
+    (now) => this.adapter?.publishedSinglePhaseWatts(this.getData().sn, now));
+
   private readonly linkedGrid = new DualCtLinkedEs21();
+  private detachGridListener?: () => void;
   private linkedProtection = { ready: false, pending: false, retryAt: 0 };
   private linkedReadStatus: LinkedPowerStatus = 'link_unverified';
   private generation = 0;
@@ -193,18 +197,48 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     }
   }
 
+  private watchLinkedGrid(host: string, generation: number) {
+    const unit = this.linkedUnit(host);
+    const { adapter } = this;
+    if (!unit?.onLinkedGridChange || !adapter) return;
+    let pending = false;
+    const refresh = () => {
+      const now = Date.now();
+      if (pending || generation !== this.generation || adapter !== this.adapter
+        || adapter.hasFreshDirectProjection(now) || this.linkedGrid.host(now) !== host
+        || this.linkedUnit(host) !== unit) return;
+      // Only accelerate recovery or a change in display authority. The normal
+      // expiry tick handles routine refreshes and remains independent of IO.
+      if (!adapter.needsLinkedRefresh(now)) return;
+      pending = true;
+      adapter.refresh().then(() => {
+        if (generation === this.generation && adapter === this.adapter) this.details.render().catch(() => {});
+      }).catch(() => {}).finally(() => {
+        pending = false;
+      });
+    };
+    // A slow capability update can complete after another proof renewal.
+    this.detachGridListener?.();
+    this.detachGridListener = unit.onLinkedGridChange(refresh);
+    refresh();
+  }
+
   private refreshLinkedHost(meter: string, context: DualCtHomeyEnergyContext, generation: number) {
     this.linkedGrid.refresh(() => this.resolveLinkedHost(meter, context)).then(async () => {
       if (generation !== this.generation) return;
+      this.detachGridListener?.();
+      this.detachGridListener = undefined;
       // A negative or changed lookup must retire the old projection immediately.
       // The adapter rechecks the source before every write, including delayed ones.
       if (this.adapter?.diagnostics().status === 'linked_grid_display') {
         this.adapter.refresh().catch(() => {});
         this.details.render().catch(() => {});
       }
-      if (!this.linkedGrid.host(Date.now())) return;
+      const host = this.linkedGrid.host(Date.now());
+      if (!host) return;
       if (!this.hasCapability(LINKED_GRID_CAPABILITY)) await this.addCapability(LINKED_GRID_CAPABILITY);
       if (generation === this.generation) await this.protectLinkedTile();
+      if (generation === this.generation && this.linkedGrid.host(Date.now()) === host) this.watchLinkedGrid(host, generation);
     }).catch(() => {});
   }
 
@@ -448,8 +482,10 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
             this.ct2FlowInput.reset();
             this.tickBelowNotifications('ct2', null, now);
           }
-          this.details.observe(payload, topic, delivery, Date.now());
           const result = deliveryGuard.inspect(payload, topic, `/app/device/property/${source.device}`, delivery, Date.now());
+          // A repeated delivery sequence cannot renew the optional phase cache
+          // or overwrite it with watts rejected by the primary meter.
+          if (result.status !== 'sequence_duplicate') this.details.observe(payload, topic, delivery, Date.now());
           let topicKind = 'other';
           if (topic === `/app/device/property/${source.device}`) topicKind = 'property';
           else if (topic.endsWith(`/${source.device}/thing/property/get_reply`)) topicKind = 'get_reply';
@@ -513,7 +549,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         this.tickGridNotifications(this.currentGridNotificationObservation(now), now);
         this.tickBelowNotifications('ct2', this.currentBelowObservation('ct2', now), now);
         this.details.render().catch(() => {});
-        adapter.refresh().then(() => {
+        adapter.refresh(true).then(() => {
           if (generation !== this.generation || this.adapter !== adapter) return;
           if (adapter.diagnostics().status === 'linked_grid_display') this.details.render().catch(() => {});
           if (!this.identityRefresh) checkLinkedHost();
@@ -567,6 +603,8 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     const generation = ++this.generation;
     this.linkedProtection = { ready: false, pending: false, retryAt: 0 };
     this.linkedReadStatus = 'link_unverified';
+    this.detachGridListener?.();
+    this.detachGridListener = undefined;
     this.linkedGrid.reset();
     ++this.gridNotificationAnchorRevision;
     this.gridNotificationAnchorPending = false;

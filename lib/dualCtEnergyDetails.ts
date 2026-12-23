@@ -33,7 +33,8 @@ export class DualCtEnergyDetails {
   private readonly now: () => number;
 
   constructor(port: any, now: () => number = () => Date.now(),
-    private readonly linkedPhase: () => PublishedPhase | null = () => null) {
+    private readonly linkedPhase: () => PublishedPhase | null = () => null,
+    private readonly directPhasePower: (now: number) => number | null | undefined = () => undefined) {
     this.port = port; this.now = now;
   }
 
@@ -88,12 +89,16 @@ export class DualCtEnergyDetails {
     const now = this.now();
     const direct = this.monitor?.detailReadings(now);
     let linked: PublishedPhase | null = null;
+    let published: number | null | undefined;
     try {
-      if (direct) linked = this.linkedPhase();
+      if (direct) {
+        linked = this.linkedPhase();
+        if (!linked) published = this.directPhasePower(now);
+      }
     } catch { /* Unavailable optional reader. */ }
     if (this.lastLinkedAt !== null && now < this.lastLinkedAt) this.lastLinkedAt = null;
     if (linked) this.lastLinkedAt = linked.receivedAt;
-    return { direct, linked };
+    return { direct, linked, published };
   }
 
   private value(id: string, view: ReturnType<DualCtEnergyDetails['readings']>): number | null {
@@ -107,6 +112,7 @@ export class DualCtEnergyDetails {
       if (options?.preventTag !== true || options?.preventInsights !== true) return null;
       return view.linked[quantity] ?? null;
     }
+    if (quantity === 'power' && view.published !== undefined) return view.published;
     if (this.lastLinkedAt !== null && (reading?.at == null || reading.at <= this.lastLinkedAt)) return null;
     return reading?.value ?? null;
   }

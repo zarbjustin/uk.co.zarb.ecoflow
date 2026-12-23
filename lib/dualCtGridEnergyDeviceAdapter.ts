@@ -34,6 +34,7 @@ export class DualCtGridEnergyDeviceAdapter {
   private nullPowerWrite: Promise<void> | null = null;
   private clearGoal: { generation: number; reason: string; unavailable: boolean; power: boolean } | null = null;
   private powerClearRevision = 0;
+  private handover: { host: string | null; at: number; until: number } | null = null;
   private publishedPower: { host: string | null; relayQualified: boolean; at: number; until: number; value: number; receivedAt: number | null } | null = null;
 
   private readonly session: DualCtGridEnergySession;
@@ -128,30 +129,66 @@ export class DualCtGridEnergyDeviceAdapter {
   }
 
   /** A slow SDK write must not keep an old projected power available past its own receipt deadline. */
-  private checkPublishedPower(generation: number): void {
+  private checkPublishedPower(generation: number, newRefresh = false, periodic = false): void {
     if (!this.current(generation)) return;
     const view = this.presentation();
-    if (this.clearPending || (this.publishedPower && (view.candidateCapabilities.measure_power === null
-      || view.host !== this.publishedPower.host || view.relayQualified !== this.publishedPower.relayQualified
-      || view.projectionNow < this.publishedPower.at || view.projectionNow >= this.publishedPower.until))) {
+    // Coalesce a burst during the same handover, but expire independently
+    // of SDK IO at the earlier of the incoming deadline and one tick.
+    if (this.handover && !periodic && view.standardPower !== null && view.host === this.handover.host
+      && view.projectionNow >= this.handover.at && view.projectionNow < this.handover.until) return;
+    if (this.clearPending || this.handover) {
       this.requestPowerClear(generation).catch(() => {});
+      return;
+    }
+    const previous = this.publishedPower;
+    if (!previous) return;
+    const changed = view.host !== previous.host || view.relayQualified !== previous.relayQualified;
+    if (changed || view.candidateCapabilities.measure_power === null
+      || view.projectionNow < previous.at || view.projectionNow >= previous.until) {
+      // Withdraw the outgoing watts and Flow observation immediately. Avoid
+      // an offline/online pair only for a ready, qualified same-meter swap.
+      const swap = newRefresh && !this.refreshPending && view.projectionNow >= previous.at
+        && view.powerReceivedAt !== null && view.powerReceivedAt <= previous.until
+        && view.standardPower !== null && ((previous.host === null && view.relayQualified)
+          || (previous.relayQualified && view.host === null));
+      if (swap && view.powerFreshUntil !== null) {
+        this.handover = { host: view.host, at: view.projectionNow, until: Math.min(view.projectionNow + 1000, view.powerFreshUntil) };
+      }
+      this.requestPowerClear(generation, this.waitingReason, this.handover !== null).catch(() => {});
     }
   }
 
-  private requestPowerClear(generation: number, reason = this.waitingReason): Promise<void> {
+  private requestPowerClear(generation: number, reason = this.waitingReason, handover = false): Promise<void> {
     if (generation !== this.generation) return Promise.resolve();
     if (this.active) this.status = 'waiting_for_fresh_power';
     this.publishedPower = null;
     this.notifyPowerObservation(null);
-    if (!this.clearPending || this.clearGoal?.generation !== generation || this.clearGoal.reason !== reason) {
+    const escalate = this.handover && !handover;
+    if (!handover) this.handover = null;
+    if (!this.clearPending || this.clearGoal?.generation !== generation || this.clearGoal.reason !== reason || escalate) {
       ++this.powerClearRevision;
       this.clearGoal = {
-        generation, reason, unavailable: false, power: false,
+        generation, reason, unavailable: handover, power: false,
       };
     }
     this.clearPending = true;
     this.dispatchClear('unavailable');
     this.dispatchClear('power');
+    if (this.handover && this.clearGoal) {
+      // Suppress the offline transition only if the SDK already reflects
+      // withdrawal. A queued null write is not evidence of a cleared tile.
+      let withdrawn = false;
+      try {
+        withdrawn = this.port.getCapabilityValue?.('measure_power') === null
+          && (!this.port.hasCapability?.(LINKED_GRID_CAPABILITY)
+            || this.port.getCapabilityValue?.(LINKED_GRID_CAPABILITY) === null);
+      } catch { /* Unknown display state also requires withdrawal. */ }
+      if (!withdrawn) {
+        this.handover = null;
+        this.clearGoal.unavailable = false;
+        this.dispatchClear('unavailable');
+      }
+    }
     if (this.powerClear) return this.powerClear;
     const pending = Promise.all([this.unavailableWrite, this.nullPowerWrite]).then(() => {}).finally(() => {
       if (this.powerClear === pending) this.powerClear = null;
@@ -174,6 +211,11 @@ export class DualCtGridEnergyDeviceAdapter {
           // eslint-disable-next-line no-await-in-loop
           else await Promise.all([this.port.setCapabilityValue('measure_power', null), this.clearLinkedPower().catch(() => {})]);
         } catch {
+          if (goal === this.clearGoal && this.handover) {
+            this.handover = null;
+            goal.unavailable = false;
+            this.dispatchClear('unavailable');
+          }
           return;
         }
         if (goal === this.clearGoal) {
@@ -194,7 +236,7 @@ export class DualCtGridEnergyDeviceAdapter {
     const generation = ++this.generation;
     // Queued events must not match a replacement adapter at the same receipt.
     this.observationEpoch = ++observationGeneration;
-    this.active = false; this.publishedPower = null;
+    this.active = false; this.publishedPower = null; this.handover = null;
     this.notifyPowerObservation(null);
     return this.enqueue(async () => {
       if (generation !== this.generation) return;
@@ -243,9 +285,9 @@ export class DualCtGridEnergyDeviceAdapter {
   }
 
   /** Local expiry/catch-up tick; never requests or replays telemetry. */
-  refresh(): Promise<void> {
+  refresh(periodic = false): Promise<void> {
     // This check deliberately runs outside the serialized projection queue.
-    this.checkPublishedPower(this.generation);
+    this.checkPublishedPower(this.generation, true, periodic);
     if (!this.active && this.clearPending) this.clearPower(this.status).catch(() => {});
     if (this.refreshPending) return this.refreshPending;
     const { generation } = this;
@@ -336,6 +378,7 @@ export class DualCtGridEnergyDeviceAdapter {
       if (values.measure_power === null || after.powerFreshUntil === null) {
         this.status = 'waiting_for_fresh_power'; return;
       }
+      this.handover = null;
       this.publishedPower = {
         host: after.host,
         relayQualified: after.relayQualified,
@@ -372,7 +415,10 @@ export class DualCtGridEnergyDeviceAdapter {
     // Keep the last still-fresh committed projection, rather than blanking healthy power.
     // The next normal tick catches up; the independent deadline check still expires it.
     this.status = 'projection_superseded'; this.notifyPowerObservation(null);
-    this.checkPublishedPower(generation); await this.powerClear;
+    if (this.handover) await this.requestPowerClear(generation);
+    else {
+      this.checkPublishedPower(generation); await this.powerClear;
+    }
   }
 
   /* eslint-enable no-await-in-loop */
@@ -413,6 +459,16 @@ export class DualCtGridEnergyDeviceAdapter {
       && published !== null && published.host === null && now >= published.at && now < published.until;
   }
 
+  /** In the verified single-phase profile the two other phase powers must
+   * both be zero. Use the same published receipt while the next write waits. */
+  publishedSinglePhaseWatts(meter: string, now: number): number | null | undefined {
+    if (!this.session.acceptsRelayedPowerFrom(meter)) return undefined;
+    if (this.hasFreshDirectProjection(now)) return this.publishedPower?.value ?? null;
+    // Null explicitly clears Phase 1 until the replacement is committed.
+    // Undefined leaves the independent diagnostic path alone.
+    return this.handover || this.clearPending || this.refreshPending ? null : undefined;
+  }
+
   /** Return only the published direct estimate. A pending or rounded-back projection is ambiguous. */
   counterReference(now: number) {
     const at = this.publishedPower?.receivedAt;
@@ -422,6 +478,16 @@ export class DualCtGridEnergyDeviceAdapter {
       || this.port.getCapabilityValue?.('meter_power.imported') !== dualCtHomeyEnergyKwh(point.importedWh)
       || this.port.getCapabilityValue?.('meter_power.exported') !== dualCtHomeyEnergyKwh(point.exportedWh)) return null;
     return point;
+  }
+
+  /** Only a change of authority needs a wake-up between normal projection ticks. */
+  needsLinkedRefresh(now: number): boolean {
+    const current = this.publishedPower;
+    if (!this.current(this.generation) || this.hasFreshDirectProjection(now)) return false;
+    const sample = this.readLinked?.(now);
+    if (!sample) return !!current && current.host !== null;
+    return !current || current.host !== sample.host || now < current.at || now >= current.until
+      || current.relayQualified !== this.session.acceptsRelayedPowerFrom(sample.phaseOne?.meter);
   }
 
   /** A newer unit cache entry is not evidence that Homey has published that reading. */

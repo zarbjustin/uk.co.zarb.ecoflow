@@ -1,4 +1,9 @@
 {
+  "2.2.1": {
+    "en": "Improved Dual CT recovery when switching between direct readings and a linked STREAM 5000. Phase 1 power follows the verified single-phase reading during updates.",
+    "de": "Verbesserte Dual-CT-Wiederherstellung beim Wechsel zwischen direkten Messwerten und einem verbundenen STREAM 5000. Bei einphasigen Anschlüssen folgt die Leistung von Phase 1 dem bestätigten Messwert.",
+    "nl": "Verbeterd herstel van Dual CT bij het wisselen tussen directe metingen en een gekoppelde STREAM 5000. Bij een eenfasige aansluiting volgt het vermogen van fase 1 de bevestigde meting."
+  },
   "2.2.0": {
     "en": "Preview battery power plans in Repair or optional Flows. Local Modbus remains read-only. No battery command is sent.",
     "de": "Leistungspläne über Reparatur oder optionale Flows prüfen. Modbus bleibt schreibgeschützt. Keine Batteriebefehle.",

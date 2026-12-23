@@ -100,6 +100,13 @@ export class Stream5000UnitDevice extends Homey.Device {
   private subscribedSn?: string;
   private realtimeApp?: EcoFlowAppApi;
   private linkedGrid: { reading: Es21MeterReading; delivery: Readonly<AppFrameDelivery>; host: string } | null = null;
+  private readonly gridListeners = new Set<() => void>();
+
+  /** Wake an already paired meter. No reading or authority crosses this boundary. */
+  onLinkedGridChange(listener: () => void): () => void {
+    this.gridListeners.add(listener);
+    return () => this.gridListeners.delete(listener);
+  }
 
   private relayTrace = newRelayTrace();
 
@@ -588,6 +595,11 @@ export class Stream5000UnitDevice extends Homey.Device {
         if (!reading) trace.rejectedMeterFrames = Math.min(65535, trace.rejectedMeterFrames + 1);
         if (reading?.phaseOne) trace.labelledFrames = Math.min(65535, trace.labelledFrames + 1);
         this.linkedGrid = reading && { host: sn, reading, delivery };
+        for (const listener of this.gridListeners) {
+          try {
+            listener();
+          } catch { /* Optional meter display must never interrupt unit telemetry. */ }
+        }
       }
       const diagnostic = this.telemetryAdapter.describe(payload, sn, telemetry ? 0 : undefined);
       if (!telemetry) {
@@ -1626,6 +1638,7 @@ export class Stream5000UnitDevice extends Homey.Device {
 
   async onUninit(): Promise<void> {
     this.energyWatch.stop();
+    this.gridListeners.clear();
     await this.teardown();
   }
 

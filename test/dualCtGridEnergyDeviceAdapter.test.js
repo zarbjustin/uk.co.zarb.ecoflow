@@ -532,3 +532,140 @@ test('phase detail rejects net-only, superseded and expired relay projections, i
   h.now(7000);
   assert.equal(read(), null);
 });
+
+function handoverHarness(t) {
+  const relay = { host: 'ES21HOUSE0001', watts: -200, receivedAt: 6500, until: 11500,
+    phaseOne: { meter: scope.device, power: -200 } };
+  const h = harness(false, 5000, now => now >= relay.receivedAt && now < relay.until ? relay : null,
+    { ...contract, singlePhaseOnly: true });
+  t.after(() => h.adapter.close());
+  return { h, relay };
+}
+
+test('fresh same-meter handovers retire outgoing watts without a spurious device outage in either direction', async t => {
+  const { h } = handoverHarness(t);
+  await h.adapter.start();
+  await h.sample(1000, 3600); await h.sample(2000, 3600);
+  const saved = structuredClone(h.saved());
+  h.events.length = 0;
+  h.now(7000); await h.adapter.refresh();
+  assert.equal(h.caps.get('measure_power'), -200);
+  assert.equal(h.available(), true);
+  assert.throws(() => h.adapter.currentPower());
+  assert.equal(h.adapter.currentPowerObservation(7000), null);
+  await h.sample(7100, 0);
+  assert.equal(h.caps.get('measure_power'), 0);
+  assert.equal(h.caps.get('dual_ct_linked_grid_power'), null);
+  assert.equal(h.adapter.currentPower(), 0);
+  assert.equal(h.events.filter(([event]) => event === 'unavailable').length, 0);
+  assert.deepEqual(h.saved(), saved, 'no area integrated through a handover');
+});
+
+test('losing the replacement during a held handover immediately withdraws availability and cannot revive old watts', async t => {
+  const { h } = handoverHarness(t);
+  await h.adapter.start(); await h.sample(2000, 120);
+  const entered = deferred(); const release = deferred(); const write = h.port.setCapabilityValue;
+  h.port.setCapabilityValue = async (key, value) => {
+    if (key === 'dual_ct_linked_grid_power' && value === -200) { entered.resolve(); await release.promise; }
+    return write(key, value);
+  };
+  h.now(7000);
+  const pending = h.adapter.refresh();
+  try {
+    await entered.promise;
+    assert.equal(h.caps.get('measure_power'), null);
+    assert.equal(h.available(), true);
+    assert.throws(() => h.adapter.currentPower());
+    h.now(11500); h.adapter.refresh(); await new Promise(setImmediate);
+    assert.equal(h.available(), false);
+  } finally { release.resolve(); await pending; }
+  assert.equal(h.caps.get('measure_power'), null);
+  assert.equal(h.caps.get('dual_ct_linked_grid_power'), null);
+  assert.equal(h.available(), false);
+});
+
+test('a net-only replacement never bypasses withdrawal of the direct meter or acquires Energy authority', async t => {
+  const { h, relay } = handoverHarness(t);
+  delete relay.phaseOne;
+  await h.adapter.start(); await h.sample(2000, 0); h.events.length = 0;
+  h.now(7000); await h.adapter.refresh();
+  assert(h.events.some(([event]) => event === 'unavailable'));
+  assert.equal(h.caps.get('measure_power'), null);
+  assert.equal(h.caps.get('dual_ct_linked_grid_power'), -200);
+  assert.throws(() => h.adapter.currentPower());
+});
+
+test('overlapping handover ticks coalesce without falsely retiring a verified replacement', async t => {
+  const { h } = handoverHarness(t);
+  await h.adapter.start(); await h.sample(2000, 100); h.events.length = 0;
+  h.now(7000);
+  const ticks = Array.from({ length: 80 }, () => h.adapter.refresh());
+  await Promise.all(ticks);
+  assert(ticks.every(p => p === ticks[0]));
+  assert.equal(h.caps.get('measure_power'), -200);
+  assert.equal(h.events.filter(([event]) => event === 'unavailable').length, 0);
+});
+
+test('the first labelled receipt after an uncovered interval still reports loss and preserves the checkpoint', async t => {
+  const { h, relay } = handoverHarness(t);
+  await h.adapter.start(); await h.sample(1000, 200); await h.sample(2000, 200);
+  const saved = structuredClone(h.saved());
+  h.events.length = 0;
+  relay.receivedAt = 7001;
+  h.now(7100); await h.adapter.refresh();
+  assert(h.events.some(([event]) => event === 'unavailable'));
+  assert.equal(h.caps.get('measure_power'), -200);
+  assert.deepEqual(h.saved(), saved);
+});
+
+test('a stalled swap is bounded to one tick even with a fresh fallback', async t => {
+  const { h } = handoverHarness(t);
+  await h.adapter.start(); await h.sample(2000, 100);
+  const entered = deferred(); const release = deferred(); const write = h.port.setCapabilityValue;
+  h.port.setCapabilityValue = async (id, value) => {
+    if (id === 'meter_power.imported') { entered.resolve(); await release.promise; }
+    return write(id, value);
+  };
+  h.now(7000);
+  const pending = h.adapter.refresh();
+  try {
+    await entered.promise;
+    h.now(7999); h.adapter.refresh(); assert.equal(h.available(), true);
+    h.now(8000); h.adapter.refresh(); await new Promise(setImmediate);
+    assert.equal(h.available(), false); assert.equal(h.caps.get('measure_power'), null);
+  } finally { release.resolve(); await pending; }
+  assert.equal(h.caps.get('measure_power'), -200);
+  assert.equal(h.available(), true);
+  assert.throws(() => h.adapter.currentPower());
+});
+
+test('failure to clear the outgoing standard watts escalates the handover and retries safely', async t => {
+  const { h } = handoverHarness(t);
+  await h.adapter.start(); await h.sample(2000, 100);
+  const write = h.port.setCapabilityValue;
+  h.port.setCapabilityValue = async (id, value) => {
+    if (id === 'measure_power' && value === null) throw new Error('synthetic failure');
+    return write(id, value);
+  };
+  h.now(7000); await h.adapter.refresh();
+  assert.equal(h.available(), false);
+  assert.throws(() => h.adapter.currentPower());
+  h.port.setCapabilityValue = write;
+  await h.adapter.refresh();
+  assert.equal(h.available(), true);
+  assert.equal(h.caps.get('measure_power'), -200);
+  assert.equal(h.adapter.currentPowerObservation(7000), null);
+});
+
+test('published phase power is scoped to a fresh positive-import single-phase meter', async t => {
+  for (const profile of [contract, { ...contract, singlePhaseOnly: true, importSign: 'negative' },
+    { ...contract, singlePhaseOnly: true }]) {
+    const h = harness(false, 5000, undefined, profile);
+    t.after(() => h.adapter.close());
+    await h.adapter.start(); await h.sample(2000, 0);
+    const read = (meter, now) => h.adapter.publishedSinglePhaseWatts(meter, now);
+    assert.equal(read(scope.device, 6999), profile.singlePhaseOnly && profile.importSign === 'positive' ? 0 : undefined);
+    assert.equal(read('OFFICE', 6999), undefined);
+    assert.equal(read(scope.device, 7000), undefined);
+  }
+});

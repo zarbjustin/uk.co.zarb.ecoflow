@@ -1909,3 +1909,109 @@ test('an active same-meter relay replaces older CT1 details together and never l
   assert.equal(d.getCapabilityValue(power), 400);
   assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), checkpoint);
 });
+
+test('single-phase CT1 detail cannot race ahead of a held direct write or accept a duplicate sequence', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => '1.0.0.52');
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const phase = 'dual_ct_preview_power.a_p1';
+  const send = (watts, seq) => d.subscriptions[0](payload(watts, false, seq), '/app/device/property/' + sn);
+  send(100, 10); await settle();
+  assert.equal(d.getCapabilityValue(phase), 100);
+  const saved = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  now += 1000; send(200, 10); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), 100);
+  assert.equal(d.getCapabilityValue(phase), 100);
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), saved);
+  const entered = deferredSdk(); const release = deferredSdk(); const write = d.setCapabilityValue.bind(d);
+  d.setCapabilityValue = async (key, value) => {
+    if (key === 'measure_power' && value === -300) { entered.resolve(); await release.promise; }
+    return write(key, value);
+  };
+  now += 1000; send(-300, 11);
+  try {
+    await entered.promise; await settle();
+    assert.equal(d.getCapabilityValue('measure_power'), 100);
+    assert.equal(d.getCapabilityValue(phase), 100);
+  } finally { release.resolve(); await settle(); }
+  assert.equal(d.getCapabilityValue(phase), -300);
+  assert.equal(d.getCapabilityValue('measure_power'), -300);
+});
+
+test('verified relay arrival between ticks wakes the existing meter, ignores net-only authority and detaches on shutdown', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const d = paired421(async () => '1.0.0.52');
+  const host = 'ES21HOUSE0001';
+  let sample; const listeners = new Set();
+  const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => sample,
+    onLinkedGridChange: fn => { listeners.add(fn); return () => listeners.delete(fn); } };
+  d.resolveLinkedHost = async () => host;
+  d.homey.drivers = { getDriver: () => ({ getDevices: () => [unit] }) };
+  await d.onInit(); await settle(); t.after(() => d.onUninit());
+  const saved = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+  const wake = [...listeners][0];
+  assert.equal(listeners.size, 1);
+  now += 10; sample = { host, watts: 150, receivedAt: now, until: now + 5000 };
+  wake(); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), null);
+  now += 50; sample = { host, watts: 0, receivedAt: now, until: now + 5000, phaseOne: { meter: sn, power: 0 } };
+  wake(); await settle();
+  assert.equal(d.getCapabilityValue('measure_power'), 0);
+  assert.equal(d.getCapabilityValue('dual_ct_preview_power.a_p1'), 0);
+  assert.throws(() => d.gridPowerAbove('import', 0));
+  assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), saved);
+  now++; d.subscriptions[0](payload(-400, false), '/app/device/property/' + sn); await settle();
+  const writes = d.writes.length;
+  for (let i = 0; i < 100; i++) wake();
+  await settle();
+  assert.equal(d.writes.length, writes);
+  assert.equal(d.getCapabilityValue('measure_power'), -400);
+  await d.onUninit(); await settle();
+  assert.equal(listeners.size, 0);
+  const stopped = d.writes.length;
+  wake(); await settle();
+  assert.equal(d.writes.length, stopped);
+});
+
+for (const held of [null, -300]) {
+  test(`a held ${held === null ? 'clear' : 'replacement'} cannot leave relay watts available or advance Phase 1 before direct publication`, async t => {
+    let now = 100000;
+    t.mock.method(Date, 'now', () => now);
+    const d = paired421(async () => '1.0.0.52');
+    const host = 'ES21HOUSE0001';
+    let sample; let wake;
+    const unit = { getData: () => ({ sn: host }), getLinkedGridObservation: () => sample,
+      onLinkedGridChange: fn => { wake = fn; return () => { wake = undefined; }; } };
+    d.resolveLinkedHost = async () => host;
+    d.homey.drivers = { getDriver: () => ({ getDevices: () => [unit] }) };
+    await d.onInit(); await settle(); t.after(() => d.onUninit());
+    const phase = 'dual_ct_preview_power.a_p1';
+    now = 100010;
+    sample = { host, watts: 150, receivedAt: now, until: now + 5000, phaseOne: { meter: sn, power: 150 } };
+    wake(); await settle();
+    assert.equal(d.getCapabilityValue('measure_power'), 150);
+    assert.equal(d.getCapabilityValue(phase), 150);
+    const entered = deferredSdk(); const release = deferredSdk(); const write = d.setCapabilityValue.bind(d);
+    d.setCapabilityValue = async (id, value) => {
+      if (id === 'measure_power' && value === held) { entered.resolve(); await release.promise; }
+      return write(id, value);
+    };
+    now = 104100;
+    d.subscriptions[0](payload(-300, false, 10), '/app/device/property/' + sn);
+    try {
+      await entered.promise; await settle();
+      if (held === null) assert.equal(d.available, false, 'outgoing relay still visible');
+      else assert.equal(d.getCapabilityValue('measure_power'), null);
+      now = 105000;
+      [...d.timers.values()].find(x => x.interval).fn(); await settle();
+      assert.equal(d.getCapabilityValue(phase), null);
+      assert.equal(d.available, false, 'first periodic tick retires a pending swap');
+      assert.throws(() => d.gridPowerAbove('import', 0));
+    } finally { release.resolve(); await settle(); }
+    assert.equal(d.available, true);
+    assert.equal(d.getCapabilityValue('measure_power'), -300);
+    assert.equal(d.getCapabilityValue(phase), -300);
+  });
+}

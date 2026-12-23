@@ -1,5 +1,9 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 23 December 2026 — 2.2.1 Dual CT source review
+
+Sprints 26–28 cover verified single-phase handovers, Phase 1 display ordering and future read-only recorder retry timing. Synthetic regressions, local release checks and Homey verified validation passed. CI, hardware recovery, physical accuracy and an uninterrupted observation on this candidate remain open. See [scope, evidence and next checks](DUAL_CT_221_RECOVERY.md).
+
 ## 21 December 2026 — 2.2.0 Development · Sprints 19–24
 
 Source and offline regressions cover fresh main readings, solar and tariff constraints, local preview, stop and restoration. The 2.1.4 soak remains independent. Hardware, CI and store acceptance for this candidate remain open. See the [review and open checks](STREAM_220_MODBUS_PILOT.md).

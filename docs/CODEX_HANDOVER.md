@@ -1,5 +1,11 @@
 # Codex cross-machine handover
 
+## 23 December 2026 — 2.2.1 Dual CT review, Sprints 26–28
+
+Isolated branch `candidate/stream-221-dual-ct` starts at 2.2.0 `957d64a`. Review the [meter changes and open checks](DUAL_CT_221_RECOVERY.md). Direct CT1 remains the source for import/export estimates and the app’s grid triggers and conditions. Generic Homey Power tags may reflect relayed readings. Only a fresh single-phase relay labelled for that meter can stand in for standard watts. Net-only readings stay separate. The optional recorder policy is for a future observation and is excluded from the Homey app.
+
+The 2.1.4 observation ended early by owner request. Keep the conditional 2.2.0 installation separate. Neither constitutes a 2.2.1 hardware run. No re-pairing, settings, controls, scheduled changes or publication are part of this candidate.
+
 ## 21 December 2026 — 2.2.0 Development · Modbus controls review
 
 Use the existing STREAM 5000 Home Battery for explicit read-only plans and three optional Flow cards. The control session study stays under scripts and outside the archive. Require fresh approval for installation, settings and any physical tests. See the [review and open checks](STREAM_220_MODBUS_PILOT.md).

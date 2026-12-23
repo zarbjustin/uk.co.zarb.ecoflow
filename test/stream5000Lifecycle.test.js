@@ -2294,6 +2294,9 @@ test('physical ES21 fallback uses a new live meter field on the owned socket; sp
     connectionEpoch: 1, isCurrent: () => connected, ...extra });
   let reason;
   const read = () => h.device.getLinkedGridObservation(sn, now, why => { reason = why; return null; });
+  const wakes = [];
+  const broken = h.device.onLinkedGridChange(() => { throw new Error('optional listener failed'); });
+  const detach = h.device.onLinkedGridChange(() => wakes.push(read()?.watts));
   assert.equal(read(), null); assert.equal(reason, 'waiting_for_meter_field');
   await h.emit(grid(-75), meta()); assert.equal(read().watts, -75);
   assert.equal(h.device.getLinkedGridObservation('ES21OFFICE001', now), null);
@@ -2304,6 +2307,8 @@ test('physical ES21 fallback uses a new live meter field on the owned socket; sp
   assert.equal(read(), null); assert.equal(reason, 'sample_expired');
   h.device.frameHandler(grid(999), '/app/device/property/' + sn + '/get_reply', meta()); assert.equal(read(), null);
   await h.emit(grid(0), meta()); assert.equal(read().watts, 0);
+  assert.deepEqual(wakes, [-75, 0], 'only live grid changes wake observers after updating the cache');
+  broken(); detach();
   connected = false; assert.equal(read(), null); assert.equal(reason, 'unit_connection_changed');
   now++; connected = true;
   await h.emit(frame(group(11, scalar(1, 100))), meta({ connectionEpoch: 2 })); assert.equal(read(), null);
@@ -2315,6 +2320,7 @@ test('physical ES21 fallback uses a new live meter field on the owned socket; sp
   assert.deepEqual(read().phaseOne, { meter, power: 15200, voltage: 234, current: 65 });
   now++; await h.emit(grid(100), meta({ connectionEpoch: 2 }));
   assert.equal(read().phaseOne, undefined, 'an unlabelled net-only update cannot carry old amps forward');
+  assert.equal(wakes.length, 2);
 });
 
 test('local comparison uses active, independently applied aggregate readings and never counts cloud SOC as app evidence', async t => {
