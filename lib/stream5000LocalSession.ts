@@ -4,7 +4,7 @@ import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
 import { selectedSolar } from './stream5000Comparison';
 import {
-  LocalPollPlan, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
+  LocalPollPlan, readControlState, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
 } from './stream5000LocalComparison';
 import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
@@ -264,6 +264,18 @@ export class LocalSession {
     const { scope, result } = await this.explicitRead(signal,
       (address, sn, active, port) => readLocalCounters(address, sn, active, undefined, port));
     return { scope, firmware: result.version, counters: result.counters };
+  }
+
+  async controlStateSample(signal: AbortSignal) {
+    const { result, current } = await this.explicitRead(signal,
+      (address, sn, active, port) => readControlState(address, sn, active, undefined, port));
+    if (!current() || signal.aborted) throw Error('scope');
+    const {
+      version, point, target, at,
+    } = result;
+    return {
+      version, point, target, at,
+    };
   }
 
   async previewSample(signal: AbortSignal) {

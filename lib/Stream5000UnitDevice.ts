@@ -424,6 +424,15 @@ export class Stream5000UnitDevice extends Homey.Device {
     }, repair ? undefined : notify, repair);
   }
 
+  async inspectControlState(signal: AbortSignal) {
+    const { localSession, deliveryGeneration } = this;
+    if (!localSession || !this.isEnergyAggregate() || this.isStopped() || !this.getAvailable()) throw Error('unavailable');
+    const sample = await localSession.controlStateSample(signal);
+    if (signal.aborted || this.localSession !== localSession || this.deliveryGeneration !== deliveryGeneration
+      || this.isStopped() || !this.getAvailable()) throw Error('unavailable');
+    return sample;
+  }
+
   async readLocalLimits(signal: AbortSignal) {
     const { localSession, deliveryGeneration } = this;
     if (!localSession || !this.isEnergyAggregate() || this.isStopped()) throw Error('unavailable');

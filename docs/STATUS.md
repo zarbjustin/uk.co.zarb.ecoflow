@@ -1,5 +1,9 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 23 December 2026 — 2.3.0 separate source candidate
+
+[Sprints 29–33](STREAM_230_CONTROL_REHEARSAL.md) cover stop ordering, measured change, exclusive durable study claims, 10,000 offline trials and a localised Repair exercise. A one-off read inspects the signed Modbus target without changing Energy or preview cards. Hardware, CI on this candidate and Sprint 34 are still open. No active controls, store changes or change to the separate 2.2.0 installation plan.
+
 ## 23 December 2026 — 2.2.1 Dual CT source review
 
 Sprints 26–28 cover verified single-phase handovers, Phase 1 display ordering and future read-only recorder retry timing. Synthetic regressions, local release checks and Homey verified validation passed. CI, hardware recovery, physical accuracy and an uninterrupted observation on this candidate remain open. See [scope, evidence and next checks](DUAL_CT_221_RECOVERY.md).

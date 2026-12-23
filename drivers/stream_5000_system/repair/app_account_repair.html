@@ -561,7 +561,8 @@
       if (generation !== token || document.hidden || !panel.open) return;
       clearTimeout(timer);
       if (answer.error) { status.textContent = tr(answer.error); return; }
-      const left = Math.min(15000, answer.validMs) - (performance.now() - start);
+      // The device and browser deadlines overlap. Honour whichever expires first.
+      const left = Math.min(15000 - (performance.now() - start), answer.validMs);
       if (!(left > 0)) { expire(); return; }
       status.textContent = [tr('result') + ' · ' + answer.model + ' · ' + answer.version,
         tr(answer.mode === 'solar' ? 'surplus' : answer.mode) + ' · ' + answer.watts + ' W', tr('soc') + ' ' + answer.soc + '%',
@@ -573,6 +574,166 @@
       if (generation === token) check.disabled = false;
     }
   });
+})();
+</script>
+
+<style>
+  #power-practice, #target-check { overflow-wrap:anywhere; }
+  #power-practice .example { border:1px solid #8897a96b; border-radius:12px; padding:14px; margin-top:14px; }
+  #power-practice .badge { display:inline-block; border-radius:5px; padding:3px 8px; background:#d8efea; color:#10594e; font-weight:650; }
+  #power-practice select { font:inherit; font-size:16px; min-width:0; }
+  #power-practice select:disabled { opacity:1; color:inherit; -webkit-text-fill-color:currentColor; background:transparent; }
+  #power-practice ol { margin:12px 0 0; padding-left:24px; }
+  #power-practice li { padding:2px 0; }
+  #power-practice button, #target-check button { background:#0867aa; min-height:44px; }
+  #power-practice [data-copy="stop"] { background:#b33931; }
+  #power-practice [data-state="unknown"] { padding:12px; border-left:4px solid #db8618; font-weight:600; }
+  #target-check [role=status] { white-space:pre-line; font-variant-numeric:tabular-nums; }
+</style>
+
+<details id="target-check" class="account-repair battery-snapshot">
+  <summary data-copy="inspect"></summary>
+  <p data-copy="readHelp"></p>
+  <button type="button" data-copy="read"></button>
+  <p role="status"></p>
+</details>
+<script type="text/javascript">
+(function () {
+  const panel = document.getElementById('target-check');
+  document.getElementById('power-preview').after(panel);
+  const tr = key => Homey.__('power_practice.' + key);
+  panel.querySelectorAll('[data-copy]').forEach(el => { el.textContent = tr(el.dataset.copy); });
+  const button = panel.querySelector('button');
+  const status = panel.querySelector('[role=status]');
+  let revision = 0, timer;
+  function clear() {
+    revision++;
+    clearTimeout(timer);
+    button.disabled = false;
+    status.textContent = '';
+  }
+  panel.addEventListener('toggle', () => { if (!panel.open) clear(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); });
+  window.addEventListener('pagehide', clear);
+  button.addEventListener('click', async () => {
+    clear();
+    const id = revision, started = performance.now();
+    button.disabled = true;
+    status.textContent = Homey.__('power_preview.checking');
+    const expire = () => { clear(); status.textContent = Homey.__('power_preview.expired'); };
+    timer = setTimeout(expire, 15000);
+    try {
+      const result = await Homey.emit('inspect_local_target');
+      if (revision !== id) return;
+      if (!Number.isInteger(result?.point) || !Number.isInteger(result.target)
+        || !Number.isFinite(result.validMs)) throw Error();
+      // Homey has already deducted the read time. Also cap at 15 s from the click.
+      const remaining = Math.min(15000 - (performance.now() - started), result.validMs);
+      if (remaining <= 0) { expire(); return; }
+      const lines = [tr('point') + ' · ' + result.point, tr('target') + ' · ' + result.target + ' W'];
+      if (result.point === 0 && result.target !== 0) lines.push(tr('retained'));
+      status.textContent = lines.join('\n');
+      clearTimeout(timer);
+      timer = setTimeout(expire, remaining);
+    } catch {
+      if (revision === id) { clear(); status.textContent = tr('absent'); }
+    } finally { if (revision === id) button.disabled = false; }
+  });
+})();
+</script>
+
+<!-- Fictional exercise. No event bridge, device identifiers, live data or storage. -->
+<details id="power-practice" class="account-repair battery-snapshot">
+  <summary data-copy="title"></summary>
+  <div class="example">
+    <span class="badge" data-copy="badge"></span>
+    <p data-copy="help"></p>
+    <strong data-copy="system"></strong>
+    <p data-copy="scope"></p>
+    <dl>
+      <div class="setting"><dt data-copy="level"></dt><dd>50%</dd></div>
+      <div class="setting"><dt data-copy="power"></dt><dd>100 W</dd></div>
+      <div class="setting"><dt data-copy="window"></dt><dd>23:05–23:06</dd></div>
+      <div class="setting"><dt data-copy="maximum"></dt><dd>1 min</dd></div>
+    </dl>
+    <label><span data-copy="direction"></span>
+      <select name="direction">
+        <option value="charge" data-copy="charge"></option>
+        <option value="discharge" data-copy="discharge"></option>
+      </select>
+    </label>
+    <label><span data-copy="scenario"></span>
+      <select name="outcome">
+        <option value="normal" data-copy="normal"></option>
+        <option value="lost" data-copy="lost"></option>
+        <option value="conflict" data-copy="conflict"></option>
+      </select>
+    </label>
+    <ol hidden aria-live="polite" aria-relevant="additions text" aria-atomic="true"></ol>
+    <p role="status"></p>
+    <button type="button" data-copy="start"></button>
+    <button type="button" data-copy="stop" hidden></button>
+    <button type="button" data-copy="verify" hidden></button>
+    <button type="button" data-copy="reset" hidden></button>
+  </div>
+</details>
+<script type="text/javascript">
+(function () {
+  const panel = document.getElementById('power-practice');
+  document.getElementById('target-check').after(panel);
+  const tr = key => Homey.__('power_practice.' + key);
+  panel.querySelectorAll('[data-copy]').forEach(el => { el.textContent = tr(el.dataset.copy); });
+  const [direction, outcome] = panel.querySelectorAll('select');
+  const [start, stop, verify, reset] = panel.querySelectorAll('button');
+  const status = panel.querySelector('[role=status]');
+  const events = panel.querySelector('ol');
+  let timer, until;
+  function show(button, message) {
+    [start, stop, verify, reset].forEach(b => { b.hidden = b !== button; });
+    direction.disabled = outcome.disabled = button !== start;
+    status.dataset.state = message || '';
+    status.textContent = message ? tr(message) : '';
+  }
+  function clear() {
+    clearTimeout(timer);
+    events.replaceChildren();
+    events.hidden = true;
+    show(start);
+  }
+  function log(text) {
+    const row = document.createElement('li');
+    row.textContent = text;
+    events.appendChild(row);
+    events.hidden = false;
+  }
+  function finish() {
+    if (stop.hidden) return;
+    clearTimeout(timer);
+    log(tr(performance.now() >= until ? 'expired' : 'manual'));
+    show(verify, 'pending');
+    verify.focus();
+  }
+  start.addEventListener('click', () => {
+    if (start.hidden) return;
+    if (outcome.value === 'conflict') { show(reset, 'blocked'); reset.focus(); return; }
+    log(tr('requested') + ' · ' + tr(direction.value));
+    log(tr('ack'));
+    log(tr('measured') + ' · 100 W');
+    show(stop);
+    until = performance.now() + 60000;
+    timer = setTimeout(finish, 60000);
+    stop.focus();
+  });
+  stop.addEventListener('click', finish);
+  verify.addEventListener('click', () => {
+    if (verify.hidden) return;
+    show(reset, outcome.value === 'normal' ? 'confirmed' : 'unknown');
+    reset.focus();
+  });
+  reset.addEventListener('click', () => { clear(); direction.focus(); });
+  panel.addEventListener('toggle', () => { if (!panel.open) clear(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); });
+  window.addEventListener('pagehide', clear);
 })();
 </script>
 

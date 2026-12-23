@@ -1,4 +1,9 @@
 {
+  "2.3.0": {
+    "en": "STREAM 5000 Home Battery now offers a practice session in Repair and a separate read-only check for retained Modbus targets. No battery commands are sent.",
+    "de": "Die STREAM 5000 Heimbatterie bietet unter Reparatur eine Übung und eine separate Abfrage gespeicherter Modbus-Sollwerte. Es werden keine Batteriebefehle gesendet.",
+    "nl": "De STREAM 5000 thuisbatterij biedt via Repareren een oefening en een aparte controle van bewaarde Modbus-doelwaarden. Er worden geen accuopdrachten verstuurd."
+  },
   "2.2.1": {
     "en": "Improved Dual CT recovery when switching between direct readings and a linked STREAM 5000. Phase 1 power follows the verified single-phase reading during updates.",
     "de": "Verbesserte Dual-CT-Wiederherstellung beim Wechsel zwischen direkten Messwerten und einem verbundenen STREAM 5000. Bei einphasigen Anschlüssen folgt die Leistung von Phase 1 dem bestätigten Messwert.",

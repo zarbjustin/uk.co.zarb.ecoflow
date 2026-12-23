@@ -24,7 +24,7 @@ function fixture(options = {}) {
     const offset = frame.readUInt16BE(8) - 40001;
     const grouped = offset === 0x208 && frame.readUInt16BE(10) === 7;
     const words = grouped ? 7 : offset === 3 ? 8 : [0x1001, 0x20e, 0x820, 0x821, 0x822, 0x823,
-      0x2400, 0x1400, 0x1401, 0x217, 0x2200, 0x2201, 0x0800, 0x1610].includes(offset) ? 1 : 2;
+      0x2400, 0x1400, 0x1401, 0x217, 0x2200, 0x2201, 0x0800, 0x1610, 0x1611].includes(offset) ? 1 : 2;
     const repeat = requests.includes(offset);
     requests.push(offset);
     assert.equal(frame.length, 12);
@@ -65,7 +65,8 @@ function fixture(options = {}) {
   const energy = () => reader.readLocalCounters(host, options.serial || sn, new AbortController().signal, connect, 1502);
   const limits = (signal = new AbortController().signal) => reader.readLocalLimits(host, options.serial || sn, signal, connect, 1502);
   const preview = () => reader.readPowerSnapshot(host, options.serial || sn, new AbortController().signal, connect, 1502);
-  return { requests, run, socket, live, energy, limits, preview };
+  const inspect = () => reader.readControlState(host, options.serial || sn, new AbortController().signal, connect, 1502);
+  return { requests, run, socket, live, energy, limits, preview, inspect };
 }
 test('only requested FC03 points for ES21 and ES22, wire identity first, no private IDs, controls or heartbeat', async () => {
   for (const serial of [sn, 'ES22SYNTHETIC001']) {
@@ -489,6 +490,57 @@ test('busy, corrupt, disconnected and invalid scopes cannot trigger a second rea
     await assert.rejects(fixture({exception:{[offset]:3}}).live(undefined,false,{individual:false}), /unavailable/);
   }
   await assert.rejects(fixture({exception:{[0x1004]:3},role:0}).live(undefined,false,{individual:false}), /scope/);
+});
+
+test('separate read-only inspection returns a stable selected point and signed target, even when idle',async()=>{
+  for(const serial of [sn,'ES22SYNTHETIC001']) for(const [point,target] of [[0,-200],[0,0],[1,100]]) {
+    const f=fixture({serial,change:(offset,b)=>{
+      if(offset===0x1610) b.writeUInt16BE(point);
+      if(offset===0x1611) b.writeInt16BE(target);
+    }});
+    const out=await f.inspect();
+    assert.deepEqual([out.point,out.target,out.version],[point,target,'1.1.7.34']);
+    assert.deepEqual(f.requests.map(n=>n+40001),[40004,44098,44101,40012,45649,45650,45650,45649,40012,44098,44101]);
+    assert.ok(f.socket.closed);
+  }
+});
+test('incomplete or conflicting point, target, group, main, firmware and identity evidence never implies zero',async()=>{
+  for(const options of [{identity:'ES21OTHER'}, {role:0}, {endRole:0}, {relink:true},
+    {exception:{[0x1611]:2}}, {exception:{[0x1610]:3}}, {corrupt:0x1611},
+    {change:(o,b)=>{if(o===0x1611)b.writeInt16BE(-32768);}},
+    ...[11,0x1610,0x1611].map(offset=>({change:(o,b,again)=>{if(o===offset&&again)b[0]++;}}))]) {
+    await assert.rejects(fixture(options).inspect());
+  }
+});
+test('manual inspection is system-only, redacted, throttled and cancelled on disconnect',async t=>{
+  let now=100000, reads=0;
+  t.mock.method(Date,'now',()=>now);
+  for(const id of ['stream_5000_unit','stream_ac5000'])assert.equal((await handlers(id,()=>({sn}))).inspect_local_target,undefined);
+  let finish;
+  const api=await handlers('stream_5000_system',()=>({sn}),{},{
+    async inspectControlState(signal) {
+      reads++;
+      const at=now;
+      if(reads===2)now+=15000;
+      if(reads===3)throw Error('private');
+      if(reads===4)await new Promise(resolve=>{finish=()=>{assert.ok(signal.aborted);resolve();};});
+      return {sn,host,groupKey:'private',point:0,target:-57,version:'1.1.7.34',at};
+    },
+  });
+  const error={error:'unavailable'};
+  assert.deepEqual(await api.inspect_local_target(),{point:0,target:-57,version:'1.1.7.34',validMs:15000});
+  assert.deepEqual(await api.inspect_local_target(),error);
+  assert.equal(reads,1);
+  now+=10001;
+  assert.deepEqual(await api.inspect_local_target(),error);
+  assert.deepEqual(await api.inspect_local_target(),error);
+  now+=10001;
+  const pending=api.inspect_local_target();
+  await api.disconnect();
+  finish();
+  assert.deepEqual(await pending,error);
+  assert.deepEqual(await api.inspect_local_target(),error);
+  assert.equal(reads,4);
 });
 
 test('power preview is one FC03 plan on the paired main without targets or heartbeat', async () => {

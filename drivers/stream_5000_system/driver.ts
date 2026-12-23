@@ -29,6 +29,25 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
       counters.cancel();
       limits.abort();
     });
+    let nextInspection = 0;
+    session.setHandler('inspect_local_target', async () => {
+      const start = Date.now();
+      if (limits.signal.aborted || start < nextInspection) return { error: 'unavailable' };
+      nextInspection = start + 10000;
+      try {
+        const {
+          point, target, version, at,
+        } = await device.inspectControlState(limits.signal);
+        const now = Date.now();
+        if (limits.signal.aborted || !Number.isSafeInteger(at) || at < start || at > now
+          || now - start >= 15000) return { error: 'unavailable' };
+        return {
+          point, target, version, validMs: 15000 - (now - start),
+        };
+      } catch {
+        return { error: 'unavailable' };
+      }
+    });
     session.setHandler('preview_local_power', async (args: unknown) => {
       if (limits.signal.aborted) return { error: 'unavailable' };
       try {

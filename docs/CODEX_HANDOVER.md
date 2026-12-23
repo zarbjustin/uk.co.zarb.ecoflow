@@ -1,5 +1,9 @@
 # Codex cross-machine handover
 
+## 23 December 2026 — 2.3.0 offline control rehearsal, Sprints 29–33
+
+Isolated branch `candidate/stream-230-control-rehearsal` is based on 2.2.1 `6e346ef`. See [the study, Repair views and open checks](STREAM_230_CONTROL_REHEARSAL.md). Local Modbus is read-only. The optional target inspection is separate from power previews. The fictional stop exercise never contacts a device. Scripts contain an excluded synthetic peer and SQLite study journal. Preserve the separate 2.2.0 schedule, Test, Live, settings and Flow behaviour. No installation, publication, real control, or physical pass is implied.
+
 ## 23 December 2026 — 2.2.1 Dual CT review, Sprints 26–28
 
 Isolated branch `candidate/stream-221-dual-ct` starts at 2.2.0 `957d64a`. Review the [meter changes and open checks](DUAL_CT_221_RECOVERY.md). Direct CT1 remains the source for import/export estimates and the app’s grid triggers and conditions. Generic Homey Power tags may reflect relayed readings. Only a fresh single-phase relay labelled for that meter can stand in for standard watts. Net-only readings stay separate. The optional recorder policy is for a future observation and is excluded from the Homey app.

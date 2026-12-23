@@ -1,0 +1,136 @@
+'use strict';
+
+// Synthetic observations only. No transport, credentials, Homey or meter sink.
+// The peer applies an operation independently of delivery of the acknowledgement.
+const { Pilot, StudyJournal } = require('./stream-5000-control-pilot.cjs');
+const epoch = Date.UTC(2026, 11, 23, 23, 5);
+const fixed = Object.freeze({ mode: 'charge', watts: 100, minutes: 1, stopAt: 80 });
+class FakePeer {
+  constructor({ timeoutClears = true, disconnectClears = false, retain = false, resume = true } = {}) {
+    Object.assign(this, { timeoutClears, disconnectClears, retain, resume });
+    this.point = this.target = this.power = 0;
+    this.native = this.connected = true;
+    this.events = [];
+    this.queue = new Set();
+    this.generation = 0;
+    this.transactions = new Set();
+    this.duplicates = 0;
+  }
+
+  observe(at, extra = {}, values = {}) {
+    if (!this.connected) return null;
+    return {
+      model: 'ES21', version: '1.2.3.4', qualified: 'ES21/1.2.3.4',
+      role: 'main', main: 'synthetic-main', group: 'study-group', members: ['synthetic-member'],
+      link: 'fake-link', session: 'study-channel', owner: 'study-owner', accountRevision: 'revision',
+      permission: 'simulated-control', attended: true, exclusive: true, nativeStop: true,
+      directionVerified: true, releaseVerified: true, reserveIdle: true, tasksClear: true, coordinatorIdle: true,
+      at, last: at, authorisedUntil: at + 60000, measuredAt: at, independentWatts: this.power,
+      targetAfter: this.target, target: this.target, nativeRestored: this.native, restoredAt: at,
+      physicalStop: this.power === 0,
+      values: {
+        connection: 'onGrid', faults: 0, point: this.point, pointAfter: this.point,
+        availableCharge: 750, availableDischarge: 600, chargeLimit: 600, dischargeLimit: 550,
+        inverterInput: 800, inverterOutput: 800, portInput: 600, portOutput: 600,
+        meterInput: 600, meterOutput: 600, soc: 50, reserve: 20, floor: 10, ceiling: 90,
+        grid: -300, load: 300, pv: 650, battery: this.power, ...values,
+      },
+      ...extra,
+    };
+  }
+
+  enqueue(read) {
+    if (!['widget', 'repair', 'flow'].includes(read)) throw Error('invalid-read');
+    this.queue.add(read);
+  }
+  beginRead() {
+    const [read] = this.queue;
+    if (!read) return;
+    this.queue.delete(read);
+    const generation = this.generation;
+    const watts = this.power;
+    return () => this.connected && generation === this.generation ? { read, watts } : undefined;
+  }
+  // Stop owns a dedicated lane. Normal reads coalesce and can be discarded.
+  dispatch(operation, now, drop = false) {
+    if (!this.connected) return;
+    if (!operation?.frame) {
+      for (const read of this.queue) this.events.push(read);
+      this.queue.clear();
+      return;
+    }
+    const { frame, ticket } = operation;
+    const id = frame.readUInt16BE(0);
+    if (this.transactions.has(id)) { this.duplicates++; return; }
+    this.transactions.add(id);
+    const register = frame.readUInt16BE(8);
+    const value = frame.readInt16BE(10);
+    if (register === 45650) {
+      this.events.push('target');
+      this.target = value;
+      if (this.point) this.power = value;
+    } else if (register === 40608) {
+      this.events.push('beat');
+      this.beat = now;
+    } else if (register === 45649 && value === 1) {
+      this.events.push('select');
+      this.native = false;
+      this.point = 1;
+      this.power = this.target;
+    } else if (register === 45649 && value === 0) {
+      this.events.push('stop');
+      this.queue.clear();
+      this.handback();
+    } else throw Error('unexpected-operation');
+    if (!drop) return { echo: Buffer.from(frame), ticket };
+  }
+  handback() {
+    this.generation++;
+    this.point = this.power = 0;
+    if (!this.retain) this.target = 0;
+    this.native = this.resume;
+  }
+  disconnect() {
+    this.generation++;
+    this.connected = false;
+    if (this.disconnectClears) this.handback();
+  }
+  elapse(now) {
+    if (this.point && this.timeoutClears && now - this.beat >= 60000) this.handback();
+  }
+}
+
+class Study {
+  constructor(options = {}, journal = new StudyJournal(':memory:', true), start = epoch, elapsed) {
+    this.journal = journal;
+    this.pilot = new Pilot(journal, elapsed);
+    this.peer = new FakePeer(options);
+    this.start = start;
+  }
+  begin(input = fixed, extra = {}) {
+    return this.pilot.start(this.peer.observe(this.start, extra), input, this.start);
+  }
+  step(ms, extra, values, stop = false, reduce) {
+    const at = this.start + ms;
+    return this.pilot.step(this.peer.observe(at, extra, values), at, stop, reduce);
+  }
+  send(operation, ms) {
+    const sent = this.pilot.take(operation, this.start + ms);
+    if (!sent) return;
+    return (arrival, drop = false) => this.receive(sent, arrival, drop);
+  }
+  receive(sent, ms, drop) {
+    const at = this.start + ms;
+    const msg = this.peer.dispatch(sent, at, drop);
+    return msg ? this.pilot.acknowledge(msg.echo, at + 1, msg.ticket) : this.pilot.status;
+  }
+  deliver(operation, ms, drop = false) {
+    return this.send(operation, ms)?.(ms, drop) ?? this.pilot.status;
+  }
+  select(input = fixed) {
+    this.deliver(this.begin(input), 0);
+    this.deliver(this.step(100), 100);
+    return this.deliver(this.step(200), 200);
+  }
+}
+module.exports = { FakePeer, Study, fixed, epoch };

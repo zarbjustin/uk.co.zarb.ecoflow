@@ -404,6 +404,27 @@ export async function readLocalCounters(host: unknown, expectedSerial: string, s
 const controlPoint = (key: string): Point => ({
   key, offset: 0x1610, words: 1, decode: (b) => b.readUInt16BE(),
 });
+
+// Separate on-demand FC03 diagnostic. A retained signed target can exist even
+// with no point selected. Never use it as actual watts, ownership or consent.
+const batteryTarget: Point = {
+  key: 'batteryTarget', offset: 0x1611, words: 1, unit: 'W', decode: (b) => b.readInt16BE(),
+};
+export async function readControlState(host: unknown, expectedSerial: string, signal: AbortSignal,
+  connect: Connect = createConnection, port = 502) {
+  const at = Date.now();
+  const fields = [firmware, controlPoint('point'), batteryTarget, batteryTarget, controlPoint('pointAfter'), firmware];
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false, fields);
+  const [version, point, target, after, endPoint, endVersion] = items.map((item) => item.value);
+  const last = Date.now();
+  if (typeof version !== 'string' || version !== endVersion || typeof point !== 'number' || point !== endPoint
+    || typeof target !== 'number' || target !== after || point === 0xffff || target === -32768
+    || last < at || last - at > 5000 || signal.aborted) throw Error('unavailable');
+  return {
+    groupKey, version, point, target, at,
+  };
+}
+
 const previewFields: readonly Point[] = [
   firmware, controlPoint('point'),
   {

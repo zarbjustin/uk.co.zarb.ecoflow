@@ -5,14 +5,16 @@ const fs = require('node:fs');
 const { chromium } = require('playwright');
 const { powerPlan } = require('../.homeybuild/lib/stream5000PowerPlan');
 const { PowerPreview, registerPowerPreview } = require('../.homeybuild/lib/stream5000Preview');
-const { Pilot, writeFrame } = require('../scripts/stream-5000-control-pilot.cjs');
+const { Pilot, writeFrame, StudyJournal } = require('../scripts/stream-5000-control-pilot.cjs');
 
-const T = 100000;
+const T = Date.UTC(2026, 11, 23, 23, 5);
 const fixed = { mode:'charge', watts:100, minutes:1, stopAt:80 };
 const discharge = { ...fixed, mode:'discharge', stopAt:20 };
 const solar = { ...fixed, mode:'solar', watts:450 };
 const sample = (dt=0, values={}, extra={}) => ({
   model:'ES21', version:'1.2.3.4', qualified:'ES21/1.2.3.4', role:'main', main:'alpha', group:'one',
+  members:['member'],accountRevision:'first',tasksClear:true,reserveIdle:true,coordinatorIdle:true,
+  measuredAt:T+dt,independentWatts:0,targetAfter:extra.target??0,
   link:'link', owner:'test', session:'session', permission:'simulated-control', attended:true,
   nativeStop:true, exclusive:true, releaseVerified:true, directionVerified:true,
   at:T+dt, last:T+dt, authorisedUntil:T+60000, target:0,
@@ -73,24 +75,28 @@ test('Modbus frame allowlist covers signed limits, point release and heartbeat o
     assert.throws(()=>writeFrame(5,key,val));
   }
 });
-function start(journal=new Map(), input=fixed) {
+function echo(p, operation, now) {
+  const sent=p.take(operation,now-1);
+  return p.acknowledge(sent.frame,now,sent.ticket);
+}
+function start(journal=new StudyJournal(':memory:', true), input=fixed) {
   const p=new Pilot(journal);
   const a=p.start(sample(),input,T);
   const target=input.mode==='charge'?100:-100;
   assert.equal(a.frame.readInt16BE(10),target);
-  assert.equal(p.acknowledge(a.frame,T+10).state,'staged');
+  assert.equal(echo(p,a,T+10).state,'staged');
   const b=p.step(sample(100,{}, {target}),T+100);
   assert.equal(b.frame.readUInt16BE(8),40608);
-  assert.equal(p.acknowledge(b.frame,T+110).state,'primed');
+  assert.equal(echo(p,b,T+110).state,'primed');
   const c=p.step(sample(200,{}, {target}),T+200);
   assert.equal(c.frame.readUInt16BE(8),45649);
-  assert.equal(p.acknowledge(c.frame,T+220).state,'awaiting-power');
+  assert.equal(echo(p,c,T+220).state,'awaiting-power');
   return p;
 }
 const active=(dt,edits={},values={})=>sample(dt,{point:1,pointAfter:1,...values},{target:100,independentWatts:100,measuredAt:T+dt,...edits});
 test('echo, measured power, release request and independent restoration are four different outcomes',()=>{
   for (const input of [fixed,discharge]){
-    const journal=new Map(), p=start(journal,input);
+    const journal=new StudyJournal(':memory:', true), p=start(journal,input);
     const target=input===discharge?-100:100;
     assert.equal(p.step(active(500,{target,independentWatts:0}),T+500).state,'awaiting-power');
     assert.equal(p.step(active(5000,{target,independentWatts:target}),T+5000).state,'observed');
@@ -98,7 +104,7 @@ test('echo, measured power, release request and independent restoration are four
     assert.equal(stop.state,'releasing');
     assert.equal(stop.frame.readInt16BE(10),0);
     assert.equal(stop.frame.readUInt16BE(8),45649);
-    assert.equal(p.acknowledge(stop.frame,T+6001).state,'verifying-release');
+    assert.equal(echo(p,stop,T+6001).state,'verifying-release');
     assert.equal(journal.size,1);
     assert.equal(p.step(sample(7000,{}, {nativeRestored:true,physicalStop:true,restoredAt:T+7000}),T+7000).state,'released');
     assert.equal(journal.size,0);
@@ -109,17 +115,17 @@ test('preflight refuses permission, owner, model, stop, firmware and expired app
   for(const bad of [{owner:''},{group:null},{session:''},{role:'member'},{exclusive:false},{attended:false},
     {permission:'view-only'},{permission:'control'},{releaseVerified:false},{directionVerified:false},{target:300},
     {nativeStop:false},{version:'1.2.3.5'},{model:'ES22'},{authorisedUntil:T+59999}]) {
-    const j=new Map();
+    const j=new StudyJournal(':memory:', true);
     const result=new Pilot(j).start(sample(0,{},bad),fixed,T);
     assert.equal(result.state,'review');assert.equal(result.frame,undefined);assert.equal(j.size,0);
   }
   const es22=sample(0,{},{model:'ES22',qualified:'ES22/1.2.3.4'});
-  assert.equal(new Pilot(new Map()).start(es22,fixed,T).state,'staging');
+  assert.equal(new Pilot(new StudyJournal(':memory:', true)).start(es22,fixed,T).state,'staging');
 });
 test('missing, corrupt or late acknowledgements never retry and keep ownership quarantined on restart',()=>{
   for(const damage of ['timeout','exception','stale','wrong-register','wrong-value','wrong-unit','short','extra']){
-    const j=new Map(),p=new Pilot(j);
-    let {frame}=p.start(sample(),fixed,T);
+    const j=new StudyJournal(':memory:', true),p=new Pilot(j);
+    let {frame,ticket}=p.take(p.start(sample(),fixed,T),T);
     if(damage==='exception')frame[7]=0x86;
     if(damage==='stale')frame[1]++;
     if(damage==='wrong-register')frame[9]++;
@@ -127,7 +133,7 @@ test('missing, corrupt or late acknowledgements never retry and keep ownership q
     if(damage==='wrong-unit')frame[6]++;
     if(damage==='short')frame=frame.subarray(0,11);
     if(damage==='extra')frame=Buffer.concat([frame,frame]);
-    assert.equal(p.acknowledge(frame,damage==='timeout'?T+2000:T+2).state,'review');
+    assert.equal(p.acknowledge(frame,damage==='timeout'?T+2000:T+2,ticket).state,'review');
     assert.equal(new Pilot(j).start(sample(),fixed,T).state,'review');
     assert.equal(p.step(active(4000),T+4000).frame,undefined);
   }
@@ -142,7 +148,7 @@ test('changed group, firmware, owner, duplicate receipt, lost link or a competin
 });
 test('connection loss can leave a target active or expire it, neither is a confirmed release',()=>{
   for (const retained of [true,false]){
-    const j=new Map(),p=start(j);
+    const j=new StudyJournal(':memory:', true),p=start(j);
     assert.equal(p.step(active(1000),T+1000).state,'observed');
     assert.equal(p.tick(T+16000).state,'review');
     assert.equal(p.step(retained?active(65000):sample(65000),T+65000).state,'review');
@@ -155,7 +161,7 @@ test('heartbeat is conditional on fresh receipts and never extends the fixed end
     const out=p.step(active(t),T+t);
     if(t===25000||t===45000||t===60000){
       assert.equal(out.frame.readUInt16BE(8),t===60000?45649:40608);
-      p.acknowledge(out.frame,T+t+1);
+      echo(p,out,T+t+1);
     }else assert.equal(out.frame,undefined);
   }
   assert.equal(p.step(sample(61000,{},{physicalStop:true}),T+61000).state,'review');
@@ -178,7 +184,7 @@ test('control study refuses orphan renewals, duplicate samples, stale watchdog a
   }
   const stalled=start();
   assert.equal(stalled.step(active(16000),T+16000).state,'review');
-  const p=new Pilot(new Map());
+  const p=new Pilot(new StudyJournal(':memory:', true));
   p.start(sample(),fixed,T);
   assert.equal(p.step(sample(1),T+1).state,'review');
   assert.equal(p.acknowledge(writeFrame(1,'target',100),T+2).state,'review');
@@ -305,12 +311,12 @@ test('Repair panel is opt-in, mobile safe, localised and clears changed, late an
 
 test('a supervised reduction requires a new echo and measured response, never extends time or reverses direction',()=>{
   for(const sign of [1,-1]){
-    const p=start(new Map(),sign===1?fixed:discharge);
+    const p=start(new StudyJournal(':memory:', true),sign===1?fixed:discharge);
     const report=(dt,w)=>active(dt,{target:sign*w,independentWatts:sign*w});
     assert.equal(p.step(report(1000,100),T+1000).state,'observed');
     const next=p.step(report(2000,100),T+2000,false,50);
     assert.equal(next.frame.readInt16BE(10),sign*50);
-    assert.equal(p.acknowledge(next.frame,T+2010).state,'awaiting-power');
+    assert.equal(echo(p,next,T+2010).state,'awaiting-power');
     assert.equal(p.step(report(3000,50),T+3000).state,'observed');
     assert.equal(p.step(report(4000,50),T+4000,false,100).state,'releasing');
   }
@@ -320,10 +326,10 @@ test('a supervised reduction requires a new echo and measured response, never ex
 
 test('failed tariff and solar checks cannot create or renew a plan',()=>{
   const price={cost:10,future:12,efficiency:90,margin:1,from:T,until:T+60000};
-  assert.equal(new Pilot(new Map()).start(sample(),fixed,T,price).state,'review');
-  const p=new Pilot(new Map());
+  assert.equal(new Pilot(new StudyJournal(':memory:', true)).start(sample(),fixed,T,price).state,'review');
+  const p=new Pilot(new StudyJournal(':memory:', true));
   const target=p.start(sample(),solar,T);
   assert.equal(target.frame.readInt16BE(10),250);
-  p.acknowledge(target.frame,T+1);
+  echo(p,target,T+1);
   assert.equal(p.step(sample(100,{grid:0},{target:250}),T+100).state,'review');
 });

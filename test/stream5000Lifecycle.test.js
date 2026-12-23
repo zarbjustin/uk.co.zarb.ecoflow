@@ -3031,6 +3031,29 @@ test('an unobserved power interval cannot be filled from local lifetime totals',
   assert.deepEqual(pair(), [0.31, 0.605]);
 });
 
+test('a retained target never supplies watts, Energy, counters, settings, a preview event or a Flow tag',async()=>{
+  const {device:d}=await harness(classes.Stream5000UnitDevice,{},'ES21SYNTHETIC001');
+  d.available=true;
+  const events=[];
+  d.homey.flow={getDeviceTriggerCard:id=>({trigger:async()=>events.push(id)})};
+  const before=structuredClone([d.values,d.settings,d.store]);
+  const read=()=>d.inspectControlState(new AbortController().signal);
+  for (const target of [-100,0,300]) {
+    d.localSession.controlStateSample=async()=>({version:'1.2.3.4',point:0,target,at:Date.now()});
+    assert.equal((await read()).target,target);
+  }
+  assert.equal(d.latestPowerPreview(),undefined);
+  assert.deepEqual(events,[]);
+  assert.deepEqual([d.values,d.settings,d.store],before);
+  let finish;
+  d.localSession.controlStateSample=()=>new Promise(resolve=>{finish=resolve;});
+  const result=read();
+  await d.onUninit();
+  finish({version:'1.2.3.4',point:0,target:0,at:Date.now()});
+  await assert.rejects(result,/unavailable/);
+  await assert.rejects(read(),/unavailable/);
+});
+
 test('power plan opt-in, local loss, changed account and teardown invalidate preview events without changing Energy',async t=>{
   const sn='ES21SYNTHETIC001', events=[];
   const {device:d}=await harness(classes.Stream5000UnitDevice,{},sn);
