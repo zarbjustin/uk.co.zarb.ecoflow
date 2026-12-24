@@ -41,14 +41,17 @@ export function discoveredBatteryEndpoint(service: Service | undefined, serial: 
 }
 
 type Connect = (options: Endpoint) => Socket;
-type Read = { readonly offset: number; readonly words: number; readonly parts?: readonly Read[] };
+type Read = { readonly offset: number; readonly words: number; readonly recheckRoute?: boolean; readonly parts?: readonly Read[] };
 type Response = { data: Buffer; receivedAt: number } | 'unsupported' | 'unavailable';
 type Stop = 'timeout' | 'unavailable' | 'protocol' | 'busy';
+export type GroupCheck = (groupKey: string) => boolean;
+type OpeningCheck = (roleReply: Response, groupReply: Response) => 'scope' | 'unavailable' | undefined;
 type Result = { replies: Response[]; stopped?: Stop; split?: boolean };
 
 /** Only the fixed plans in this module can reach the wire. D1 is always first. */
 async function readPaired(host: unknown, expectedSerial: string, connect: Connect, port: number,
-  requested: readonly Read[], diagnostic: boolean, signal?: AbortSignal): Promise<Result> {
+  requested: readonly Read[], diagnostic: boolean, signal?: AbortSignal,
+  opening?: OpeningCheck): Promise<Result> {
   if (signal?.aborted) throw Error('cancelled');
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !privateAddress(host) || typeof expectedSerial !== 'string'
     || !/^[A-Z0-9]{8,16}$/.test(expectedSerial) || !isSupportedStream5000Sn(expectedSerial)) throw Error('invalid');
@@ -62,14 +65,14 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
     let buffer = Buffer.alloc(0);
     let deadline: NodeJS.Timeout;
     let cancel: () => void;
-    const finish = (reason?: Stop | 'identity') => {
+    const finish = (reason?: Stop | 'identity' | 'scope') => {
       if (done) return;
       done = true;
       signal?.removeEventListener('abort', cancel);
       clearTimeout(deadline);
       socket.destroy();
       if (!reason) resolve({ replies, split });
-      else if (!diagnostic || !step || reason === 'identity' || reason === 'protocol') reject(Error(reason));
+      else if (!diagnostic || !step || reason === 'identity' || reason === 'protocol' || reason === 'scope') reject(Error(reason));
       else resolve({ replies, stopped: reason });
     };
     cancel = () => finish('unavailable');
@@ -138,6 +141,20 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
           }
         } else {
           replies.push({ data: buffer.subarray(9), receivedAt: Date.now() });
+        }
+      }
+      // Scoped plans start with role and group. Check them on this socket
+      // before requesting any system fields, including the selector and target.
+      // For on-demand control fields also re-evaluate local routing before
+      // each request. This does not add any reads or replace the closing bracket.
+      if (opening && (step === 2 || plan[step]?.recheckRoute)) {
+        try {
+          const issue = opening(replies[0], replies[1]);
+          if (issue) {
+            finish(issue); return;
+          }
+        } catch {
+          finish('scope'); return;
         }
       }
       if (step === plan.length) {
@@ -298,17 +315,27 @@ const livePoints = points.filter((p) => Object.prototype.hasOwnProperty.call(liv
 const liveBlock = { ...reads[1], parts: livePoints };
 export type LocalPollPlan = { individual: boolean };
 
+const groupDigest = (id: number | string) => createHash('sha256').update(String(id)).digest('hex');
+
 async function readScoped(host: unknown, expectedSerial: string, signal: AbortSignal, connect: Connect,
-  port: number, memberOnly: boolean, selected: readonly Point[], poll?: LocalPollPlan) {
+  port: number, memberOnly: boolean, selected: readonly Point[], poll?: LocalPollPlan, accepts?: GroupCheck) {
   const plan = [role, group, ...selected, role, group];
   const wire = selected === livePoints && poll && !poll.individual ? [role, group, liveBlock, role, group] : plan;
-  const { replies, stopped, split } = await readPaired(host, expectedSerial, connect, port, wire, true, signal);
+  const expected = memberOnly ? 'member' : 'main';
+  const opening: OpeningCheck = (unitRole, link) => {
+    if (typeof unitRole === 'object' && role.decode(unitRole.data) !== expected) return 'scope';
+    if (typeof link !== 'object') return 'unavailable';
+    const id = group.decode(link.data);
+    if (!id) return 'scope';
+    if (typeof unitRole !== 'object') return 'unavailable';
+    return accepts && !accepts(groupDigest(id)) ? 'scope' : undefined;
+  };
+  const { replies, stopped, split } = await readPaired(host, expectedSerial, connect, port, wire, true, signal, opening);
   if (signal.aborted || stopped || replies.length !== plan.length) throw Error(stopped ?? 'unavailable');
   const values = plan.map((p, i) => {
     const r = replies[i];
     return typeof r === 'object' ? p.decode(r.data) : null;
   });
-  const expected = memberOnly ? 'member' : 'main';
   const last = values.length - 2;
   for (const i of [0, last]) {
     if ((typeof replies[i] === 'object' && values[i] !== expected)
@@ -320,7 +347,7 @@ async function readScoped(host: unknown, expectedSerial: string, signal: AbortSi
   if (!values[0] || !values[1] || !values[last] || !values[last + 1]) throw Error('unavailable');
   if (split && poll) poll.individual = true;
   return {
-    groupKey: createHash('sha256').update(String(values[1])).digest('hex'),
+    groupKey: groupDigest(values[1]),
     items: selected.map((point, i) => {
       const reply = replies[i + 2];
       return {
@@ -336,9 +363,9 @@ async function readScoped(host: unknown, expectedSerial: string, signal: AbortSi
 }
 
 export async function readLocalMonitor(host: unknown, expectedSerial: string, signal: AbortSignal,
-  connect: Connect = createConnection, port = 502, memberOnly = false, poll?: LocalPollPlan) {
+  connect: Connect = createConnection, port = 502, memberOnly = false, poll?: LocalPollPlan, accepts?: GroupCheck) {
   const selected = memberOnly ? [] : livePoints;
-  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, memberOnly, selected, poll);
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, memberOnly, selected, poll, accepts);
   const fields: Report = {};
   for (const { key, value, receivedAt } of items) {
     if (receivedAt !== null && typeof value === 'number') fields[liveKeys[key]] = { value, receivedAt };
@@ -377,9 +404,9 @@ const limits: readonly Point[] = [
 ];
 
 export async function readLocalLimits(host: unknown, expectedSerial: string, signal: AbortSignal,
-  connect: Connect = createConnection, port = 502) {
+  connect: Connect = createConnection, port = 502, accepts?: GroupCheck) {
   const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false,
-    [firmware, ...limits, firmware]);
+    [firmware, ...limits, firmware], undefined, accepts);
   const version = items[0].value;
   if (typeof version !== 'string' || version !== items[items.length - 1].value) throw Error('scope');
   const floor = items.find((p) => p.key === 'floor')?.value;
@@ -398,9 +425,9 @@ export async function readLocalLimits(host: unknown, expectedSerial: string, sig
 
 /** Explicit Repair action only. A changed firmware invalidates the interval. */
 export async function readLocalCounters(host: unknown, expectedSerial: string, signal: AbortSignal,
-  connect: Connect = createConnection, port = 502) {
+  connect: Connect = createConnection, port = 502, accepts?: GroupCheck) {
   const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false,
-    [firmware, ...totals, firmware]);
+    [firmware, ...totals, firmware], undefined, accepts);
   const version = items[0].value;
   if (typeof version !== 'string' || version !== items[items.length - 1].value) throw Error('scope');
   const counters: NativeCounters = {};
@@ -415,19 +442,19 @@ export async function readLocalCounters(host: unknown, expectedSerial: string, s
 // On-demand preview only. Never poll targets or access the write-only heartbeat.
 // Keep each field independent, using the same verified main and single socket.
 const controlPoint = (key: string): Point => ({
-  key, offset: 0x1610, words: 1, decode: (b) => b.readUInt16BE(),
+  key, offset: 0x1610, words: 1, recheckRoute: true, decode: (b) => b.readUInt16BE(),
 });
 
 // Separate on-demand FC03 diagnostic. A retained signed target can exist even
 // with no point selected. Never use it as actual watts, ownership or consent.
 const batteryTarget: Point = {
-  key: 'batteryTarget', offset: 0x1611, words: 1, unit: 'W', decode: (b) => b.readInt16BE(),
+  key: 'batteryTarget', offset: 0x1611, words: 1, recheckRoute: true, unit: 'W', decode: (b) => b.readInt16BE(),
 };
 export async function readControlState(host: unknown, expectedSerial: string, signal: AbortSignal,
-  connect: Connect = createConnection, port = 502) {
+  connect: Connect = createConnection, port = 502, accepts?: GroupCheck) {
   const at = Date.now();
   const fields = [firmware, controlPoint('point'), batteryTarget, batteryTarget, controlPoint('pointAfter'), firmware];
-  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false, fields);
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false, fields, undefined, accepts);
   const [version, point, target, after, endPoint, endVersion] = items.map((item) => item.value);
   const last = Date.now();
   if (typeof version !== 'string' || version !== endVersion || typeof point !== 'number' || point !== endPoint
@@ -449,9 +476,9 @@ const previewFields: readonly Point[] = [
 ];
 
 export async function readPowerSnapshot(host: unknown, expectedSerial: string, signal: AbortSignal,
-  connect: Connect = createConnection, port = 502) {
+  connect: Connect = createConnection, port = 502, accepts?: GroupCheck) {
   const at = Date.now();
-  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false, previewFields);
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false, previewFields, undefined, accepts);
   const version = items[0].value;
   if (typeof version !== 'string' || version !== items[items.length - 1].value) throw Error('scope');
   const values = Object.fromEntries(items.map((field) => [field.key, field.value]));

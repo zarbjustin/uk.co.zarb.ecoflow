@@ -1,4 +1,9 @@
 {
+  "2.5.1": {
+    "en": "After a change to a linked STREAM 5000 system, local checks verify the main battery again and discard uncertain readings. Modbus remains read-only.",
+    "de": "Nach Änderungen im verknüpften STREAM 5000-System wird die Hauptbatterie erneut geprüft. Unsichere Messwerte werden verworfen. Modbus bleibt auf Lesezugriff beschränkt.",
+    "nl": "Na een wijziging in het gekoppelde STREAM 5000-systeem controleert de app de hoofdbatterij opnieuw en negeert hij onzekere meetwaarden. Modbus blijft alleen-lezen."
+  },
   "2.5.0": {
     "en": "Practise STREAM 5000 battery plans in Repair. Surplus solar previews are blocked until local consumption is verified. Saved Flows are preserved. Modbus remains read-only.",
     "de": "Teste STREAM 5000-Pläne unter Reparatur. Die Vorschau für Solarüberschuss ist gesperrt, bis der lokale Verbrauch bestätigt ist. Gespeicherte Flows bleiben erhalten. Modbus hat nur Lesezugriff.",

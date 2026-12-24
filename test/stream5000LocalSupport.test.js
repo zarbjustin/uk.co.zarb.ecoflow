@@ -816,3 +816,109 @@ test('wire sentinel and missing limit stay distinct through the preview and Repa
     assert.equal(f.requests.length,29);
   }
 });
+
+test('a demoted main or missing role/group stops before any scoped telemetry or target read', async () => {
+  for (const method of ['inspect','preview','energy','limits','live']) {
+    for (const opts of [{role:0},{role:9},{exception:{[0x1001]:2}},{exception:{[0x1004]:3}},
+      {change(o,b){if(o===0x1004)b.writeUInt32BE(0);}}]) {
+      const f=fixture(opts);
+      await assert.rejects(f[method](), /scope|unavailable/);
+      assert.ok(f.socket.closed);
+      assert.deepEqual(f.requests, [3, ...final], method);
+    }
+  }
+});
+
+// Exercise the production LocalSession and the real read-only decoder with synthetic sockets.
+function linkedRig(t) {
+  const { LocalSession } = require('../.homeybuild/lib/stream5000LocalSession');
+  const anchor='ES21SYNTHETIC002', first=sn, next='ES21SYNTHETIC003';
+  const units=[first,next].map(serial=>({getData:()=>({sn:serial})}));
+  const services=[first,next,anchor].map(id=>({id,address:host,port:1502,txt:{serial:id}}));
+  const rig={anchor,first,next,units,resolved:first,main:first,wires:[],group:1};
+  const homey={
+    app:{latestStream5000Report:()=>rig.resolved?{main:rig.resolved,fields:{systemSoc:{value:50,receivedAt:Date.now()}}}:undefined},
+    setTimeout,clearTimeout,settings:{get:()=>null},
+    drivers:{getDriver:id=>({getDevices:()=>id==='stream_5000_unit'?units:[]})},
+    discovery:{getStrategy:()=>({getDiscoveryResults:()=>services})},
+  };
+  const owner={homey,getData:()=>({sn:anchor}),getSetting:()=>false,getComparisonReadings:()=>({}),
+    setStoreValue:()=>assert.fail('one-off read must not change the binding')};
+  const session=new LocalSession(owner);
+  t.after(()=>session.stop());
+  rig.inspect=()=>session.controlStateSample(new AbortController().signal);
+  for (const method of ['readLocalMonitor','readControlState']) {
+    const read=reader[method];
+    t.mock.method(reader,method,async (addr,serial,signal,connect,port,...rest)=>{
+      const role=serial===rig.main?1:0;
+      const f=fixture({serial,role,change(offset,data,repeat){
+        if(offset===0x1004)data.writeUInt32BE(serial===anchor?1:rig.group);
+        if(offset===0x1610)data.writeUInt16BE(0);
+        if(offset===0x1611)data.writeInt16BE(-100);
+        rig.onRead?.(serial,offset,data,repeat);
+      }});
+      rig.wires.push({serial,requests:f.requests});
+      return read(addr,serial,signal,f.connect,port,...rest);
+    });
+  }
+  return rig;
+}
+
+test('a stable member anchor follows only the freshly verified main across a relink',async t=>{
+  const r=linkedRig(t);
+  const route=()=>r.wires.filter(w=>w.requests.includes(0x1611)).map(w=>w.serial);
+  assert.equal((await r.inspect()).target,-100);
+  assert.deepEqual(route(),[r.first]);
+  r.main=r.next;
+  await assert.rejects(r.inspect(),/scope/);
+  assert.deepEqual(route(),[r.first]);
+  r.resolved=r.next;
+  assert.equal((await r.inspect()).target,-100);
+  assert.deepEqual(route(),[r.first,r.next]);
+  assert.ok(r.wires.filter(w=>w.serial===r.anchor).every(w=>w.requests.every(o=>[3,...final].includes(o))));
+  r.resolved=r.main=r.anchor;
+  assert.equal((await r.inspect()).target,-100);
+  assert.deepEqual(route(),[r.first,r.next,r.anchor]);
+});
+
+test('do not read a target for a foreign group, a disputed routing decision or an unverified member fallback',async t=>{
+  const r=linkedRig(t);
+  r.group=3;
+  await assert.rejects(r.inspect(),/scope/);
+  r.group=1;
+  r.onRead=(serial,offset)=>{if(serial===r.first&&offset===0x1004)r.resolved=r.next;};
+  await assert.rejects(r.inspect(),/scope/);
+  r.onRead=null;
+  r.resolved=undefined;
+  await assert.rejects(r.inspect(),/scope/);
+  assert.ok(r.wires.every(w=>!w.requests.some(o=>[0x1610,0x1611].includes(o))));
+});
+
+test('relink while inspecting or replacing a paired unit discards the result and never silently retries',async t=>{
+  const r=linkedRig(t);
+  r.onRead=(serial,offset)=>{if(offset===0x1611)r.resolved=r.next;};
+  await assert.rejects(r.inspect(),/scope/);
+  assert.deepEqual(r.wires.filter(w=>w.requests.includes(0x1611)).map(w=>w.serial),[r.first]);
+  r.resolved=r.main=r.next;
+  r.onRead=null;
+  r.units.push({getData:()=>({sn:r.next})});
+  const n=r.wires.length;
+  await assert.rejects(r.inspect(),/scope/);
+  assert.equal(r.wires.length,n);
+  r.units.pop();
+  assert.equal((await r.inspect()).target,-100);
+});
+
+test('a new election between selector and target reads stops before the next protected request', async t => {
+  const r = linkedRig(t);
+  for (const trigger of [0x000b, 0x1610, 0x1611]) {
+    r.resolved = r.first;
+    r.onRead = (serial, offset) => {
+      if (serial === r.first && offset === trigger) r.resolved = r.next;
+    };
+    await assert.rejects(r.inspect(), /scope/);
+    const expected = [3, ...final, 0x000b, 0x1610, 0x1611];
+    assert.equal(r.wires.at(-1).serial, r.first);
+    assert.deepEqual(r.wires.at(-1).requests, expected.slice(0, expected.indexOf(trigger) + 1));
+  }
+});

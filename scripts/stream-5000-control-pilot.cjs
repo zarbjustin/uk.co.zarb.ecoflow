@@ -319,6 +319,9 @@ class Pilot {
     if (fresh) r.measured = s.measuredAt;
     const v = s.values;
     if (this.#state === 'verifying-release') {
+      // A known owner can send Stop despite a newly active task. Do not clear
+      // the journal while another writer could account for the apparent recovery.
+      if (conflict(s)) return this.#review('recovery-conflict');
       if (now - r.ack >= restoreBudget || v.faults !== 0 || v.connection !== 'onGrid'
         || v.point !== 0 || v.pointAfter !== 0 || s.target !== 0 || !Number.isSafeInteger(s.restoredAt)
         || s.restoredAt < s.at || s.restoredAt > now || s.nativeRestored !== true || s.physicalStop !== true

@@ -23,6 +23,7 @@ class MeterTrace {
 }
 
 class FakePeer {
+  #session = 0;
   constructor({ timeoutClears = true, disconnectClears = false, retain = false, resume = true, meterTrace, nativeResumeWatts=0 } = {}) {
     Object.assign(this, { timeoutClears, disconnectClears, retain, resume });
     this.meter = meterTrace === undefined ? null : new MeterTrace(meterTrace);
@@ -42,7 +43,8 @@ class FakePeer {
     return {
       model: 'ES21', version: '1.2.3.4', qualified: 'ES21/1.2.3.4',
       role: 'main', main: 'synthetic-main', group: 'study-group', members: ['synthetic-member'],
-      link: 'fake-link', session: 'study-channel', owner: 'study-owner', accountRevision: 'revision',
+      link: 'fake-link', session: this.#session ? 'study-channel-' + this.#session : 'study-channel',
+      owner: 'study-owner', accountRevision: 'revision',
       permission: 'simulated-control', attended: true, exclusive: true, nativeStop: true,
       directionVerified: true, releaseVerified: true, reserveIdle: true, tasksClear: true, coordinatorIdle: true,
       at, last: at, authorisedUntil: this.authorisedUntil, meterKind: 'battery', meterId: 'independent-test-meter',
@@ -116,6 +118,7 @@ class FakePeer {
     this.native = this.resume;
   }
   disconnect() {
+    ++this.#session;
     this.generation++;
     this.connected = false;
     if (this.disconnectClears) this.handback();
@@ -126,6 +129,17 @@ class FakePeer {
 }
 
 class Study {
+  #peer;
+  #route = 0;
+  get peer() { return this.#peer; }
+  set peer(next) {
+    if (this.#peer && next !== this.#peer) {
+      ++this.#route;
+      this.pilot.channelLost();
+    }
+    this.#peer = next;
+  }
+
   constructor(options = {}, journal = new StudyJournal(':memory:', true), start = epoch, elapsed) {
     this.journal = journal;
     this.pilot = new Pilot(journal, elapsed);
@@ -144,14 +158,19 @@ class Study {
     return this.pilot.step(this.peer.observe(at, extra, values), at, stop, reduce);
   }
   send(operation, ms) {
-    const sent = this.pilot.take(operation, this.start + ms, this.peer.observe(this.start + ms));
+    const peer = this.peer, route = this.#route, generation = peer.generation;
+    const sent = this.pilot.take(operation, this.start + ms, peer.observe(this.start + ms));
     if (!sent) return;
-    return (arrival, drop = false) => this.receive(sent, arrival, drop);
-  }
-  receive(sent, ms, drop) {
-    const at = this.start + ms;
-    const msg = this.peer.dispatch(sent, at, drop);
-    return msg ? this.pilot.acknowledge(msg.echo, at + 1, msg.ticket) : this.pilot.status;
+    let delivered = false;
+    return (arrival, drop = false) => {
+      if (delivered) return this.pilot.status;
+      delivered = true;
+      // Cancellation cannot recall a packet. A replacement link cannot inherit it.
+      if (route !== this.#route || generation !== peer.generation) return this.pilot.channelLost();
+      const at = this.start + arrival;
+      const msg = peer.dispatch(sent, at, drop);
+      return msg ? this.pilot.acknowledge(msg.echo, at + 1, msg.ticket) : this.pilot.status;
+    };
   }
   deliver(operation, ms, drop = false) {
     return this.send(operation, ms)?.(ms, drop) ?? this.pilot.status;

@@ -4,7 +4,7 @@ import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
 import { linkedComparison, selectedSolar } from './stream5000Comparison';
 import {
-  LocalPollPlan, readControlState, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
+  GroupCheck, LocalPollPlan, readControlState, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
 } from './stream5000LocalComparison';
 import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
@@ -54,10 +54,13 @@ function mainUnit(device: Owner, serial: string, polling = false) {
   return matches[0];
 }
 
+type GroupReader<T> = (address: unknown, sn: string, signal: AbortSignal,
+  port: number | undefined, accepts: GroupCheck) => Promise<T>;
+
 // An aggregate paired to a member may follow only a separately paired, confirmed
 // main. Check the member on both sides of the main reading, never add its echo.
 async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], device: Battery, main: Battery,
-  signal: AbortSignal, read: (address: unknown, sn: string, signal: AbortSignal, port?: number) => Promise<T>) {
+  signal: AbortSignal, read: GroupReader<T>) {
   if (signal.aborted) throw Error('unavailable');
   const abort = new AbortController();
   const cancel = () => abort.abort();
@@ -68,7 +71,7 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
       (address, sn, port) => readLocalMonitor(address, sn, abort.signal, undefined, port, true));
     const first = main === device ? null : await inspectMember();
     const result = await withLocalBattery(homey, main, '',
-      (address, sn, port) => read(address, sn, abort.signal, port));
+      (address, sn, port) => read(address, sn, abort.signal, port, (key) => !first || first.groupKey === key));
     if (first && (first.groupKey !== result.groupKey || (await inspectMember()).groupKey !== first.groupKey)) {
       throw Error('scope');
     }
@@ -83,7 +86,7 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
 export function readLinked(homey: Owner['homey'], device: Battery, main: Battery, signal: AbortSignal,
   plan: LocalPollPlan = { individual: false }) {
   return readGroup(homey, device, main, signal,
-    (address, sn, active, port) => readLocalMonitor(address, sn, active, undefined, port, false, plan));
+    (address, sn, active, port, accepts) => readLocalMonitor(address, sn, active, undefined, port, false, plan, accepts));
 }
 
 // Older aggregates can have different anchors for the same main. A per-socket
@@ -228,7 +231,7 @@ export class LocalSession {
 
   /** No opt-in, binding or setting is created by a one-off read. */
   private async explicitRead<T extends { groupKey: string }>(signal: AbortSignal,
-    read: (address: unknown, sn: string, signal: AbortSignal, port?: number) => Promise<T>) {
+    read: GroupReader<T>) {
     // A linked poll can be on the main while its member socket is free.
     // Keep the whole sequence exclusive, including both membership checks.
     if (this.comparing || this.verifying || this.monitor?.reading) throw Error('busy');
@@ -246,13 +249,20 @@ export class LocalSession {
       const stored: LocalPin | null = enabled ? device.getStoreValue(storeKey) : null;
       const saved = stored && { ...stored };
       if (!target || (enabled && (!this.liveMain || saved?.target !== target))) throw Error('scope');
-      const result = await readGroup(device.homey, device, main, request.signal, read);
-      const pin = this.scope(serial, result.groupKey);
-      if (request.signal.aborted || !pin || pin.target !== target || mainUnit(device, serial) !== main
-        || enabled !== (device.getSetting(settingKey) === true) || (enabled && (!saved || saved.scope !== pin.scope
-          || !this.stillBound(saved)))) throw Error('scope');
-      const current = () => mainUnit(device, serial) === main && this.scope(serial, result.groupKey)?.scope === pin.scope
-        && (!enabled || (this.liveMain === serial && this.stillBound(pin) && device.getSetting(settingKey) === true));
+      // Recheck the paired main and local binding after the opening wire
+      // replies. Neither the saved tile identity nor a previous election is enough.
+      const routePin = (key: string) => {
+        const pin = this.scope(serial, key);
+        if (request.signal.aborted || !pin || pin.target !== target || mainUnit(device, serial) !== main
+          || enabled !== (device.getSetting(settingKey) === true)
+          || (enabled && (this.liveMain !== serial || saved?.scope !== pin.scope || !this.stillBound(pin)))) return null;
+        return pin;
+      };
+      const result = await readGroup(device.homey, device, main, request.signal,
+        (address, sn, active, port, linked) => read(address, sn, active, port, (key) => linked(key) && !!routePin(key)));
+      const pin = routePin(result.groupKey);
+      if (!pin) throw Error('scope');
+      const current = () => routePin(result.groupKey)?.scope === pin.scope;
       return {
         scope: pin.scope, result, current, serial,
       };
@@ -264,13 +274,13 @@ export class LocalSession {
 
   async counterSample(signal: AbortSignal) {
     const { scope, result } = await this.explicitRead(signal,
-      (address, sn, active, port) => readLocalCounters(address, sn, active, undefined, port));
+      (address, sn, active, port, accepts) => readLocalCounters(address, sn, active, undefined, port, accepts));
     return { scope, firmware: result.version, counters: result.counters };
   }
 
   async controlStateSample(signal: AbortSignal) {
     const { result, current } = await this.explicitRead(signal,
-      (address, sn, active, port) => readControlState(address, sn, active, undefined, port));
+      (address, sn, active, port, accepts) => readControlState(address, sn, active, undefined, port, accepts));
     if (!current() || signal.aborted) throw Error('scope');
     const {
       version, point, target, at,
@@ -284,7 +294,7 @@ export class LocalSession {
     // Cache reads only. Keep the original receipts and never poll for a match.
     const before = { app: this.device.getComparisonReadings(), cloud: cloud(this.device), at: Date.now() };
     const { result, serial, current } = await this.explicitRead(signal,
-      (address, sn, active, port) => readPowerSnapshot(address, sn, active, undefined, port));
+      (address, sn, active, port, accepts) => readPowerSnapshot(address, sn, active, undefined, port, accepts));
     if (signal.aborted || !current()) throw Error('scope');
     const app = this.device.getComparisonReadings();
     return linkedComparison(result, serial, app, cloud(this.device), generation(this.device) ?? null, Date.now(), before);
@@ -292,7 +302,7 @@ export class LocalSession {
 
   async previewSample(signal: AbortSignal) {
     const { result, current } = await this.explicitRead(signal,
-      (address, sn, active, port) => readPowerSnapshot(address, sn, active, undefined, port));
+      (address, sn, active, port, accepts) => readPowerSnapshot(address, sn, active, undefined, port, accepts));
     const {
       model, version, at, last, values, invalidKeys,
     } = result;
@@ -306,7 +316,7 @@ export class LocalSession {
 
   async limitsSample(signal: AbortSignal) {
     const { result } = await this.explicitRead(signal,
-      (address, sn, active, port) => readLocalLimits(address, sn, active, undefined, port));
+      (address, sn, active, port, accepts) => readLocalLimits(address, sn, active, undefined, port, accepts));
     // No account, group, binding, address or device identity crosses the Repair boundary.
     return { firmware: result.version, rows: result.rows };
   }

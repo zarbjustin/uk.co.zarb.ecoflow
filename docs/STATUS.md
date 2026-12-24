@@ -1,5 +1,21 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 24 December 2026 — 2.5.1 Development candidate
+
+This combines 2.5.0 with the Sprint 49 routing changes below. A one-off Modbus check must verify the main battery before reading system data. A different main, group or session invalidates the current check. The controller conflict, stop and recovery tests use synthetic peers only. The shipped Modbus client still sends reads only.
+
+The 2.5.0 archive and its validation do not cover this candidate. Verify the exact new build independently before considering installation. Preserve the existing monitoring binding and check saved surplus solar preview Flows. Match any charging observation to its actual installed runtime and independently verified reader. Keep physical control gates open. This source checkpoint grants no authority to deploy or reschedule anything.
+
+## 24 December 2026 — Sprint 49 offline review
+
+This separate working tree starts from `da74bc41a77b68065c9505a1a12b17d448134e38`. The scheduled 2.5.0 archive excludes these changes. The charging observation, installation plan and store channels are unchanged.
+
+A paired Home Battery can be anchored to a member. Scoped reads now check the peer role and group before reading system fields. One-off selector and target reads also check the current routing evidence before each request. A changed route discards the cycle. A subsequent one-off read may follow a newly verified main. Existing monitoring bindings are never silently moved.
+
+In the offline simulator, a changed connection invalidates pending work. A confirmed owner can stop once, but a stop reply alone cannot clear the claim. Conflicting or unknown controller state blocks recovery. The simulated journal can only exclude controllers that share it. Real controller exclusivity, stop and recovery still require separate hardware evidence.
+
+Node 22 passed 2,317 tests including 16 new regressions. For a focused replay after compilation use `node --test test/stream5000Routing.test.js test/stream5000LocalSupport.test.js test/stream5000Study*.test.js`. The 5,000 extra synthetic trials (seeds 49 and 25049, 2,500 each) reached 2,200 verified simulated releases and 2,800 expected holds for review. No device operations or hardware acceptance.
+
 ## 24 December 2026 — 2.5.0 simulation only · Sprints 41–46
 
 The 2.5.0 candidate on `candidate/stream-250-simulation` builds on 2.4.0 commit `03b24f5a9b68b09de80e0a94eabcba4ebef0b685` and includes the separate load and limit fixes. Verify CI against the exact commit. This source checkpoint makes no installation, publication, automation or hardware acceptance claim.

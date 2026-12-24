@@ -7,25 +7,34 @@ const { Study } = require('./stream-5000-fake-peer.cjs');
 
 class StudyChannel {
   #study;
+  #peer;
+  #generation;
   #pending;
   #closed = false;
   constructor(study) {
     if (!(study instanceof Study)) throw Error('synthetic-only');
     this.#study = study;
+    this.#peer = study.peer;
+    this.#generation = this.#peer.generation;
   }
   transmit(operation, ms) {
     if (this.#closed || this.#pending) return;
     const { pilot, peer, start } = this.#study;
+    if (peer !== this.#peer || peer.generation !== this.#generation) { this.close(); return; }
     const sent = pilot.take(operation, start + ms, peer.observe(start + ms));
     if (!sent) return;
+    const result = peer.dispatch(sent, start + ms);
+    // An accepted stop advances the peer generation before its echo.
+    this.#generation = peer.generation;
     this.#pending = {ticket: sent.ticket, received: Buffer.alloc(0)};
-    return peer.dispatch(sent, start + ms);
+    return result;
   }
   receive(ticket, chunk, ms) {
     const { pilot, start } = this.#study;
     if (this.#closed) return pilot.status;
     const p = this.#pending;
-    if (!p || p.ticket !== ticket || !Buffer.isBuffer(chunk)
+    if (!p || this.#study.peer !== this.#peer || this.#peer.generation !== this.#generation
+      || p.ticket !== ticket || !Buffer.isBuffer(chunk)
       || !chunk.length || p.received.length + chunk.length > 12) return this.close();
     if (this.tick(ms).state === 'review') return pilot.status;
     const bytes = p.received = Buffer.concat([p.received, chunk]);
@@ -43,8 +52,8 @@ class StudyChannel {
     return status.state === 'review' ? this.close() : status;
   }
   close() {
-    const { pilot, peer } = this.#study;
-    if (!this.#closed) peer.disconnect();
+    const { pilot } = this.#study;
+    if (!this.#closed && this.#peer.generation === this.#generation) this.#peer.disconnect();
     this.#closed = true;
     this.#pending = undefined;
     return pilot.channelLost();
