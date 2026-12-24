@@ -50,9 +50,14 @@ test('practice is isolated from live readings, account Repair, settings and Flow
       const clipped = await panel.locator('select').evaluateAll(selects => {
         const ctx=document.createElement('canvas').getContext('2d');
         return selects.flatMap(select => {
-          ctx.font=getComputedStyle(select).font;
-          return [...select.options].filter(option=>ctx.measureText(option.textContent).width>select.clientWidth-40)
-            .map(option=>option.textContent);
+          // Exercise the actual system font and a wider, fixed-width fallback.
+          // Reserve space for the native arrow, padding and focus outline.
+          const style=getComputedStyle(select);
+          return [style.font,style.fontSize+' monospace'].flatMap(font => {
+            ctx.font=font;
+            return [...select.options].filter(option=>ctx.measureText(option.textContent).width>select.clientWidth-40)
+              .map(option=>({font,text:option.textContent,available:select.clientWidth-40}));
+          });
         });
       });
       assert.deepEqual(clipped,[]);

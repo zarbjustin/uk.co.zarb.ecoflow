@@ -700,6 +700,12 @@
   #power-practice [role=status]:empty { margin:0; }
   @media (prefers-color-scheme:dark) { #power-practice .practice-card strong { color:#82cee9; } }
   #power-practice select { font:inherit; font-size:16px; min-width:0; }
+  @media (max-width:380px) {
+    /* Give the native dropdowns room without shrinking the text or tap targets. */
+    #power-practice { padding-inline:8px; }
+    #power-practice .example { border:0; padding:0; }
+    #power-practice .practice-card { padding-inline:8px; }
+  }
   #power-practice select:disabled { opacity:1; color:inherit; -webkit-text-fill-color:currentColor; background:transparent; }
   #power-practice ol { margin:12px 0 0; padding-left:24px; }
   #power-practice li { padding:2px 0; }

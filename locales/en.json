@@ -11,7 +11,7 @@
     "scenario": "Practice scenario",
     "normal": "EcoFlow takes over",
     "lost": "Connection lost",
-    "conflict": "Another task is active",
+    "conflict": "Other task running",
     "level": "Starting charge",
     "power": "Example power",
     "window": "Example time in London",
