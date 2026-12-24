@@ -78,7 +78,7 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
     session.setHandler('compare_system_counters', (phase: unknown) => counters.run(phase, (signal) => device.readCounterComparison(signal)));
     registerLocalSupport(this.homey, session, device);
     session.setHandler('system_overview', () => device.getSystemOverview());
-    session.setHandler('local_monitor_snapshot', () => device.getLocalMonitoring?.() ?? null);
+    session.setHandler('local_monitor_snapshot', () => device.getLocalMonitoring?.(true) ?? null);
     const interval = new DaylightComparison();
     const compare = async (host: unknown, phase?: 'start' | 'finish') => {
       if (limits.signal.aborted) throw Error('unavailable');

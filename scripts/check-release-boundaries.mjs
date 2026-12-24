@@ -89,10 +89,10 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
     assert(card && (card.args.find(a => a.type === 'device')?.filter ?? null) === filter, id);
   }
   const additions = {
-    triggers: ['stream_5000_power_previewed', 'meter_reading_health', 'meter_source_changed', 'meter_ct2_high', 'solar_generation_held', 'solar_observed_today', 'solar_reporting_health', 'solar_surplus_held', 'battery_energy_crossed', 'battery_limit_reached', 'battery_temperature_high', 'battery_reported_mode_changed', 'tariff_window_entered', 'coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers, ...systemAlerts, 'stream_solar_tracking_lost'],
-    conditions: ['stream_5000_preview_at_least', 'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current',
+    triggers: ['stream_5000_power_disagreement', 'stream_5000_power_previewed', 'meter_reading_health', 'meter_source_changed', 'meter_ct2_high', 'solar_generation_held', 'solar_observed_today', 'solar_reporting_health', 'solar_surplus_held', 'battery_energy_crossed', 'battery_limit_reached', 'battery_temperature_high', 'battery_reported_mode_changed', 'tariff_window_entered', 'coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers, ...systemAlerts, 'stream_solar_tracking_lost'],
+    conditions: ['stream_5000_power_difference', 'stream_5000_preview_at_least', 'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current',
       'stream_5000_reading_current', 'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', ...systemConditions],
-    actions: ['stream_5000_preview_power', 'stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
+    actions: ['stream_5000_compare_power', 'stream_5000_preview_power', 'stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
   };
   const previews = app.drivers.filter(d => d.settings?.some(s => s.id === 'local_power_preview'));
   assert.deepEqual(previews.map(d => d.id), ['stream_5000_system']);
@@ -145,6 +145,15 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
   assert.deepEqual(contract(app.flow.conditions.find(card => card.id === 'stream_5000_reserve_at_least').args), [
     aggregate, { type: 'number', name: 'percent', min: 0, max: 100, step: 1 },
   ]);
+  const summaryTags = ['local_watts', 'cloud_watts', 'difference_watts', 'receipt_gap_ms'];
+  for (const [kind, id] of [['triggers','stream_5000_power_disagreement'], ['actions','stream_5000_compare_power']]) {
+    const card = app.flow[kind].find(c => c.id === id);
+    assert.deepEqual(contract(card.args), [aggregate], id);
+    assert.deepEqual(card.tokens.map(t => [t.name,t.type]), summaryTags.map(n => [n,'number']), id);
+    assert.equal(card.advanced, kind === 'actions' ? true : undefined, id);
+  }
+  const difference = app.flow.conditions.find(c => c.id === 'stream_5000_power_difference');
+  assert.deepEqual(contract(difference.args), [aggregate, {type:'number', name:'watts', min:0, max:100000, step:1}]);
   const dropdown = (name, ...ids) => ({ name, type: 'dropdown', values: ids.map(id => ({ id })) });
   const crossing = dropdown('direction', 'above', 'below');
   const level = { name: 'level', type: 'number', min: 0, max: 100, step: 1 };

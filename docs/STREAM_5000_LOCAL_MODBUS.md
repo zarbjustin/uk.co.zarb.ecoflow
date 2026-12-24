@@ -66,9 +66,12 @@ EcoFlow lists [app 6.18.0 or later and system firmware 1.1.7.28 or later](https:
 
 ## Optional live display
 
+See [2.6.0 source selection and energy comparison](STREAM_260_LOCAL_FALLBACK.md)
+for field expiry, recovery and counter checks in the Development candidate.
+
 This feature is off by default. It is separate from the one-off checks and from reserve requests. It requires Homey to discover the battery on the local network. A manual address used for a one-off check is never retained or reused.
 
-1. For an existing **STREAM 5000 Home Battery**, use **Advanced settings → Use local readings in the Energy Flow widget**. The setting is available only on the system device. Save it separately from any reserve request option. The initial verification must succeed. No change to Cloud/Local Connection Mode is needed.
+1. For an existing **STREAM 5000 Home Battery**, use **Advanced settings → Prefer local readings (read only)**. The setting is available only on the system device. Save it separately from any reserve request option. The initial verification must succeed. No change to Cloud/Local Connection Mode is needed.
 2. Select that Home Battery in **STREAM Energy Flow**. The battery value is labelled with its source. When local watts are available the widget shows power in, out or zero. Solar, home load and grid have separate source labels. When comparable, the footer shows the cloud battery reading.
 3. **Repair → Live system readings** shows the source and receipt age of each available value. The app feed is the existing cloud telemetry. Developer API readings come from previous system lookups. Opening this panel reads only the display cache. No login or account repair is necessary.
 4. Turn the Home Battery option off to stop polling and return to the original widget. No re-pair or reset is needed. Homey never changes EcoFlow permissions.
@@ -87,7 +90,7 @@ In 2.1.2, [two new Flow cards](STREAM_212_FLOW_ALERTS.md) can check local reader
 
 A short ES21 comparison showed a small positive local reading alongside a larger positive cloud reading. System grid import minus household load agreed with the reported system flow in the sampled no-solar interval. These readings may share an underlying calculation. There is no independent measurement of stored energy or cell current. Do not apply a fixed offset or assume a constant conversion loss. A four-unit system percentage cannot be reconstructed from just two pack percentages.
 
-The live widget displays local minus cloud only when battery receipts are within ten seconds. It flags opposite signs. The cloud label uses the app's existing threshold, above +5 W for charging or below −5 W for discharging. This describes reported system flow. No new cell-charging claim is made. Direct household load at 40519 failed plausibility checks during the trial, so the live view omits that register entirely. The one-off check still rejects out-of-range replies.
+Repair shows local minus cloud when the battery readings arrived within ten seconds of each other. The widget shows the corresponding cloud reference and flags opposite signs. The cloud label uses the app's existing threshold, above +5 W for charging or below −5 W for discharging. This describes reported system flow. No new cell-charging claim is made. Direct household load at 40519 failed plausibility checks during the trial, so the live view omits that register entirely. The one-off check still rejects out-of-range replies.
 
 ## Compare energy counters
 
@@ -154,7 +157,7 @@ These changes are in the 2.1.1 candidate. Follow the [hardware checklist](STREAM
 ### Two different switches
 
 - EcoFlow controls its own Modbus TCP service under **Third-Party Control**. Its [Modbus setup guide](https://www.ecoflow.com/nl/blog/home-assistant) describes **View only** and **View and control**. View only is sufficient for this integration. The [connection mode](https://www.ecoflow.com/uk/blog/ecoflow-app-local-mode) is separate. Neither the local register catalogue nor the reviewed cloud reference provided a documented permission switch for Homey.
-- Homey's **Use local readings in the Energy Flow widget** starts or stops the existing Home Battery reader. Switching it off cancels an active poll and releases ownership. It cannot disable EcoFlow's network service. No part of this reader sends a Modbus write, including when the battery allows control. A discovery failure cannot tell us which permission the owner chose.
+- Homey's **Prefer local readings (read only)** starts or stops the existing Home Battery reader. Switching it off cancels an active poll and releases ownership. It cannot disable EcoFlow's network service. No part of this reader sends a Modbus write, including when the battery allows control. A discovery failure cannot tell us which permission the owner chose.
 
 ### Recovery and polling
 

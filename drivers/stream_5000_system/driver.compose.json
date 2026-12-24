@@ -119,14 +119,14 @@
       "type": "checkbox",
       "value": false,
       "label": {
-        "en": "Enable read-only local monitoring",
-        "de": "Lokale Überwachung aktivieren (nur Lesen)",
-        "nl": "Lokale metingen inschakelen (alleen lezen)"
+        "en": "Prefer local readings (read only)",
+        "de": "Lokale Messwerte bevorzugen (nur lesen)",
+        "nl": "Voorkeur voor lokale metingen (alleen lezen)"
       },
       "hint": {
-        "en": "Reads the system every 10 seconds for the widget and local status Flows. In EcoFlow use Third-Party Control → Modbus TCP → View only. Keep Cloud mode. Homey Energy and battery operation are unchanged.",
-        "de": "Liest alle 10 Sekunden für das Widget und lokale Status-Flows. In EcoFlow unter Drittanbietersteuerung Modbus TCP mit Lesezugriff nutzen. Cloud-Modus beibehalten. Homey Energy und Batteriebetrieb bleiben unverändert.",
-        "nl": "Leest elke 10 seconden voor de widget en lokale status-Flows. Gebruik in EcoFlow Bediening door derden → Modbus TCP → Alleen bekijken. Houd de cloudmodus aan. Homey Energy en batterijwerking blijven ongewijzigd."
+        "en": "Keep EcoFlow in Cloud Mode. In Third-Party Control, View only is sufficient for Modbus TCP. Homey checks every 10 seconds for the widget and local status Flows. The widget uses fresh cloud readings for missing values. Homey Energy and battery operation stay unchanged.",
+        "de": "EcoFlow im Cloud-Modus lassen. Unter Drittanbietersteuerung genügt Lesezugriff für Modbus TCP. Homey prüft alle 10 Sekunden die Werte für das Widget und lokale Status-Flows. Für fehlende Werte nutzt das Widget aktuelle Cloud-Daten. Homey Energy und Batteriebetrieb bleiben unverändert.",
+        "nl": "Laat EcoFlow in de cloudmodus staan. Bij Bediening door derden is Alleen bekijken voldoende voor Modbus TCP. Homey controleert elke 10 seconden de waarden voor de widget en lokale status-Flows. Bij ontbrekende waarden gebruikt de widget recente cloudgegevens. Homey Energy en de werking van de batterij blijven ongewijzigd."
       }
     },
     {

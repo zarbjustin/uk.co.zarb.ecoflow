@@ -1,0 +1,62 @@
+{
+  "id": "stream_5000_power_disagreement",
+  "title": {
+    "en": "Local and cloud battery readings show opposite directions",
+    "de": "Lokal und in der Cloud weicht die Leistungsrichtung ab",
+    "nl": "Lokale en cloudmetingen tonen tegengestelde stroomrichtingen"
+  },
+  "hint": {
+    "en": "Requires two consecutive pairs of fresh readings, each received less than five seconds apart. Both power levels must exceed 5 W in magnitude. Diagnostic only.",
+    "de": "Zwei aufeinanderfolgende Messpaare mit jeweils weniger als fünf Sekunden Abstand und Beträgen über 5 W sind erforderlich. Nur zur Diagnose.",
+    "nl": "Twee opeenvolgende meetparen, elk met minder dan vijf seconden verschil. Beide vermogens moeten in absolute waarde boven 5 W liggen. Alleen voor diagnose."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "local_watts",
+      "type": "number",
+      "title": {
+        "en": "Local battery power (W)",
+        "de": "Lokale Batterieleistung (W)",
+        "nl": "Lokaal batterijvermogen (W)"
+      },
+      "example": 100
+    },
+    {
+      "name": "cloud_watts",
+      "type": "number",
+      "title": {
+        "en": "Cloud battery power (W)",
+        "de": "Cloud-Batterieleistung (W)",
+        "nl": "Batterijvermogen via de cloud (W)"
+      },
+      "example": -80
+    },
+    {
+      "name": "difference_watts",
+      "type": "number",
+      "title": {
+        "en": "Local minus cloud (W)",
+        "de": "Lokal minus Cloud (W)",
+        "nl": "Lokaal min cloud (W)"
+      },
+      "example": 180
+    },
+    {
+      "name": "receipt_gap_ms",
+      "type": "number",
+      "title": {
+        "en": "Time between readings (ms)",
+        "de": "Zeit zwischen Messungen (ms)",
+        "nl": "Tijd tussen metingen (ms)"
+      },
+      "example": 1200
+    }
+  ]
+}

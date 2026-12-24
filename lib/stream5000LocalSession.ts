@@ -10,13 +10,14 @@ import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
 } from './stream5000LocalMonitor';
 import { STREAM_5000_UNIT_DRIVER_IDS } from './stream5000Models';
+import type { Totals } from './stream5000Continuity';
 import type { Report } from './stream5000Monitoring';
 
 const storeKey = 'localMonitorBindingV1';
 export const settingKey = 'local_monitoring_enabled';
 type Battery = { getData(): { sn: string } };
 type Owner = Pick<Homey.Device, 'homey' | 'getSetting' | 'getStoreValue' | 'setStoreValue'> & Battery
-  & { getComparisonReadings(): Report };
+  & { getComparisonReadings(): Report; localComparisonTotals?(): Totals | undefined };
 
 function cloud(device: Owner) {
   try {
@@ -220,7 +221,7 @@ export class LocalSession {
         return;
       }
       if (monitor.reading) return;
-      monitor.tick().catch(() => monitor.stop()).then(() => {
+      monitor.tick(() => device.localComparisonTotals?.()).catch(() => monitor.stop()).then(() => {
         if (this.monitor === monitor) this.onPoll?.();
       }).catch(() => {});
     };
@@ -325,7 +326,11 @@ export class LocalSession {
     return this.device.getSetting(settingKey) === true && this.monitor?.current(key) === true;
   }
 
-  snapshot() {
+  batteryPoint() {
+    return this.device.getSetting(settingKey) === true ? this.monitor?.batteryPoint() : undefined;
+  }
+
+  snapshot(withExpiry = false) {
     if (this.device.getSetting(settingKey) !== true) return null;
     if (!this.monitor) return monitoringView({}, {}, undefined, this.timer ? 'waiting' : 'scope', Date.now());
     let app: Report = {};
@@ -334,6 +339,10 @@ export class LocalSession {
     } catch { /* Keep valid local fields. */ }
     const solar = generation(this.device);
     const pv = solar && { systemPvW: { value: solar.watts, receivedAt: solar.receivedAt } };
-    return this.monitor.view(app, cloud(this.device)?.fields, pv);
+    const view = this.monitor.view(app, cloud(this.device)?.fields, pv, withExpiry);
+    return {
+      ...view,
+      widgetPreference: this.device.getSetting('local_widget_cloud_only') === true ? 'cloudOnly' : 'preferLocal',
+    };
   }
 }

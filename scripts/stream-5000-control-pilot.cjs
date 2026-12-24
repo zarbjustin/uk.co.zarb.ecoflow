@@ -162,6 +162,10 @@ class Pilot {
     return this.#issue('target', target, 'staged', now);
   }
 
+  queued(ticket) {
+    return !!this.#pending && !this.#pending.sent && this.#pending.ticket === ticket;
+  }
+
   // A queued frame can still be cancelled. Once handed to the simulated
   // channel, delivery may take effect even if the caller cancels immediately.
   take(operation, now, observation) {

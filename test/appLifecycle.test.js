@@ -130,7 +130,7 @@ test('5000 read-only conditions route to fresh device observations, not a contro
     'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', 'stream_5000_reading_current',
     'stream_5000_system_source', 'stream_5000_system_activity', 'stream_5000_system_soc',
     'coordination_readings_current', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_circuit_power_sustained',
-    'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'stream_5000_preview_at_least']);
+    'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'stream_5000_preview_at_least', 'stream_5000_power_difference']);
   const device = {
     systemFeedInLimitEnabled: async () => false,
     systemReserveAtLeast: async percent => percent === 0,
@@ -500,11 +500,29 @@ test('each new read-only system and Solar card routes the exact filter and opaqu
   }
   for (const [expected, id] of Object.entries({
     soc: 'stream_5000_soc_crossed', activity: 'stream_5000_activity_changed',
-    freshness: 'stream_5000_freshness_changed', local: 'stream_5000_local_changed',
+    freshness: 'stream_5000_freshness_changed', local: 'stream_5000_local_changed', disagreement: 'stream_5000_power_disagreement',
     solar: 'stream_solar_tracking_lost',
   })) {
     assert.ok(await triggers.get(id)({ device, expected }, state));
     assert.equal(await triggers.get(id)({ device, expected }, {}), false);
   }
+  await app.onUninit();
+});
+
+test('comparison cards pass cached numbers through without issuing a request', async () => {
+  const { app } = harness();
+  const actions = new Map();
+  const conditions = new Map();
+  app.homey.flow = {
+    getActionCard: id => ({ registerRunListener: fn => actions.set(id, fn) }),
+    getConditionCard: id => ({ registerRunListener: fn => conditions.set(id, fn) }),
+  };
+  await app.onInit();
+  const tags = { local_watts: 0, cloud_watts: -20, difference_watts: 20, receipt_gap_ms: 10 };
+  const device = { compareBatteryPower: () => tags, batteryDifferenceAbove: watts => watts === 19 };
+  assert.deepEqual(await actions.get('stream_5000_compare_power')({ device }), tags);
+  assert.equal(await conditions.get('stream_5000_power_difference')({ device, watts: 19 }), true);
+  device.compareBatteryPower = () => { throw Error('missing'); };
+  await assert.rejects(actions.get('stream_5000_compare_power')({ device }), /missing/);
   await app.onUninit();
 });

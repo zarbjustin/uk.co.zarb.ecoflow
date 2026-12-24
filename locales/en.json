@@ -61,7 +61,15 @@
     "windowHold": "Charging and recovery must finish before midnight in this example.",
     "crossMidnight": "Crosses midnight",
     "relinkDetail": "The linked units changed. Check which system is in control.",
-    "retainedDetail": "The old target is still set. Handback is unconfirmed."
+    "retainedDetail": "The old target is still set. Handback is unconfirmed.",
+    "caseCancel": "Cancel a reduction",
+    "caseCorrupt": "Incomplete stop",
+    "caseBusy": "New battery task",
+    "caseLate": "Reply cut short",
+    "caseCancelDetail": "The queued change was cancelled. The simulated stop used the last confirmed power.",
+    "caseCorruptDetail": "The stop request was incomplete. The simulator rejected it. The battery may still be active.",
+    "caseBusyDetail": "Another task started. The stop was sent, but the return to EcoFlow could not be confirmed.",
+    "caseLateDetail": "The connection failed during the stop reply. A partial reply cannot confirm a stop."
   },
   "power_preview": {
     "title": "Preview a battery plan",
@@ -1038,7 +1046,22 @@
     "fallback": "Using cloud readings where available",
     "partial": "Local and cloud readings",
     "ago": "seconds ago",
-    "delayed": "Local readings delayed"
+    "delayed": "Local readings delayed",
+    "preferLocal": "Widget prefers local readings and uses the cloud when needed",
+    "cloudOnly": "Widget uses cloud readings only",
+    "attempts": "Local checks",
+    "recoveries": "Local connection recoveries",
+    "retry": "Next local retry in",
+    "checking": "Checking local connection",
+    "energyTitle": "Battery energy comparison this session",
+    "energyHint": "Compare local estimates with Homey counter changes over similar intervals. Unmatched estimates stay separate. Nothing is added to Homey Energy.",
+    "pairedLocal": "Local estimate",
+    "pairedHomey": "Homey counter change",
+    "unpaired": "Local estimate without a matching interval",
+    "inOut": "In / out",
+    "breaks": "Breaks in local readings",
+    "pairMissing": "Two fresh readings are required. Check local monitoring and the EcoFlow app connection.",
+    "thresholdInvalid": "Enter a whole number from 0 to 100,000 W."
   },
   "local_support": {
     "title": "Check local Modbus support",

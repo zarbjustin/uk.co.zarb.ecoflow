@@ -220,9 +220,15 @@ test('live comparison reads the cache only while opened and reports receipt skew
             if (window.calls.length === 1) return null;
             if (window.calls.length === 4) return {
               validMs: 14000, status: 'unavailable', contactAge: 42, source: 'remote',
+              widgetPreference: 'cloudOnly', health: { attempts: 15, recoveries: 1, retryInSec: 20 },
+              reference: { value: 0, ageSec: 7, source: 'app' }, reportedState: 'idle',
               readings: { systemBatteryW: { value: 0, ageSec: 7, source: 'app' } },
             };
-            return { validMs: 18000, status: 'ready', contactAge: 2, source: 'mixed', readings: {
+            return { validMs: 18000, status: 'ready', contactAge: 2, source: 'mixed',
+              widgetPreference: 'preferLocal', health: { attempts: 14, recoveries: 1, checking: false },
+              continuity: { pairedMs: 10000, homeyMs: 9000, unmatchedMs: 0, breaks: 1,
+                localInWh: 0, localOutWh: 1, homeyInWh: 0, homeyOutWh: 2 },
+              readings: {
               systemSoc: { value: 0, ageSec: 2, source: 'local' },
               systemBatteryW: { value: 6, ageSec: 2, source: 'local' } },
             reference: { value: 33, ageSec: 0, source: 'app' }, reportedState: 'charging',
@@ -245,6 +251,11 @@ test('live comparison reads the cache only while opened and reports receipt skew
       assert.ok(display.includes(t.widgets.common.charging));
       assert.ok(display.includes(t.local_monitor.last + ' 2 ' + t.local_monitor.ago));
       assert.ok(display.includes(t.local_monitor.partial));
+      for (const label of ['preferLocal','attempts','recoveries','energyHint','inOut','unpaired']) {
+        assert.ok(display.includes(t.local_monitor[label]));
+      }
+      assert.match(display, /0 \/ 1 Wh · 10 s/);
+      assert.match(display, /0 \/ 2 Wh · 9 s/);
       assert.doesNotMatch(display,/undefined|NaN|local_monitor\.|SYNTHETIC/);
       assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth));
       await toggle.click();
@@ -255,6 +266,10 @@ test('live comparison reads the cache only while opened and reports receipt skew
       await panel.getByText(t.local_monitor.fallback, { exact: false }).waitFor({timeout: 2000});
       const fallback = await panel.innerText();
       assert.ok(fallback.includes(t.local_monitor.delayed));
+      assert.ok(fallback.includes(t.local_monitor.cloudOnly));
+      assert.ok(fallback.includes(t.local_monitor.retry + ' 20 s'));
+      assert.ok(fallback.includes(t.widgets.common.idle));
+      assert.equal(fallback.match(/0 W/g)?.length, 1);
       assert.ok(fallback.includes(t.local_monitor.last + ' 42 ' + t.local_monitor.ago));
       assert.match(fallback, /0 W .* 7 s/);
       assert.ok(await panel.evaluate(e => e.scrollWidth <= e.clientWidth));

@@ -21,7 +21,7 @@
     }
     .head { display: flex; align-items: center; justify-content: space-between; }
     .title { font-size: 13px; font-weight: 600; color: #cfe0ec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .soc { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
+    .soc { flex-shrink: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; }
     .soc .dot { width: 9px; height: 9px; border-radius: 50%; background: #38C172; }
     .flowline {
       display: grid;
@@ -129,62 +129,75 @@
           if (!d || !d.ok || d.available === false) return unavailable(d && d.reason);
           clearTimeout(expiry);
           expiry = null;
-          const live = d.localView;
-          if (live) {
-            const elapsed = Date.now() - started;
-            if (!Number.isFinite(live.validMs) || elapsed < 0 || live.validMs <= elapsed) return unavailable('unavailable');
+          if (!d.localView) return render(d, 0);
+          const readings = [d, ...(d.later || [])];
+          function display(minimum) {
+            if (stopped) return;
+            if (selected !== selection()) return unavailable('select_device');
+            const age = Date.now() - started;
+            if (age < 0) return unavailable('unavailable');
+            const elapsed = Math.max(minimum, age);
+            const frame = readings.find(row => Number.isFinite(row.localView?.validMs) && row.localView.validMs > elapsed);
+            if (!frame) return unavailable('unavailable');
+            render({ ...frame, name: d.name }, elapsed);
+            const until = frame.localView.validMs;
             expiry = setTimeout(function () {
               expiry = null;
-              unavailable('unavailable');
+              display(until);
               scheduledRefresh();
-            }, live.validMs - elapsed);
+            }, until - elapsed);
           }
-          set('title', d.name || 'STREAM');
-
-          // Grid: positive = importing, negative = exporting.
-          set('grid', fmtPower(d.grid == null ? null : Math.abs(d.grid)));
-          set('gridSub', d.grid < -5 ? tr('widgets.flow.exporting') : (d.grid > 5 ? tr('widgets.flow.importing') : ''));
-
-          const source = (value, direct) => live && value != null
-            ? tr(direct ? 'local_monitor.local' : 'local_monitor.remote') : '';
-          set('flowSolarSource', source(d.solar, live && live.solarLocal));
-          set('flowHomeSource', source(d.home, false));
-          set('flowGridSource', source(d.grid, live && live.gridLocal));
-          set('flowSolar', fmtPower(d.solar));
-          set('solarArrow', d.solar > 0 ? '→' : '');
-          set('flowHome', fmtPower(d.home));
-          set('flowGrid', fmtPower(d.grid == null ? null : Math.abs(d.grid)));
-          // Grid arrow points in the real direction of power: import (positive)
-          // flows Grid -> Home (left), export (negative) flows Home -> Grid (right).
-          set('gridArrow', d.grid == null ? '' : (d.grid < -5 ? '→' : (d.grid > 5 ? '←' : '↔')));
-
-          // Battery power magnitude + state.
-          set('battery', fmtPower(d.battery == null ? null : Math.abs(d.battery)));
-          const stateLabel = ['charging', 'discharging', 'idle'].includes(d.state) ? tr('widgets.common.' + d.state) : '';
-          const direction = d.battery > 0 ? 'input' : d.battery < 0 ? 'output' : 'zero';
-          const label = live && live.batteryLocal ? tr('local_monitor.' + direction) : stateLabel;
-          const origin = source(d.battery, live && live.batteryLocal);
-          set('batterySub', [origin, label].filter(Boolean).join(' · '));
-
-          // SoC badge.
-          set('soc', d.soc == null ? '—' : Math.round(d.soc) + '%');
-          const dot = document.getElementById('socDot');
-          dot.style.background = d.state === 'discharging' ? '#F5A623' : (d.state === 'charging' ? '#38C172' : '#9bb3c4');
-
-          const detail = d.monitoringTrial ? tr('widgets.common.trial_scope')
-            : d.solarToday == null ? '' : tr('widgets.flow.solar_today') + ' ' + d.solarToday.toFixed(2) + ' kWh';
-          const age = d.battery == null ? tr('widgets.common.waiting')
-            : d.powerAgeSec == null ? '' : tr('widgets.common.power_age') + ' ' + d.powerAgeSec + ' s';
-          const compare = live && live.referenceW != null
-            ? tr('local_monitor.remote') + ' ' + (live.referenceW > 0 ? '+' : '') + fmtPower(live.referenceW) : '';
-          const info = live ? (compare ? [tr('local_monitor.battery'), compare] : [tr('local_monitor.' + live.source), age]) : [age, detail];
-          set('foot', info.filter(Boolean).join(' · '));
-
-          document.querySelector('.card').classList.toggle('muted', false);
+          display(0);
         } catch (e) {
           if (stopped || requestGeneration !== generation) return;
           unavailable();
         }
+      }
+
+      function render(d, elapsed) {
+        const live = d.localView;
+        set('title', d.name || 'STREAM');
+
+        // Grid: positive = importing, negative = exporting.
+        set('grid', fmtPower(d.grid == null ? null : Math.abs(d.grid)));
+        set('gridSub', d.grid < -5 ? tr('widgets.flow.exporting') : (d.grid > 5 ? tr('widgets.flow.importing') : ''));
+
+        const source = (value, direct) => live && value != null
+          ? tr(direct ? 'local_monitor.local' : 'local_monitor.remote') : '';
+        set('flowSolarSource', source(d.solar, live && live.solarLocal));
+        set('flowHomeSource', source(d.home, false));
+        set('flowGridSource', source(d.grid, live && live.gridLocal));
+        set('flowSolar', fmtPower(d.solar));
+        set('solarArrow', d.solar > 0 ? '→' : '');
+        set('flowHome', fmtPower(d.home));
+        set('flowGrid', fmtPower(d.grid == null ? null : Math.abs(d.grid)));
+        // Grid arrow points in the real direction of power: import (positive)
+        // flows Grid -> Home (left), export (negative) flows Home -> Grid (right).
+        set('gridArrow', d.grid == null ? '' : (d.grid < -5 ? '→' : (d.grid > 5 ? '←' : '↔')));
+
+        // Battery power magnitude + state.
+        set('battery', fmtPower(d.battery == null ? null : Math.abs(d.battery)));
+        const stateLabel = ['charging', 'discharging', 'idle'].includes(d.state) ? tr('widgets.common.' + d.state) : '';
+        const direction = d.battery > 0 ? 'input' : d.battery < 0 ? 'output' : 'zero';
+        const label = live && live.batteryLocal ? tr('local_monitor.' + direction) : stateLabel;
+        const origin = source(d.battery, live && live.batteryLocal);
+        set('batterySub', [origin, label].filter(Boolean).join(' · '));
+
+        // SoC badge.
+        set('soc', d.soc == null ? '—' : [Math.round(d.soc) + '%', source(d.soc, live && live.socLocal)].filter(Boolean).join(' · '));
+        const dot = document.getElementById('socDot');
+        dot.style.background = d.state === 'discharging' ? '#F5A623' : (d.state === 'charging' ? '#38C172' : '#9bb3c4');
+
+        const detail = d.monitoringTrial ? tr('widgets.common.trial_scope')
+          : d.solarToday == null ? '' : tr('widgets.flow.solar_today') + ' ' + d.solarToday.toFixed(2) + ' kWh';
+        const age = d.battery == null ? tr('widgets.common.waiting')
+          : d.powerAgeSec == null ? '' : tr('widgets.common.power_age') + ' ' + (d.powerAgeSec + Math.floor(elapsed / 1000)) + ' s';
+        const compare = live && live.referenceW != null
+          ? tr('local_monitor.remote') + ' ' + (live.referenceW > 0 ? '+' : '') + fmtPower(live.referenceW) : '';
+        const info = live ? (compare ? [tr(live.opposite ? 'local_monitor.opposite' : 'local_monitor.battery'), compare] : [tr('local_monitor.' + live.source), age]) : [age, detail];
+        set('foot', info.filter(Boolean).join(' · '));
+
+        document.querySelector('.card').classList.toggle('muted', false);
       }
 
       // A missing bridge reply must not hold the refresh lock forever. Ignore
@@ -196,6 +209,8 @@
       let timer = null;
       let expiry = null;
       function unavailable(reason) {
+        clearTimeout(expiry);
+        expiry = null;
         let key = 'widgets.common.data_unavailable';
         if (reason === 'no_device') key = 'widgets.common.pair_home_battery';
         if (reason === 'original_required') key = 'widgets.common.original_required';

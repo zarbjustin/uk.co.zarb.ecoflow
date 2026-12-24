@@ -529,3 +529,129 @@ test('a response with only unusable fields never renews successful contact or en
   assert.equal(monitor.current(), false);
   assert.equal(monitor.view({}).validMs, 0);
 });
+
+test('independent deadlines allow a fresh fallback and never promote a future or invalid observation', () => {
+  const v = monitoringView({ ...power(0, 19000), systemSoc: at(0), systemPvW: at(90, -1), systemLoadW: at(9) },
+    { ...power(-10, 26000), systemGridW: at(0), systemLoadW: at(600, 29600) },
+    { ...power(50), systemPvW: at(15) }, 'ready', now, undefined, true);
+  assert.deepEqual([v, ...v.later].map(row => row.validMs), [400, 1000, 4000, 20000, 30000]);
+  assert.equal(v.later[0].readings.systemLoadW, undefined);
+  assert.equal(v.later[0].readings.systemBatteryW.value, 0);
+  assert.equal(v.later[1].readings.systemBatteryW.value, -10);
+  assert.equal(v.later[1].reportedState, 'discharging');
+  assert.equal(v.later[2].readings.systemBatteryW.value, 50);
+  assert.equal(v.later[2].source, 'mixed');
+  assert.equal(v.later[3].source, 'remote');
+  for (const frame of [v, ...v.later]) {
+    assert.equal(frame.readings.systemGridW.value, 0);
+    assert.equal(frame.readings.systemPvW.value, 15);
+  }
+});
+
+test('one study per verified poll, recovery after backoff and no stale energy on scope change', async () => {
+  let clock = now, attempts = 0, snapshots = 0;
+  const monitor = new LocalMonitor(pin('system'), async () => {
+    attempts++;
+    if (attempts === 3) throw Error('discovery');
+    return { fields: { systemBatteryW: {value:360, receivedAt:clock} }, groupKey: attempts < 6 ? 'system' : 'changed' };
+  }, pin, () => clock);
+  const tick = async ms => {
+    clock += ms;
+    await monitor.tick(() => {
+      snapshots++;
+      return {generation: 1, lastAt: clock, chargedWh: (clock-now)/10000, dischargedWh:0,
+        failures:0, gaps:0, skipped:0, coveredMs:clock-now};
+    });
+    return monitor.view({systemBatteryW:{value:0,receivedAt:clock}});
+  };
+  await tick(0);
+  const running = await tick(10000);
+  for (let i=0;i<10;i++) assert.deepEqual(monitor.view({}).continuity, running.continuity);
+  assert.equal(snapshots, 2);
+  const outage = await tick(10000);
+  assert.equal(outage.source, 'remote');
+  assert.equal(outage.readings.systemBatteryW.value, 0);
+  assert.equal(outage.health.retryInSec,20);
+  assert.equal(outage.continuity.breaks,1);
+  assert.equal((await tick(10000)).health.retryInSec,10);
+  assert.equal(snapshots, 3);
+  const recovered = await tick(10000);
+  assert.equal(recovered.health.recoveries,1);
+  assert.equal(recovered.continuity.pairedMs,10000);
+  const settled = await tick(10000);
+  assert.equal(settled.continuity.homeyInWh,2);
+  assert.equal(settled.continuity.localInWh,2);
+  const blocked = await tick(10000);
+  assert.equal(blocked.status,'scope');
+  assert.equal(blocked.validMs,0);
+  assert.equal(blocked.continuity,undefined);
+  assert.equal(snapshots,5);
+});
+
+test('a suspended local poller returns without bridging the break or merging cloud energy', async () => {
+  let clock = now;
+  const monitor = new LocalMonitor(pin('system'), async () => ({
+    fields: {systemBatteryW:{value:360, receivedAt:clock}}, groupKey:'system',
+  }), pin, () => clock);
+  await monitor.tick();
+  clock += 20000;
+  assert.equal(monitor.view({systemBatteryW:{value:0,receivedAt:clock}}).source, 'remote');
+  assert.equal(monitor.current('systemBatteryW'), false);
+  await monitor.tick();
+  const after = monitor.view({});
+  assert.equal(after.health.recoveries, 1);
+  assert.equal(after.continuity.breaks, 1);
+  assert.equal(after.continuity.unmatchedMs, 0);
+  assert.equal(after.source,'local');
+});
+
+test('48 simulated hours keep separate Wh totals through dropouts and retries', async () => {
+  const start = 100000;
+  const outages = new Set([2160, 4320, 8640, 12960]);
+  let clock = start, attempts = 0, chargedWh = 0, dischargedWh = 0;
+  let i = 0;
+  const reader = async () => {
+    attempts++;
+    if (outages.has(i)) throw Error('discovery');
+    const watts = i % 12 < 6 ? 360 : -360;
+    return { fields: { systemBatteryW: { value: watts, receivedAt: clock } }, groupKey: 'test' };
+  };
+  const monitor = new LocalMonitor(pin('test'), reader, pin, () => clock);
+  const energy = () => ({
+    chargedWh, dischargedWh, generation: 1, gaps: 0, skipped: 0, failures: 0,
+    coveredMs: clock - start, lastAt: clock,
+  });
+  for (; i <= 17280; i++) {
+    clock = start + i * 10000;
+    // An independent reference keeps advancing, even on ticks skipped by the local reader.
+    if (i > 0) {
+      if (Math.floor((clock - start) / 60000) % 2 === 0) chargedWh++;
+      else dischargedWh++;
+    }
+    await monitor.tick(energy);
+    const inGap = outages.has(i) || outages.has(i - 1);
+    assert.equal(monitor.current('systemBatteryW'), !inGap);
+    if (inGap) {
+      assert.equal(monitor.batteryPoint(), undefined);
+      const cloud = { systemBatteryW: { value: 360, receivedAt: clock } };
+      assert.equal(monitor.view(cloud).source, 'remote');
+    }
+  }
+  const v = monitor.view({});
+  assert.equal(attempts, 17277);
+  assert.equal(v.health.attempts, attempts);
+  assert.equal(v.health.recoveries, 4);
+  assert.deepEqual([chargedWh, dischargedWh], [8640,8640]);
+  // Each failure breaks three 10 s intervals (failure, backoff, new baseline).
+  // These four outages all start in the charging half of a two-minute block.
+  assert.equal(v.continuity.localInWh, 8628);
+  assert.equal(v.continuity.localOutWh, 8640);
+  assert.equal(v.continuity.homeyInWh, 8628);
+  assert.equal(v.continuity.homeyOutWh, 8640);
+  assert.equal(v.continuity.pairedMs, 172680000);
+  assert.equal(v.continuity.homeyMs, 172680000);
+  assert.equal(v.continuity.unmatchedMs, 0);
+  assert.equal(v.continuity.breaks, 4);
+  monitor.stop();
+  assert.equal(monitor.batteryPoint(), undefined);
+});

@@ -1,0 +1,37 @@
+{
+  "id": "stream_5000_power_difference",
+  "title": {
+    "en": "Battery power readings differ by more than a threshold",
+    "de": "Differenz der Batterieleistung über einem Grenzwert",
+    "nl": "Verschil in batterijvermogen boven een grens"
+  },
+  "hint": {
+    "en": "Uses the latest local and EcoFlow app readings from this Home Battery. Requires local monitoring and readings received less than five seconds apart. No device command is sent.",
+    "de": "Vergleicht lokale Messwerte und EcoFlow-App-Werte dieses Heimspeichers. Die lokale Überwachung muss aktiv sein. Der Empfang darf weniger als fünf Sekunden auseinanderliegen. Kein Steuerbefehl.",
+    "nl": "Vergelijkt recente lokale metingen en metingen uit de EcoFlow-app van deze thuisbatterij. Lokale monitoring moet aanstaan. De metingen moeten minder dan vijf seconden na elkaar zijn ontvangen. Geen apparaatopdracht."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "watts",
+      "type": "number",
+      "title": {
+        "en": "Difference in watts",
+        "de": "Abweichung in Watt",
+        "nl": "Verschil in watt"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Local and cloud battery power differ by more than [[watts]] W",
+    "de": "Lokale und Cloud-Batterieleistung weichen um mehr als [[watts]] W ab",
+    "nl": "Het lokale vermogen en het cloudvermogen verschillen meer dan [[watts]] W"
+  }
+}

@@ -14,6 +14,10 @@ test('release check rejects accidental Energy, actions, public routes, permissio
   for (const mutate of [
     value => { value.app.drivers.find(driver => driver.id === 'smartmeter_dual_ct_preview').energy = { cumulative: true }; },
     value => { value.app.drivers.find(d => d.id === 'stream_5000_system').settings.find(s => s.id === 'local_power_preview').value = true; },
+    value => { value.app.flow.actions.find(c => c.id === 'stream_5000_compare_power').args.push({ type: 'number', name: 'charge' }); },
+    value => { value.app.flow.triggers.find(c => c.id === 'stream_5000_power_disagreement').args[0].filter += '|stream_5000_unit'; },
+    value => { value.app.flow.conditions.find(c => c.id === 'stream_5000_power_difference').args[1].min = -1; },
+    value => { value.app.flow.actions.push({ id: 'stream_5000_modbus_charge' }); },
     value => { value.app.flow.actions.find(c => c.id === 'stream_5000_preview_power').args[2].max = 501; },
     value => { value.app.flow.actions.find(c => c.id === 'stream_5000_preview_power').args[0].filter += '|stream_5000_unit'; },
     value => { value.app.flow.actions.push({ id: 'coordination_force_charge' }); },

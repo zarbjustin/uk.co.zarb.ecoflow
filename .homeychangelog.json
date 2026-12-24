@@ -1,4 +1,19 @@
 {
+  "2.7.1": {
+    "en": "The STREAM 5000 Home Battery now checks for opposite power readings whichever source reports first. Repeated cloud updates count only once per local reading. Modbus stays read-only.",
+    "de": "Die STREAM 5000 Home Battery erkennt gegensätzliche Leistungsrichtungen unabhängig davon, welcher Messwert zuerst eintrifft. Mehrere Cloud-Meldungen zählen pro lokalem Messwert nur einmal. Modbus bleibt auf Lesezugriff beschränkt.",
+    "nl": "De STREAM 5000 Home Battery herkent tegengestelde stroomrichtingen ongeacht welke meting het eerst binnenkomt. Meerdere cloudmeldingen tellen maar één keer per lokale meting. Modbus blijft alleen-lezen."
+  },
+  "2.7.0": {
+    "en": "Compare local and cloud battery readings in Flows. Try interrupted stops and conflicting schedules in Repair using simulated data. Modbus remains read-only.",
+    "de": "Lokale Batteriewerte und Cloud-Werte in Flows vergleichen. Unter Reparatur lassen sich unterbrochene Stopps und Terminkonflikte simulieren. Modbus bleibt auf Lesezugriff beschränkt.",
+    "nl": "Vergelijk lokale batterijmetingen met de cloud in Flows. Oefen met onderbroken stops en conflicterende tijdschema’s in Repareren. Modbus blijft alleen-lezen."
+  },
+  "2.6.0": {
+    "en": "The STREAM 5000 Energy Flow widget shows which readings come from the battery or the cloud. Check local recovery and compare energy in Repair without changing your counters.",
+    "de": "Das Energiefluss-Widget zeigt die Quelle der STREAM 5000-Messwerte an. Unter Reparatur lassen sich die lokale Verbindung und die Energiewerte prüfen. Zähler bleiben unverändert.",
+    "nl": "De energiestroomwidget toont de bron van de STREAM 5000-metingen. Controleer de lokale verbinding en vergelijk de energiewaarden via Repareren. Je tellers blijven ongewijzigd."
+  },
   "2.5.1": {
     "en": "After a change to a linked STREAM 5000 system, local checks verify the main battery again and discard uncertain readings. Modbus remains read-only.",
     "de": "Nach Änderungen im verknüpften STREAM 5000-System wird die Hauptbatterie erneut geprüft. Unsichere Messwerte werden verworfen. Modbus bleibt auf Lesezugriff beschränkt.",

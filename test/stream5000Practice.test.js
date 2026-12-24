@@ -97,9 +97,11 @@ test('practice is isolated from live readings, account Repair, settings and Flow
             if(direction==='charge') await action('stop');
             else await page.clock.fastForward(60001);
             assert.equal(await status(),text.pending);
-            assert.equal(await panel.locator('li').last().innerText(),direction==='charge'?text.manual:option==='level'?text.levelStop:text.expired);
+            assert.equal(await panel.locator('li').last().innerText(),direction==='charge'?text.manual:({level:text.levelStop,busy:text.caseBusy,cancel:text.caseCancel}[option] || text.expired));
             await action('verify');
-            assert.equal(await status(),['normal','reduce','level','window'].includes(option)?text.confirmed:text.unknown);
+            const detail = {cancel:'caseCancelDetail',busy:'caseBusyDetail',incomplete:'caseCorruptDetail',fragment:'caseLateDetail'}[option];
+            if (detail) assert.equal(await panel.locator('li').last().innerText(), text[detail]);
+            assert.equal(await status(),['normal','reduce','level','window','cancel'].includes(option)?text.confirmed:text.unknown);
           }
           assert.doesNotMatch(await panel.innerText(),/undefined|NaN|power_practice\./);
           assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));

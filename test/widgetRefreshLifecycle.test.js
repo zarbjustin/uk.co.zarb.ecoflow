@@ -237,3 +237,68 @@ for (const id of ['stream_system_health', 'stream_energy_summary']) {
     h.listeners.pagehide();
   });
 }
+
+test('live widget changes only expired values, labels SOC and cancels queued fallback on a failed refresh', async () => {
+  const h = harness('stream_flow');
+  const text = id => h.elements.get(id).textContent;
+  const localView = { source: 'mixed', batteryLocal: true, socLocal: true, opposite: true, validMs: 2000, referenceW: -30 };
+  const after = { battery: 0, soc: 0, state: 'idle', localView: { source: 'mixed', socLocal: true, validMs: 12000 } };
+  h.requests[0].resolve({ ...response('System'), battery: 10, soc: 0, localView, later: [after] });
+  await flush();
+  assert.match(text('foot'), /opposite/);
+  assert.equal(text('soc'), '0% · local_monitor.local');
+  h.timeout();
+  assert.equal(text('title'), 'System');
+  assert.equal(text('soc'), '0% · local_monitor.local');
+  assert.equal(text('battery'), '0 W');
+  assert.equal(text('batterySub'), 'local_monitor.remote · widgets.common.idle');
+  assert.doesNotMatch(text('foot'), /opposite/);
+  assert.equal(h.requests.length, 2);
+  h.requests[1].reject(Error('unavailable'));
+  await flush();
+  assert.equal(text('battery'), '—');
+  assert.equal([...h.timers.values()].filter(t => !t.interval).length, 0);
+  h.listeners.pagehide();
+});
+
+test('selection change during a local deadline cannot show the previous household fallback', async () => {
+  const h = harness('stream_flow');
+  h.requests[0].resolve({ ...response('Old'), battery: 40, localView: {validMs:4000, source:'local', batteryLocal:true},
+    later: [{battery: 80, localView:{validMs:9000, source:'remote'}}] });
+  await flush();
+  h.select(['new']);
+  h.timeout();
+  assert.equal(h.elements.get('battery').textContent,'—');
+  assert.match(h.requests[1].url,/new/);
+  h.listeners.pagehide();
+});
+
+test('live diagram labels all five sources and opposite directions on narrow dashboards', async () => {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch();
+  try {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'widgets/stream_flow/public/index.html'), 'utf8');
+    for (const lang of ['en', 'nl', 'de']) {
+      const page = await browser.newPage({ viewport: { width: 280, height: 226 } });
+      const messages = require('../locales/' + lang + '.json');
+      await page.setContent(html);
+      await page.evaluate(copy => {
+        const translate = key => key.split('.').reduce((obj, part) => obj[part], copy);
+        for (const label of document.querySelectorAll('[data-i18n]')) label.textContent = translate(label.dataset.i18n);
+        window.onHomeyReady({ __: translate, getSettings: () => ({}), getDeviceIds: () => ['paired'], ready() {},
+          api: async () => ({ ok: true, name: 'STREAM 5000 Home Battery', soc: 100, battery: -2600, solar: 0,
+            grid: -19000, home: 8000, powerAgeSec: 9, localView: {source: 'mixed', batteryLocal: true,
+              socLocal: true, gridLocal: false, solarLocal: true, opposite: true, referenceW: 10000, validMs: 12000} }) });
+      }, messages);
+      const labels = messages.local_monitor;
+      assert.equal(await page.locator('#soc').innerText(), '100% · ' + labels.local);
+      assert.equal(await page.locator('#batterySub').innerText(), labels.local + ' · ' + labels.output);
+      assert.equal(await page.locator('#flowSolarSource').innerText(), labels.local);
+      assert.equal(await page.locator('#flowGridSource').innerText(), labels.remote);
+      assert.equal(await page.locator('#flowHomeSource').innerText(), labels.remote);
+      assert.ok((await page.locator('#foot').innerText()).includes(labels.opposite));
+      assert.ok(await page.locator('.card').evaluate(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight));
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

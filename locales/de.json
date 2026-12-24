@@ -61,7 +61,15 @@
     "windowHold": "Laden und Rückgabe der Steuerung müssen in diesem Beispiel vor Mitternacht enden.",
     "crossMidnight": "Über Mitternacht",
     "relinkDetail": "Die verbundenen Geräte haben sich geändert. Prüfe, wer die Batterie steuert.",
-    "retainedDetail": "Der alte Sollwert ist weiterhin eingestellt. Übergabe nicht bestätigt."
+    "retainedDetail": "Der alte Sollwert ist weiterhin eingestellt. Übergabe nicht bestätigt.",
+    "caseCancel": "Senkung abbrechen",
+    "caseCorrupt": "Stopp unvollständig",
+    "caseBusy": "Neuer Zeitplan",
+    "caseLate": "Antwort abgebrochen",
+    "caseCancelDetail": "Die ausstehende Änderung wurde abgebrochen. Der simulierte Stopp verwendete die zuletzt bestätigte Leistung.",
+    "caseCorruptDetail": "Der Stopp war unvollständig und wurde verworfen. Die Batterie könnte noch aktiv sein.",
+    "caseBusyDetail": "Ein anderer Zeitplan begann. Der Stopp wurde gesendet. Ob EcoFlow übernommen hat, ist unklar.",
+    "caseLateDetail": "Die Antwort auf den Stopp wurde unterbrochen. Der Stopp ist unbestätigt."
   },
   "power_preview": {
     "title": "Batterieplan prüfen",
@@ -1038,7 +1046,22 @@
     "fallback": "Verfügbare Cloud-Werte werden verwendet",
     "partial": "Lokale Werte und Cloud-Werte",
     "ago": "Sekunden zuvor",
-    "delayed": "Lokale Messwerte verzögert"
+    "delayed": "Lokale Messwerte verzögert",
+    "preferLocal": "Widget bevorzugt lokale Messwerte und nutzt bei Bedarf die Cloud",
+    "cloudOnly": "Widget nutzt nur Cloud-Messwerte",
+    "attempts": "Lokale Prüfungen",
+    "recoveries": "Verbindung wiederhergestellt",
+    "retry": "Nächster Versuch in",
+    "checking": "Lokale Verbindung wird geprüft",
+    "energyTitle": "Batterieenergie in dieser Sitzung",
+    "energyHint": "Lokale Schätzwerte und Homey-Zählerstände werden über ähnliche Zeiträume verglichen. Werte ohne Vergleich bleiben getrennt. Homey Energy bleibt unverändert.",
+    "pairedLocal": "Lokaler Schätzwert",
+    "pairedHomey": "Homey-Zähleränderung",
+    "unpaired": "Lokaler Schätzwert ohne passendes Intervall",
+    "inOut": "Laden / Entladen",
+    "breaks": "Unterbrechungen bei lokalen Messwerten",
+    "pairMissing": "Zwei aktuelle Messwerte sind erforderlich. Prüfen Sie die lokale Überwachung und die Verbindung zur EcoFlow-App.",
+    "thresholdInvalid": "Gib eine ganze Zahl zwischen 0 und 100.000 W ein."
   },
   "local_support": {
     "title": "Lokalen Modbus-Zugriff prüfen",

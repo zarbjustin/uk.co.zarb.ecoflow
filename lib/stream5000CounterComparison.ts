@@ -24,14 +24,14 @@ const wattsBound = (duration: number) => (SYSTEM_POWER_SANITY_MAX_W * duration) 
 
 // Report both what the tile actually shows and the power integral that produced it.
 // A rounded projection may be one Wh apart over the two endpoints.
-function matches(kWh: number, wh: number) {
+export function matchesEnergyTile(kWh: number, wh: number) {
   return valid(wh) && valid(kWh) && (kWh === wh / 1000 || kWh === Math.round(wh) / 1000);
 }
 
 function endpoint(s: BatteryInterval, now: number): Sample {
   if (!s.scope || !s.firmware || !counter(now) || !counter(s.at) || !s.at || s.at > now || now - s.at > skewMs
     || ![s.generation, s.samples, s.skipped, s.projectionFailures, s.gaps, s.coveredMs].every(counter) || !s.samples
-    || !matches(s.chargedTile, s.chargedWh) || !matches(s.dischargedTile, s.dischargedWh)
+    || !matchesEnergyTile(s.chargedTile, s.chargedWh) || !matchesEnergyTile(s.dischargedTile, s.dischargedWh)
     || (!s.counters.charged && !s.counters.discharged)) throw Error('unavailable');
   for (const key of counterNames) {
     const item = s.counters[key];

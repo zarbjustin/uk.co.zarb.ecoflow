@@ -463,16 +463,25 @@
     dd.style.cssText = 'font-weight:600;margin:2px 0 12px';
     rows.append(dt, dd);
   };
-  function render(view) {
+  function render(view, elapsed) {
     rows.replaceChildren();
     message.textContent = tr(view ? view.status : 'off');
     if (!view) return;
+    const seconds = Math.floor(elapsed / 1000);
     const note = text => { message.textContent += ' · ' + text; };
     if (Number.isSafeInteger(view.contactAge) && view.contactAge >= 0) {
-      if (view.contactAge >= 20 && view.status === 'unavailable') message.textContent = tr('delayed');
-      note(tr('last') + ' ' + view.contactAge + ' ' + tr('ago'));
+      if (view.contactAge + seconds >= 20 && view.status === 'unavailable') message.textContent = tr('delayed');
+      note(tr('last') + ' ' + (view.contactAge + seconds) + ' ' + tr('ago'));
     }
-    if (!view.validMs) return;
+    if (view.widgetPreference) note(tr(view.widgetPreference));
+    const health = view.health;
+    if (health) {
+      if (health.checking) note(tr('checking'));
+      else if (health.retryInSec > seconds) note(tr('retry') + ' ' + (health.retryInSec - seconds) + ' s');
+      add(tr('attempts'), String(health.attempts));
+      add(tr('recoveries'), String(health.recoveries));
+    }
+    if (!view.validMs) return appendEnergy(view.continuity);
     if (view.source === 'remote') note(tr('fallback'));
     if (view.source === 'mixed') note(tr('partial'));
     const source = reading => Homey.__('local_battery_comparison.' + reading.source);
@@ -482,16 +491,30 @@
       const label = name === 'battery' ? tr(name) : Homey.__('local_support.fields.' + name);
       if (!reading) { add(label, '—'); continue; }
       const value = name === 'soc' ? reading.value + ' %' : signed(reading.value);
-      add(label, [value, source(reading), reading.ageSec + ' s'].join(' · '));
+      const state = name === 'battery' && reading.source !== 'local' && view.reportedState
+        ? Homey.__('widgets.common.' + view.reportedState) : '';
+      add(label, [value, state, source(reading), (reading.ageSec + seconds) + ' s'].filter(Boolean).join(' · '));
     }
-    if (view.reference) {
+    if (view.reference && view.readings.systemBatteryW?.source === 'local') {
       const state = Homey.__('widgets.common.' + view.reportedState);
-      add(source(view.reference), [signed(view.reference.value), state, view.reference.ageSec + ' s'].join(' · '));
-      if (view.readings.systemBatteryW?.source === 'local') {
-        const delta = view.differenceW == null ? tr('unaligned') : signed(view.differenceW);
-        add(tr('delta'), view.opposite ? delta + ' · ' + tr('opposite') : delta);
-      }
+      add(source(view.reference), [signed(view.reference.value), state, (view.reference.ageSec + seconds) + ' s'].join(' · '));
+      const delta = view.differenceW == null ? tr('unaligned') : signed(view.differenceW);
+      add(tr('delta'), view.opposite ? delta + ' · ' + tr('opposite') : delta);
     }
+    appendEnergy(view.continuity);
+  }
+  function appendEnergy(totals) {
+    if (!totals) return;
+    const amount = value => value.toLocaleString(undefined, { maximumFractionDigits: 3 });
+    const energy = (name, ms, input, output) => {
+      const label = tr(name) + ' · ' + tr('inOut');
+      add(label, ms > 0 ? amount(input) + ' / ' + amount(output) + ' Wh · ' + amount(ms / 1000) + ' s' : '—');
+    };
+    add(tr('energyTitle'), tr('energyHint'));
+    energy('pairedLocal', totals.pairedMs, totals.localInWh, totals.localOutWh);
+    energy('pairedHomey', totals.homeyMs, totals.homeyInWh, totals.homeyOutWh);
+    energy('unpaired', totals.unmatchedMs, totals.unmatchedInWh, totals.unmatchedOutWh);
+    add(tr('breaks'), String(totals.breaks));
   }
   let generation = 0, refresh, deadline, expiry;
   const clear = () => { rows.replaceChildren(); message.textContent = tr('waiting'); };
@@ -512,14 +535,21 @@
       const view = await Homey.emit('local_monitor_snapshot', {});
       if (generation !== ticket) return;
       clearTimeout(expiry);
-      const elapsed = Date.now() - started;
-      if (view?.validMs && (elapsed < 0 || elapsed >= view.validMs)) clear();
-      else {
-        render(view);
-        if (view?.validMs) expiry = setTimeout(clear, view.validMs - elapsed);
+      if (!view?.validMs) return render(view, 0);
+      const readings = [view, ...(view.later || [])];
+      function display(minimum) {
+        const age = Date.now() - started;
+        if (age < 0) return clear();
+        const elapsed = Math.max(minimum, age);
+        const frame = readings.find(row => row.validMs > elapsed);
+        if (!frame) return clear();
+        const { contactAge, widgetPreference, health, continuity } = view;
+        render({ contactAge, widgetPreference, health, continuity, ...frame }, elapsed);
+        expiry = setTimeout(() => display(frame.validMs), frame.validMs - elapsed);
       }
+      display(0);
     } catch {
-      if (ticket === generation) clear();
+      if (ticket === generation) { clearTimeout(expiry); clear(); }
     } finally {
       if (ticket === generation) {
         clearTimeout(deadline);
@@ -782,6 +812,10 @@
           <option value="normal" data-copy="normal"></option>
           <option value="reduce" data-copy="reduce"></option>
           <option value="level" data-copy="reachLevel"></option>
+          <option value="cancel" data-copy="caseCancel"></option>
+          <option value="busy" data-copy="caseBusy"></option>
+          <option value="incomplete" data-copy="caseCorrupt"></option>
+          <option value="fragment" data-copy="caseLate"></option>
           <option value="lost" data-copy="lost"></option>
           <option value="conflict" data-copy="conflict"></option>
           <option value="zero" data-copy="zero"></option>
@@ -890,6 +924,34 @@
     },
     "window": {
       "blocked": "windowHold"
+    },
+    "cancel": {
+      "readings": [
+        100
+      ],
+      "stopAt": 56000,
+      "result": "confirmed"
+    },
+    "incomplete": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "busy": {
+      "readings": [
+        100
+      ],
+      "stopAt": 56000,
+      "result": "unknown"
+    },
+    "fragment": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
     }
   },
   "discharge": {
@@ -962,6 +1024,34 @@
       ],
       "stopAt": 58000,
       "result": "confirmed"
+    },
+    "cancel": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 56000,
+      "result": "confirmed"
+    },
+    "incomplete": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "busy": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 56000,
+      "result": "unknown"
+    },
+    "fragment": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
     }
   },
   "solar": {
@@ -1017,7 +1107,8 @@
   function finish() {
     if (!run || stop.hidden) return;
     clearTimeout(timer);
-    log(tr(performance.now() < until ? 'manual' : run.scenario === 'level' ? 'levelStop' : 'expired'));
+    const automatic = { level:'levelStop', busy:'caseBusy', cancel:'caseCancel' }[run.scenario];
+    log(tr(performance.now() < until ? 'manual' : automatic || 'expired'));
     show(verify, 'pending');
     verify.focus();
   }
@@ -1046,7 +1137,8 @@
   stop.addEventListener('click', finish);
   verify.addEventListener('click', () => {
     if (verify.hidden || !run) return;
-    const detail = { retained:'retainedDetail', native:'takeoverDetail', late:'timeoutDetail',
+    const detail = { cancel:'caseCancelDetail', incomplete:'caseCorruptDetail', busy:'caseBusyDetail',
+      fragment:'caseLateDetail', retained:'retainedDetail', native:'takeoverDetail', late:'timeoutDetail',
       relinked:'relinkDetail', lost:'lost' }[run.scenario];
     if (detail) log(tr(detail));
     show(reset, run.result === 'confirmed' ? 'confirmed' : 'unknown');

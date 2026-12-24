@@ -61,7 +61,15 @@
     "windowHold": "In dit voorbeeld moeten laden en herstel vóór middernacht klaar zijn.",
     "crossMidnight": "Na middernacht",
     "relinkDetail": "De gekoppelde apparaten zijn gewijzigd. Controleer wie de batterij aanstuurt.",
-    "retainedDetail": "De oude doelwaarde is nog ingesteld. De overdracht is niet bevestigd."
+    "retainedDetail": "De oude doelwaarde is nog ingesteld. De overdracht is niet bevestigd.",
+    "caseCancel": "Verlaging afbreken",
+    "caseCorrupt": "Onvolledige stop",
+    "caseBusy": "Nieuw tijdschema",
+    "caseLate": "Antwoord afgebroken",
+    "caseCancelDetail": "De openstaande wijziging is geannuleerd. De gesimuleerde stop gebruikte het laatst bevestigde vermogen.",
+    "caseCorruptDetail": "Het stopverzoek was onvolledig en is geweigerd. De batterij kan nog actief zijn.",
+    "caseBusyDetail": "Een andere taak is gestart. Het stopverzoek is verstuurd, maar het is onzeker of EcoFlow de bediening heeft overgenomen.",
+    "caseLateDetail": "Het antwoord op het stopverzoek werd onderbroken. De stop is niet bevestigd."
   },
   "power_preview": {
     "title": "Accuplan bekijken",
@@ -1038,7 +1046,22 @@
     "fallback": "Beschikbare cloudmetingen worden gebruikt",
     "partial": "Lokale en cloudmetingen",
     "ago": "seconden geleden",
-    "delayed": "Lokale metingen vertraagd"
+    "delayed": "Lokale metingen vertraagd",
+    "preferLocal": "Widget verkiest lokale meetwaarden en gebruikt de cloud indien nodig",
+    "cloudOnly": "Widget gebruikt alleen cloud-meetwaarden",
+    "attempts": "Lokale controles",
+    "recoveries": "Lokale verbinding hersteld",
+    "retry": "Volgende poging over",
+    "checking": "Lokale verbinding wordt gecontroleerd",
+    "energyTitle": "Batterijenergie in deze sessie",
+    "energyHint": "Vergelijk lokale schattingen met wijzigingen in de Homey-tellers over vergelijkbare perioden. Schattingen zonder vergelijking blijven apart. Homey Energy blijft ongewijzigd.",
+    "pairedLocal": "Lokale schatting",
+    "pairedHomey": "Homey-tellerwijziging",
+    "unpaired": "Lokale schatting zonder bijbehorend interval",
+    "inOut": "In / uit",
+    "breaks": "Onderbrekingen in lokale meetwaarden",
+    "pairMissing": "Twee verse meetwaarden zijn vereist. Controleer de lokale bewaking en de verbinding met de EcoFlow-app.",
+    "thresholdInvalid": "Voer een geheel getal tussen 0 en 100.000 W in."
   },
   "local_support": {
     "title": "Lokale Modbus-ondersteuning controleren",

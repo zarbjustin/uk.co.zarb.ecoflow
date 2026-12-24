@@ -1,5 +1,81 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 24 December 2026 — 2.7.1 · Source review for hardware validation
+
+The candidate branch `candidate/stream-271-validation` packages the reviewed
+2.6.0, 2.7.0 and 2.7.1 changes together. The earlier uncommitted checkpoints
+below describe their preparation. Use this branch and check its exact push
+CI result before considering a Development installation.
+
+Runtime fingerprint
+`fd6668f903ed0af76d54f9198cb11b9f1222146b6b8418642ec0209f3dc1a787`.
+The 2,368 tests passed on both the source tree and a clean rebuild. Both
+packages matched on all 1,839 file contents and modes. The simulated 48-hour
+run provides software evidence only. Follow the
+[validation plan](STREAM_271_VALIDATION.md) for later checks.
+
+The earlier runtime's scheduled comparison remains independent. This source
+review grants no approval to install, activate controls, operate hardware,
+run Flows or publish. Sprint 55 and the 48-hour hardware soak remain open.
+
+## 24 December 2026 — 2.7.1 · Sprint 57 offline validation
+
+Separate worktree on `candidate/stream-271-validation`, uncommitted.
+Includes 2.6.0, 2.7.0 and a fix for direction alerts when cloud power arrives
+after the local poll. The Git tip alone is still 2.5.1 at
+`4d1155e3efa42ec4d8bb2eba80c489dd1ab9004b`. Review the complete patch.
+
+2,368 tests passed, including 162 timing combinations and an accelerated
+48-hour simulation with four dropouts. Audit and Homey verified validation
+passed. The package matched the build, including all 12 read plans. Five
+existing lint warnings remain. No hardware acceptance or new CI is implied.
+
+The 23:10 comparison stays on 2.5.1. No scheduled task, household runtime,
+settings, store release or control changed. Keep physical Modbus controls
+disabled. Sprint 55 still needs independent stop and safe limits, ownership,
+an attended plan and specific approval. Full release remains blocked.
+
+See [the Sprint 57 validation plan](STREAM_271_VALIDATION.md).
+
+## 24 December 2026 — Development 2.7.0 · Sprint 54 and Sprint 56 preparation
+
+Separate, uncommitted worktree on `candidate/stream-270-control-rehearsal`.
+Includes the reviewed 2.6.0 working tree on top of 2.5.1
+`4d1155e3efa42ec4d8bb2eba80c489dd1ab9004b`. The branch tip alone lacks both sets of changes.
+
+Sprint 54 covers simulated delivery, cancellation and recovery. The app includes
+31 practice examples and three read-only Sprint 56 Flow cards for the STREAM
+5000 Home Battery. After a cloud reconnect the comparison waits for a fresh
+local reading. Existing Flow definitions, Energy writers and settings stay intact.
+
+2,358 tests and Homey verified validation passed. The extracted package matched
+all 1,839 files and passed all 12 Modbus read plans. Five existing lint warnings
+remain. Full hardware acceptance is still open. No new CI or deployment.
+
+Keep the scheduled charging comparison separate on the installed runtime.
+Sprint 55 is on hold for independent stop and ownership evidence, safe limits,
+an attended plan and fresh approval. No physical Modbus controls are included.
+No device, battery setting, schedule, store channel or installation changed.
+
+See [Control rehearsal and diagnostic Flows](STREAM_270_CONTROL_REHEARSAL.md) for the checks and open decisions.
+
+## 24 December 2026 — 2.6.0 local readings and cloud fallback · Sprints 51–53
+
+Separate offline candidate on `candidate/stream-260-local-fallback` from 2.5.1
+`4d1155e3efa42ec4d8bb2eba80c489dd1ab9004b`. The changes are uncommitted.
+EcoFlow stays in Cloud Mode. The existing opt-in widget prefers fresh local
+values and selects fallback readings per field. Repair shows recovery and
+compares energy intervals without writing estimates to Homey Energy.
+
+2,331 tests passed with Node 22. The locked dependency audit, structural checks,
+Homey 4.5.3 verified build and packaged read-only Modbus checks passed. Lint has
+five existing timer warnings. Full acceptance remains blocked. No new CI, install,
+device query, control, schedule change, store action or hardware acceptance.
+The scheduled comparison concerns the previous runtime and is independent.
+
+See [2.6.0 scope and later validation](STREAM_260_LOCAL_FALLBACK.md).
+Offline source fingerprint `19446e3a4fd4b566f72700f5d89334283635475b787dc00f81fce59318142dd7`.
+
 ## 24 December 2026 — 2.5.1 Development candidate
 
 This combines 2.5.0 with the Sprint 49 routing changes below. A one-off Modbus check must verify the main battery before reading system data. A different main, group or session invalidates the current check. The controller conflict, stop and recovery tests use synthetic peers only. The shipped Modbus client still sends reads only.

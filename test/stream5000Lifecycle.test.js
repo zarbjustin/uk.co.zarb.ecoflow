@@ -3127,3 +3127,268 @@ test('comparison omits a power update mid-application and readings from a previo
   device.deliveryGeneration++;
   assert.deepEqual(device.getComparisonReadings(), {});
 });
+
+test('local preference and comparison leave the Home Battery as sole writer, including cloud return', async t => {
+  let now = 100000, watts = 360, polls = 0;
+  t.mock.method(Date, 'now', () => now);
+  const sn = 'ES21SYNTHETIC001';
+  const key = 'local_monitoring_enabled';
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  t.mock.method(local, 'readLocalMonitor', async () => {
+    polls++;
+    if (watts === null) throw Error('discovery');
+    return { fields: { systemBatteryW: { value: watts, receivedAt: now } }, groupKey: 'test' };
+  });
+  const h = await harness(classes.Stream5000UnitDevice, {}, sn, {}, d => {
+    d.homey.settings = { get: () => 'test' };
+    d.homey.discovery = { getStrategy: () => ({ getDiscoveryResults: () => ({
+      a: { id: sn, txt: { serial: sn }, address: '192.168.1.10', port: 502 },
+    }) }) };
+  });
+  const d = h.device;
+  t.after(() => d.onUninit());
+  assert.equal(d.getLocalMonitoring(), null);
+  await d.onSettings({ newSettings: { [key]: true }, changedKeys: [key] });
+  d.settings[key] = true;
+  const poll = [...h.intervals.values()].find(x => x.ms === 10000);
+  const sample = async (advance, cloudPower) => {
+    now += advance;
+    if (cloudPower !== undefined) await d.queueTelemetry({ measure_power: cloudPower }, now, true);
+    const baseline = structuredClone([d.values, d.store, d.options, d.settings]);
+    poll.callback();
+    await new Promise(resolve => setImmediate(resolve));
+    const view = d.getLocalMonitoring(true);
+    assert.deepEqual([d.values, d.store, d.options, d.settings], baseline);
+    return view;
+  };
+  assert.equal((await sample(0, 720)).widgetPreference, 'preferLocal');
+  const first = await sample(10000, 720);
+  assert.equal(first.continuity.homeyInWh, 2);
+  assert.equal(first.continuity.localInWh, 1);
+  assert.equal(d.values['meter_power.charged'], 0.002);
+  assert.equal(first.readings.systemBatteryW.value, 360);
+  assert.equal(first.later[0].readings.systemBatteryW.value, 720);
+  assert.equal(first.later[0].readings.systemBatteryW.source, 'app');
+  d.settings.local_widget_cloud_only = true;
+  const snapshot = () => d.getLocalMonitoring(true);
+  assert.equal(snapshot().widgetPreference, 'cloudOnly');
+  assert.equal(snapshot().continuity.homeyInWh, 2);
+  assert.equal(polls, 3);
+  d.settings.local_widget_cloud_only = false;
+  const missing = await sample(10000);
+  assert.equal(missing.continuity.unmatchedInWh, 1);
+  assert.equal(d.values['meter_power.charged'], 0.002);
+  const back = await sample(10000, 720);
+  assert.equal(back.continuity.unmatchedInWh, 2);
+  assert.equal(d.values['meter_power.charged'], 0.006);
+  watts = null;
+  const lost = await sample(10000, -360);
+  assert.equal(lost.source, 'remote');
+  assert.equal(lost.readings.systemBatteryW.value, -360);
+  watts = -720;
+  const resumed = await sample(20000, -360);
+  assert.equal(resumed.health.recoveries, 1);
+  assert.equal(resumed.continuity.homeyOutWh, 0);
+  assert.equal(d.values['meter_power.discharged'], 0.003);
+  assert.equal(d.values['meter_power.charged'], 0.006);
+  d.values['meter_power.charged'] = 0;
+  assert.equal(d.localComparisonTotals(), undefined);
+});
+
+async function pairedFlows(t) {
+  let now = 100000, watts = 100, polls = 0;
+  t.mock.method(Date, 'now', () => now);
+  const sn = 'ES21SYNTHETIC001';
+  const key = 'local_monitoring_enabled';
+  const local = require('../.homeybuild/lib/stream5000LocalComparison');
+  t.mock.method(local, 'readLocalMonitor', async () => {
+    polls++;
+    if (watts === null) throw Error('discovery');
+    return { fields: { systemBatteryW: { value: watts, receivedAt: now } }, groupKey: 'test' };
+  });
+  const h = await harness(classes.Stream5000UnitDevice, {}, sn, {}, d => {
+    d.homey.settings = { get: () => 'test' };
+    d.homey.discovery = { getStrategy: () => ({ getDiscoveryResults: () => ({
+      a: { id: sn, txt: { serial: sn }, address: '192.168.1.10', port: 502 },
+    }) }) };
+  });
+  const d = h.device;
+  const events = [];
+  let settle;
+  const pending = new Promise(resolve => { settle = resolve; });
+  t.after(() => { settle(); return d.onUninit(); });
+  d.homey.__ = k => k;
+  d.homey.flow = { getDeviceTriggerCard: id => ({ trigger(device, tags, state) {
+    if (id !== 'stream_5000_power_disagreement') return;
+    events.push({ tags, state });
+    return pending;
+  } }) };
+  assert.throws(() => d.compareBatteryPower(), /pairMissing/);
+  await d.onSettings({ newSettings: { [key]: true }, changedKeys: [key] });
+  d.settings[key] = true;
+  const poll = [...h.intervals.values()].find(x => x.ms === 10000);
+  return {
+    device: d, events,
+    advance(ms) { now += ms; },
+    get polls() { return polls; },
+    cloud: value => d.queueTelemetry({ measure_power: value }, now, true),
+    card: () => d.compareBatteryPower(),
+    async poll(value, concurrentCloud) {
+      watts = value;
+      const before = structuredClone([d.values, d.store, d.options, d.settings]);
+      poll.callback();
+      if (concurrentCloud) await concurrentCloud();
+      await new Promise(resolve => setImmediate(resolve));
+      if (!concurrentCloud) assert.deepEqual([d.values, d.store, d.options, d.settings], before);
+    },
+  };
+}
+
+test('diagnostic cards never poll, compare cloud to itself or count one receipt twice', async t => {
+  const h = await pairedFlows(t);
+  const { device: d, events } = h;
+  let watts = 100;
+  const sample = async () => {
+    await h.cloud(-80);
+    await h.poll(watts);
+  };
+  await sample();
+  assert.equal(events.length, 0);
+  h.advance(10000);
+  await sample();
+  assert.equal(events.length, 1);
+  const count = h.polls;
+  const result = { local_watts: 100, cloud_watts: -80, difference_watts: 180, receipt_gap_ms: 0 };
+  assert.deepEqual(events[0].tags, result);
+  assert.deepEqual(d.compareBatteryPower(), result);
+  assert.equal(d.batteryDifferenceAbove(180), false);
+  assert.equal(d.batteryDifferenceAbove(179), true);
+  for (const n of ['0', null, -1, 0.5, NaN, Infinity, 100001]) {
+    assert.throws(() => d.batteryDifferenceAbove(n), /thresholdInvalid/);
+  }
+  assert.equal(d.systemAlertCurrent('disagreement', {}, events[0].state), true);
+  h.advance(1);
+  await h.cloud(-80);
+  assert.equal(d.systemAlertCurrent('disagreement', {}, events[0].state), false);
+  assert.equal(h.polls, count);
+  // A new MQTT session must not compare its first cloud packet to
+  // a cached local sample from before the reconnect.
+  await d.resetDeliverySession();
+  h.advance(1);
+  await h.cloud(-80);
+  assert.throws(() => d.compareBatteryPower(), /pairMissing/);
+  h.advance(9998);
+  await sample();
+  assert.deepEqual(d.compareBatteryPower(), result);
+  h.advance(10000);
+  watts = null;
+  await sample();
+  assert.equal(d.getLocalMonitoring(true).source, 'remote');
+  assert.throws(() => d.compareBatteryPower(), /pairMissing/);
+  assert.throws(() => d.batteryDifferenceAbove(0), /pairMissing/);
+  assert.equal(events.length, 1);
+});
+
+test('opposite readings alert when cloud trails each Modbus poll by one second', async t => {
+  const h = await pairedFlows(t);
+  await h.poll(100);
+  h.advance(1000);
+  await h.cloud(-80);
+  assert.equal(h.card().difference_watts, 180);
+  assert.equal(h.events.length, 0);
+  h.advance(9000);
+  await h.poll(100);
+  assert.throws(h.card, /pairMissing/);
+  h.advance(1000);
+  await h.cloud(-80);
+  assert.equal(h.card().difference_watts, 180);
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].tags.receipt_gap_ms, 1000);
+  assert.equal(h.device.systemAlertCurrent('disagreement', {}, h.events[0].state), true);
+  assert.equal(h.polls, 3); // verification plus two scheduled reads
+});
+
+test('no alert when the cloud delay is exactly five seconds', async t => {
+  const h = await pairedFlows(t);
+  for (let i = 0; i < 3; i++) {
+    await h.poll(100);
+    h.advance(5000);
+    await h.cloud(-80);
+    assert.throws(h.card, /pairMissing/);
+    h.advance(5000);
+  }
+  assert.equal(h.events.length, 0);
+});
+
+test('three cloud updates after each Modbus poll still give one vote per poll and re-arm on agreement', async t => {
+  const h = await pairedFlows(t);
+  for (const [watts, count] of [[-80,0],[-80,1],[-80,1],[80,1],[80,1],[-80,1],[-80,2]]) {
+    await h.poll(100);
+    for (let i = 0; i < 3; i++) {
+      h.advance(1000);
+      await h.cloud(watts + i);
+      assert.equal(h.events.length, count);
+    }
+    h.advance(7000);
+  }
+});
+
+test('a local-only poll between pairs or changed direction on a shared receipt breaks the streak', async t => {
+  const h = await pairedFlows(t);
+  for (const [updates, count] of [[[-80],0],[[],0],[[-80,30],0],[[-80],0],[[-80],1]]) {
+    await h.poll(100);
+    for (const cloud of updates) {
+      h.advance(1000);
+      await h.cloud(cloud);
+      assert.equal(h.events.length, count);
+    }
+    h.advance(10000 - updates.length * 1000);
+  }
+});
+
+test('adjacent 9.9 s polls wait for a distinct report at the edge of the five-second window', async t => {
+  const h = await pairedFlows(t);
+  await h.poll(100);
+  h.advance(4999);
+  await h.cloud(-80);
+  h.advance(4901);
+  await h.poll(100);
+  // The previous cloud packet is still less than five seconds old. It
+  // must neither fire the alert nor consume the new poll's single vote.
+  assert.equal(h.events.length, 0);
+  h.advance(4999);
+  await h.cloud(-80);
+  assert.equal(h.events.length, 1);
+});
+
+test('new Power events have to qualify again after a cloud reconnect', async t => {
+  const h = await pairedFlows(t);
+  await h.poll(100);
+  h.advance(500);
+  await h.cloud(-80);
+  await h.device.resetDeliverySession();
+  h.advance(500);
+  await h.cloud(-80);
+  assert.throws(h.card, /pairMissing/);
+  h.advance(9000);
+  await h.poll(100);
+  h.advance(1000);
+  await h.cloud(-80);
+  assert.equal(h.events.length, 0);
+  h.advance(9000);
+  await h.poll(100);
+  h.advance(1000);
+  await h.cloud(-80);
+  assert.equal(h.events.length, 1);
+});
+
+test('a cloud packet applied during a Modbus poll can complete just one vote', async t => {
+  const h = await pairedFlows(t);
+  for (let i = 0; i < 3; i++) {
+    if (i) h.advance(10000);
+    await h.poll(100, () => h.cloud(-80));
+    assert.equal(h.device.values.measure_power, -80);
+    assert.equal(h.card().difference_watts, 180);
+    assert.equal(h.events.length, Math.min(i, 1));
+  }
+});

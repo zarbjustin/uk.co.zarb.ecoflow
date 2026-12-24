@@ -1,0 +1,63 @@
+{
+  "id": "stream_5000_compare_power",
+  "title": {
+    "en": "Compare local and cloud battery power",
+    "de": "Lokale und Cloud-Batterieleistung vergleichen",
+    "nl": "Vergelijk lokaal batterijvermogen met de cloud"
+  },
+  "hint": {
+    "en": "Uses the latest local and EcoFlow app readings from this Home Battery. Requires local monitoring and readings received less than five seconds apart. No device command is sent.",
+    "de": "Vergleicht lokale Messwerte und EcoFlow-App-Werte dieses Heimspeichers. Die lokale Überwachung muss aktiv sein. Der Empfang darf weniger als fünf Sekunden auseinanderliegen. Kein Steuerbefehl.",
+    "nl": "Vergelijkt recente lokale metingen en metingen uit de EcoFlow-app van deze thuisbatterij. Lokale monitoring moet aanstaan. De metingen moeten minder dan vijf seconden na elkaar zijn ontvangen. Geen apparaatopdracht."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "local_watts",
+      "type": "number",
+      "title": {
+        "en": "Local battery power (W)",
+        "de": "Lokale Batterieleistung (W)",
+        "nl": "Lokaal batterijvermogen (W)"
+      },
+      "example": 100
+    },
+    {
+      "name": "cloud_watts",
+      "type": "number",
+      "title": {
+        "en": "Cloud battery power (W)",
+        "de": "Cloud-Batterieleistung (W)",
+        "nl": "Batterijvermogen via de cloud (W)"
+      },
+      "example": -80
+    },
+    {
+      "name": "difference_watts",
+      "type": "number",
+      "title": {
+        "en": "Local minus cloud (W)",
+        "de": "Lokal minus Cloud (W)",
+        "nl": "Lokaal min cloud (W)"
+      },
+      "example": 180
+    },
+    {
+      "name": "receipt_gap_ms",
+      "type": "number",
+      "title": {
+        "en": "Time between readings (ms)",
+        "de": "Zeit zwischen Messungen (ms)",
+        "nl": "Tijd tussen metingen (ms)"
+      },
+      "example": 1200
+    }
+  ],
+  "advanced": true
+}

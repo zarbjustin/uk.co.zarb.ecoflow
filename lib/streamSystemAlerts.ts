@@ -5,6 +5,7 @@ export const systemTriggers = {
   activity: 'stream_5000_activity_changed',
   freshness: 'stream_5000_freshness_changed',
   local: 'stream_5000_local_changed',
+  disagreement: 'stream_5000_power_disagreement',
   solar: 'stream_solar_tracking_lost',
 } as const;
 type Kind = keyof typeof systemTriggers;

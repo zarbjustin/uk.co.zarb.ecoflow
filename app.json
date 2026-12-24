@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.5.1",
+  "version": "2.7.1",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -1935,6 +1935,68 @@
         ]
       },
       {
+        "id": "stream_5000_power_disagreement",
+        "title": {
+          "en": "Local and cloud battery readings show opposite directions",
+          "de": "Lokal und in der Cloud weicht die Leistungsrichtung ab",
+          "nl": "Lokale en cloudmetingen tonen tegengestelde stroomrichtingen"
+        },
+        "hint": {
+          "en": "Requires two consecutive pairs of fresh readings, each received less than five seconds apart. Both power levels must exceed 5 W in magnitude. Diagnostic only.",
+          "de": "Zwei aufeinanderfolgende Messpaare mit jeweils weniger als fünf Sekunden Abstand und Beträgen über 5 W sind erforderlich. Nur zur Diagnose.",
+          "nl": "Twee opeenvolgende meetparen, elk met minder dan vijf seconden verschil. Beide vermogens moeten in absolute waarde boven 5 W liggen. Alleen voor diagnose."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "local_watts",
+            "type": "number",
+            "title": {
+              "en": "Local battery power (W)",
+              "de": "Lokale Batterieleistung (W)",
+              "nl": "Lokaal batterijvermogen (W)"
+            },
+            "example": 100
+          },
+          {
+            "name": "cloud_watts",
+            "type": "number",
+            "title": {
+              "en": "Cloud battery power (W)",
+              "de": "Cloud-Batterieleistung (W)",
+              "nl": "Batterijvermogen via de cloud (W)"
+            },
+            "example": -80
+          },
+          {
+            "name": "difference_watts",
+            "type": "number",
+            "title": {
+              "en": "Local minus cloud (W)",
+              "de": "Lokal minus Cloud (W)",
+              "nl": "Lokaal min cloud (W)"
+            },
+            "example": 180
+          },
+          {
+            "name": "receipt_gap_ms",
+            "type": "number",
+            "title": {
+              "en": "Time between readings (ms)",
+              "de": "Zeit zwischen Messungen (ms)",
+              "nl": "Tijd tussen metingen (ms)"
+            },
+            "example": 1200
+          }
+        ]
+      },
+      {
         "id": "stream_5000_power_previewed",
         "title": {
           "en": "A Flow calculated a battery preview",
@@ -3530,6 +3592,43 @@
         ]
       },
       {
+        "id": "stream_5000_power_difference",
+        "title": {
+          "en": "Battery power readings differ by more than a threshold",
+          "de": "Differenz der Batterieleistung über einem Grenzwert",
+          "nl": "Verschil in batterijvermogen boven een grens"
+        },
+        "hint": {
+          "en": "Uses the latest local and EcoFlow app readings from this Home Battery. Requires local monitoring and readings received less than five seconds apart. No device command is sent.",
+          "de": "Vergleicht lokale Messwerte und EcoFlow-App-Werte dieses Heimspeichers. Die lokale Überwachung muss aktiv sein. Der Empfang darf weniger als fünf Sekunden auseinanderliegen. Kein Steuerbefehl.",
+          "nl": "Vergelijkt recente lokale metingen en metingen uit de EcoFlow-app van deze thuisbatterij. Lokale monitoring moet aanstaan. De metingen moeten minder dan vijf seconden na elkaar zijn ontvangen. Geen apparaatopdracht."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "watts",
+            "type": "number",
+            "title": {
+              "en": "Difference in watts",
+              "de": "Abweichung in Watt",
+              "nl": "Verschil in watt"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Local and cloud battery power differ by more than [[watts]] W",
+          "de": "Lokale und Cloud-Batterieleistung weichen um mehr als [[watts]] W ab",
+          "nl": "Het lokale vermogen en het cloudvermogen verschillen meer dan [[watts]] W"
+        }
+      },
+      {
         "id": "stream_5000_preview_at_least",
         "title": {
           "en": "A current preview meets a power threshold",
@@ -4472,6 +4571,69 @@
             ]
           }
         ]
+      },
+      {
+        "id": "stream_5000_compare_power",
+        "title": {
+          "en": "Compare local and cloud battery power",
+          "de": "Lokale und Cloud-Batterieleistung vergleichen",
+          "nl": "Vergelijk lokaal batterijvermogen met de cloud"
+        },
+        "hint": {
+          "en": "Uses the latest local and EcoFlow app readings from this Home Battery. Requires local monitoring and readings received less than five seconds apart. No device command is sent.",
+          "de": "Vergleicht lokale Messwerte und EcoFlow-App-Werte dieses Heimspeichers. Die lokale Überwachung muss aktiv sein. Der Empfang darf weniger als fünf Sekunden auseinanderliegen. Kein Steuerbefehl.",
+          "nl": "Vergelijkt recente lokale metingen en metingen uit de EcoFlow-app van deze thuisbatterij. Lokale monitoring moet aanstaan. De metingen moeten minder dan vijf seconden na elkaar zijn ontvangen. Geen apparaatopdracht."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "local_watts",
+            "type": "number",
+            "title": {
+              "en": "Local battery power (W)",
+              "de": "Lokale Batterieleistung (W)",
+              "nl": "Lokaal batterijvermogen (W)"
+            },
+            "example": 100
+          },
+          {
+            "name": "cloud_watts",
+            "type": "number",
+            "title": {
+              "en": "Cloud battery power (W)",
+              "de": "Cloud-Batterieleistung (W)",
+              "nl": "Batterijvermogen via de cloud (W)"
+            },
+            "example": -80
+          },
+          {
+            "name": "difference_watts",
+            "type": "number",
+            "title": {
+              "en": "Local minus cloud (W)",
+              "de": "Lokal minus Cloud (W)",
+              "nl": "Lokaal min cloud (W)"
+            },
+            "example": 180
+          },
+          {
+            "name": "receipt_gap_ms",
+            "type": "number",
+            "title": {
+              "en": "Time between readings (ms)",
+              "de": "Zeit zwischen Messungen (ms)",
+              "nl": "Tijd tussen metingen (ms)"
+            },
+            "example": 1200
+          }
+        ],
+        "advanced": true
       },
       {
         "id": "stream_5000_preview_power",
@@ -6472,14 +6634,14 @@
           "type": "checkbox",
           "value": false,
           "label": {
-            "en": "Enable read-only local monitoring",
-            "de": "Lokale Überwachung aktivieren (nur Lesen)",
-            "nl": "Lokale metingen inschakelen (alleen lezen)"
+            "en": "Prefer local readings (read only)",
+            "de": "Lokale Messwerte bevorzugen (nur lesen)",
+            "nl": "Voorkeur voor lokale metingen (alleen lezen)"
           },
           "hint": {
-            "en": "Reads the system every 10 seconds for the widget and local status Flows. In EcoFlow use Third-Party Control → Modbus TCP → View only. Keep Cloud mode. Homey Energy and battery operation are unchanged.",
-            "de": "Liest alle 10 Sekunden für das Widget und lokale Status-Flows. In EcoFlow unter Drittanbietersteuerung Modbus TCP mit Lesezugriff nutzen. Cloud-Modus beibehalten. Homey Energy und Batteriebetrieb bleiben unverändert.",
-            "nl": "Leest elke 10 seconden voor de widget en lokale status-Flows. Gebruik in EcoFlow Bediening door derden → Modbus TCP → Alleen bekijken. Houd de cloudmodus aan. Homey Energy en batterijwerking blijven ongewijzigd."
+            "en": "Keep EcoFlow in Cloud Mode. In Third-Party Control, View only is sufficient for Modbus TCP. Homey checks every 10 seconds for the widget and local status Flows. The widget uses fresh cloud readings for missing values. Homey Energy and battery operation stay unchanged.",
+            "de": "EcoFlow im Cloud-Modus lassen. Unter Drittanbietersteuerung genügt Lesezugriff für Modbus TCP. Homey prüft alle 10 Sekunden die Werte für das Widget und lokale Status-Flows. Für fehlende Werte nutzt das Widget aktuelle Cloud-Daten. Homey Energy und Batteriebetrieb bleiben unverändert.",
+            "nl": "Laat EcoFlow in de cloudmodus staan. Bij Bediening door derden is Alleen bekijken voldoende voor Modbus TCP. Homey controleert elke 10 seconden de waarden voor de widget en lokale status-Flows. Bij ontbrekende waarden gebruikt de widget recente cloudgegevens. Homey Energy en de werking van de batterij blijven ongewijzigd."
           }
         },
         {

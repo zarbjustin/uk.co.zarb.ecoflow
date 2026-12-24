@@ -1,10 +1,11 @@
 import { createHash } from 'crypto';
 import { boundedWatts } from './stream5000LocalComparison';
 import type { Report, ReportField, CloudReport } from './stream5000Monitoring';
+import { ContinuityStudy, localLifetimeMs, type Totals } from './stream5000Continuity';
 import { chargingState } from './streamAc5000Mapping';
 
 const receiptLimit = {
-  local: 20000, app: 30000, cloud: 30000, solar: 30000,
+  local: localLifetimeMs, app: 30000, cloud: 30000, solar: 30000,
 };
 type Source = keyof typeof receiptLimit;
 type Observation = { value: number; ageSec: number; source: Source; validMs: number };
@@ -27,17 +28,13 @@ export function freshMain(cloud: CloudReport | undefined, now: number): string |
   return cloud && fields.some((key) => observation(cloud.fields, key, 'cloud', now)) ? cloud.main : undefined;
 }
 
-/** Only the opt-in display consumes this projection. No command, trigger or accounting path. */
-export function monitoringView(local: Report, app: Report, cloud: Report | undefined, status: Status, now: number, solar?: Report) {
+type Options = Map<ReportField, Observation[]>;
+function select(options: Options, status: Status, elapsed: number) {
   const readings: Partial<Record<ReportField, Observation>> = {};
   let reference: Observation | undefined;
-  for (const key of fields) {
-    // Do not reconstruct the household load from two unrelated measurement points.
-    const direct = key === 'systemLoadW' ? undefined : observation(local, key, 'local', now);
-    const generation = key === 'systemPvW' ? observation(solar, key, 'solar', now) : undefined;
-    const other = generation ?? observation(app, key, 'app', now) ?? observation(cloud, key, 'cloud', now);
-    if (key === 'systemBatteryW') reference = other;
-    const picked = direct ?? other;
+  for (const [key, available] of options) {
+    const picked = available.find((r) => r.validMs > elapsed);
+    if (key === 'systemBatteryW') reference = available.find((r) => r.source !== 'local' && r.validMs > elapsed);
     if (picked) readings[key] = picked;
   }
   const battery = readings.systemBatteryW;
@@ -66,6 +63,36 @@ export function monitoringView(local: Report, app: Report, cloud: Report | undef
   };
 }
 
+/** Only the display consumes this projection. All deadlines are relative to the
+ * original snapshot. Compute transitions from already valid candidates so a
+ * delayed bridge can neither revive future samples nor extend a receipt. */
+export function monitoringView(local: Report, app: Report, cloud: Report | undefined,
+  status: Status, now: number, solar?: Report, withExpiry = false) {
+  const options: Options = new Map();
+  for (const key of fields) {
+    options.set(key, [
+      // Never reconstruct household consumption from unrelated measurement points.
+      key === 'systemLoadW' ? undefined : observation(local, key, 'local', now),
+      key === 'systemPvW' ? observation(solar, key, 'solar', now) : undefined,
+      observation(app, key, 'app', now),
+      observation(cloud, key, 'cloud', now),
+    ].filter((r): r is Observation => !!r));
+  }
+  const first = select(options, status, 0);
+  const later: (typeof first)[] = [];
+  if (withExpiry) {
+    // Each step retires at least one of the 15 candidate observations.
+    let deadline = first.validMs;
+    while (deadline) {
+      const next = select(options, status, deadline);
+      if (next.validMs <= deadline) break;
+      later.push(next);
+      deadline = next.validMs;
+    }
+  }
+  return { ...first, later };
+}
+
 export type LocalPin = { target: string; scope: string };
 export function localPin(anchor: string, main: string, revision: string, groupKey: string): LocalPin {
   const hash = (values: string[]) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
@@ -90,6 +117,10 @@ export class LocalMonitor {
   private readonly clock: () => number;
   private lastSeen = 0;
   private lastContact?: number;
+  private readonly study = new ContinuityStudy();
+  private attempts = 0;
+  private recoveries = 0;
+  private interrupted = false;
 
   private readonly onStop?: () => void;
 
@@ -117,8 +148,11 @@ export class LocalMonitor {
       this.status = 'unavailable';
       this.next = 0;
       this.pending?.abort();
+      this.study.interrupt();
       this.lastSeen = 0;
       this.lastContact = undefined;
+      this.interrupted = false;
+      this.failures = 0;
       return false;
     }
     this.lastSeen = now;
@@ -136,10 +170,11 @@ export class LocalMonitor {
     return this.pending !== undefined;
   }
 
-  async tick() {
+  async tick(energy?: () => Totals | undefined) {
     if (!this.valid() || this.pending || this.clock() < this.next) return;
     const request = new AbortController();
     this.pending = request;
+    this.attempts += 1;
     const started = this.clock();
     try {
       const result = await this.read(request.signal);
@@ -156,11 +191,17 @@ export class LocalMonitor {
       }
       if (!Object.keys(received).length) throw Error('unavailable');
       this.sample = received;
+      // A suspended poller can outlive every field without receiving an error.
+      if (this.interrupted || (this.lastContact !== undefined && finished - this.lastContact >= receiptLimit.local)) {
+        this.recoveries += 1;
+      }
+      this.interrupted = false;
       this.lastContact = finished;
       this.status = 'ready';
       this.failures = 0;
     } catch (err) {
-      if (this.stopped) return;
+      if (this.stopped || request.signal.aborted) return;
+      if (this.lastContact !== undefined) this.interrupted = true;
       this.sample = {};
       const reason = err instanceof Error ? err.message : '';
       if (reason === 'identity' || reason === 'scope') {
@@ -172,12 +213,27 @@ export class LocalMonitor {
       }
     } finally {
       this.pending = undefined;
+      // Sample once per completed attempt, never per widget, Flow or Repair refresh.
+      if (!this.stopped) {
+        let totals: Totals | undefined;
+        try {
+          totals = energy?.();
+        } catch { /* Keep the interval unpaired. */ }
+        this.study.sample(this.clock(), request.signal.aborted ? undefined : this.sample.systemBatteryW, totals);
+      }
       // A clock correction during an in-flight request must not re-arm the
       // old deadline. Allow small scheduler jitter on normal 10 s ticks only.
       if (!this.stopped && !request.signal.aborted) {
         this.next = started + (this.failures ? Math.min(60000, 10000 * (2 ** this.failures)) : 9900);
       }
     }
+  }
+
+  // Direct receipt only. Return a copy so consumers cannot alter monitoring.
+  batteryPoint() {
+    if (!this.current('systemBatteryW')) return undefined;
+    const power = this.sample.systemBatteryW;
+    return power && { at: power.receivedAt, value: power.value };
   }
 
   // Health only. No fallback or value from the diagram is a Flow input.
@@ -188,10 +244,18 @@ export class LocalMonitor {
       && !!observation(this.sample, field, 'local', now));
   }
 
-  view(app: Report, cloud?: Report, solar?: Report) {
+  view(app: Report, cloud?: Report, solar?: Report, withExpiry = false) {
     if (!this.valid()) return monitoringView({}, {}, undefined, this.status, this.clock());
     const now = this.clock();
     const contactAge = this.lastContact === undefined ? null : Math.floor((now - this.lastContact) / 1000);
-    return { ...monitoringView(this.sample, app, cloud, this.status, now, solar), contactAge };
+    const retryInSec = this.failures && !this.pending ? Math.max(0, Math.ceil((this.next - now) / 1000)) : null;
+    return {
+      ...monitoringView(this.sample, app, cloud, this.status, now, solar, withExpiry),
+      contactAge,
+      health: {
+        attempts: this.attempts, recoveries: this.recoveries, retryInSec, checking: this.reading,
+      },
+      continuity: this.study.summary(),
+    };
   }
 }

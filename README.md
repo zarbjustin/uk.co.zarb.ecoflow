@@ -25,13 +25,27 @@ The results are diagnostic snapshots. They do not change Homey Energy, automatio
 battery settings. See the [register guide and limits](docs/STREAM_5000_LOCAL_MODBUS.md).
 
 For a live display, open the existing **STREAM 5000 Home Battery → Advanced settings**
-and enable **Use local readings in the Energy Flow widget**. This is off by default.
-It requires EcoFlow **Modbus TCP → View only** and local discovery. Leave Cloud mode
-selected. The widget uses recent readings for the linked system and falls back to
-cloud data when a local value is missing. **Repair → Live system readings** shows
-each source and how long ago Homey received it. Local and cloud battery watts can
-differ. Neither tells you how much power reached each cell. Your Homey Energy
-counters, device tiles and Flow cards keep their existing data sources.
+and enable **Prefer local readings (read only)**. This is off by default.
+Keep EcoFlow in **Cloud Mode**. Local discovery and **Third-Party Control → Modbus TCP**
+with View only access are enough. The Energy Flow widget prefers fresh local battery,
+charge level, grid and solar readings. It fills missing readings from fresh cloud data
+for the same system. Household consumption still needs a trusted cloud reading.
+The existing **Always use cloud readings in the Energy Flow widget** option overrides
+that preference without disabling local status Flows.
+
+**Repair → Live system readings** shows each source, reading age, connection retries
+and a [comparison of local battery energy with Homey](docs/STREAM_260_LOCAL_FALLBACK.md).
+The comparison makes no changes to energy totals. Local and cloud power can differ.
+Neither establishes the power received by individual cells. Existing device tiles,
+Energy accounting and saved Flows keep their data sources.
+
+The [2.7.1 review candidate](docs/STREAM_271_VALIDATION.md) adds three
+diagnostic cards to the STREAM 5000 Home Battery. With local monitoring active,
+get an alert when the two sources repeatedly disagree on direction, check an
+absolute difference in watts or compare both readings in Advanced Flow. The
+cards need two fresh sources. Either reading can arrive first. Each local
+reading counts once, even if cloud updates arrive more often. Repair also offers simulated stop scenarios.
+The app cannot send Modbus power commands.
 
 To compare battery energy, open **Repair → Compare energy counters** on a STREAM
 5000 Home Battery. Take two readings while the system runs normally. Allow up to

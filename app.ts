@@ -131,6 +131,12 @@ module.exports = class EcoFlowApp extends Homey.App {
       }
       registerEnergyCards(this.homey);
       registerPowerPreview(this.homey);
+      this.homey.flow.getConditionCard('stream_5000_power_difference').registerRunListener(
+        (args: any) => args.device.batteryDifferenceAbove(args.watts),
+      );
+      this.homey.flow.getActionCard?.('stream_5000_compare_power').registerRunListener(
+        async (args: any) => args.device.compareBatteryPower(),
+      );
     }
     this.homey.settings.on('set', this.settingsHandler);
     // Removing the app-connected STREAM account is an 'unset', not a 'set' — the
