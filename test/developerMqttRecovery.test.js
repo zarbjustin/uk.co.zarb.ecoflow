@@ -377,3 +377,29 @@ test('developer delivery is limited to the current account and exact registered 
   r.socket().client.emit('message', topic('quota'), Buffer.from('{"w":1}'));
   assert.equal(count, 1);
 });
+
+test('repeated reconnects fence abandoned retry timers and retain just the live topics',async t=>{
+  const r=await rig(t);
+  const listener=()=>{};
+  r.broker.subscribe(sn,listener);
+  for(let n=0;n<32;n++){
+    await r.ready();
+    await r.ack('status');
+    await r.ack('quota',0x87);
+    const obsolete=r.route('quota').timer;
+    assert.ok(obsolete);
+    await r.broker.reconnect();
+    await r.ready();
+    obsolete.fn();await settle();
+    assert.equal(r.requests('quota').length,1);
+    assert.equal(r.requests('status').length,1);
+    assert.equal(r.broker.subscriptions.size,2);
+    assert.ok(!r.timers.has(obsolete));
+    assert.ok(r.timers.size<=2);
+  }
+  await r.ack('quota');await r.ack('status');
+  r.broker.unsubscribe(sn,listener);
+  await r.broker.end();
+  assert.equal(r.broker.subscriptions.size,0);
+  assert.equal(r.timers.size,0);
+});

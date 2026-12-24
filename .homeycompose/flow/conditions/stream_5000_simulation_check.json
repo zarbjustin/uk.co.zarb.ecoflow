@@ -1,0 +1,68 @@
+{
+  "id": "stream_5000_simulation_check",
+  "title": {
+    "en": "The simulated battery meets a condition",
+    "de": "Die simulierte Batterie erfüllt eine Bedingung",
+    "nl": "De gesimuleerde accu voldoet aan een voorwaarde"
+  },
+  "hint": {
+    "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent. Uses the latest example for 15 seconds.",
+    "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl. Nutzt das letzte Beispiel für 15 Sekunden.",
+    "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht. Gebruikt het laatste voorbeeld gedurende 15 seconden."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "check",
+      "title": {
+        "en": "Condition",
+        "de": "Bedingung",
+        "nl": "Voorwaarde"
+      },
+      "type": "dropdown",
+      "values": [
+        {
+          "id": "ready",
+          "title": {
+            "en": "Control available",
+            "de": "Steuerung verfügbar",
+            "nl": "Bediening beschikbaar"
+          }
+        },
+        {
+          "id": "native",
+          "title": {
+            "en": "EcoFlow has control",
+            "de": "EcoFlow hat die Steuerung",
+            "nl": "EcoFlow heeft de controle"
+          }
+        },
+        {
+          "id": "capacity",
+          "title": {
+            "en": "Enough power for the plan",
+            "de": "Genug Leistung für den Plan",
+            "nl": "Voldoende vermogen voor dit plan"
+          }
+        },
+        {
+          "id": "reserve",
+          "title": {
+            "en": "Above the reserve",
+            "de": "Über der Reserve",
+            "nl": "Boven de reserve"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "Battery simulation · [[check]]",
+    "de": "Batteriesimulation · [[check]]",
+    "nl": "Accusimulatie · [[check]]"
+  }
+}

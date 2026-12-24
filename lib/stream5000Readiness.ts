@@ -1,5 +1,6 @@
 // Observation-only projection for a single explicit linked comparison.
 // No preview, stored authorisation, target scan or command can originate here.
+import { authorityView } from './stream5000Authority';
 import type { readPowerSnapshot } from './stream5000LocalComparison';
 
 type Snapshot = Awaited<ReturnType<typeof readPowerSnapshot>>;
@@ -70,6 +71,7 @@ export function comparisonChecks(sample: Snapshot, main: string, diagnostic: {
   return {
     decision: 'hold' as const,
     evaluatedAt: last,
+    authority: authorityView(identified ? model : null, identified ? version : null, diagnostic),
     model: identified ? model : null,
     firmware: identified ? version : null,
     checks: {

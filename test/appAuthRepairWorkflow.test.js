@@ -100,7 +100,10 @@ test('local comparison and both daylight endpoints are explicit, translated and 
             window.calls.push([name, input]);
             if (name === 'compare_local_readings') return {
               receivedAt: 1000, systemSoc: 0, systemGridW: -10, systemPvW: 800,
-              readiness: {decision:'hold',evaluatedAt:1000,model:'ES21',firmware:'1.1.7.34',checks:{
+              readiness: {decision:'hold',evaluatedAt:1000,model:'ES21',firmware:'1.1.7.34',
+                authority:{decision:'hold',storedBackup:100,
+                  charge:{permittedWatts:null,zero:['meterInput','secret'],missing:['inverterInput']}},
+                checks:{
                 main:{status:'verified',reason:'snapshot',observedAt:950},
                 target:{status:'unknown',reason:'separate',observedAt:null},
                 charge:{status:'failed',reason:'zero',observedAt:960},
@@ -130,6 +133,8 @@ test('local comparison and both daylight endpoints are explicit, translated and 
       await checks.locator('summary').click();
       const content = await checks.innerText();
       const labels = translations.comparison_checks;
+      for (const text of [...['title','limits','stored','linked','stop','blocked'].map(k=>translations.battery_simulation[k]),
+        translations.local_limits.meterInput,translations.local_limits.inverterInput]) assert.ok(content.includes(text), text);
       for (const text of [labels.title,labels.intro,labels.verified,labels.failed,labels.unknown,labels.separate,
         labels.charge,labels.zero,labels.snapshot,'ES21','1.1.7.34']) assert.ok(content.includes(text));
       assert.doesNotMatch(content,/secret|undefined|comparison_checks\./);

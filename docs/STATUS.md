@@ -1,5 +1,20 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 24 December 2026 — Sprints 72–78 · 2.9.0 local review
+
+The 2.9.0 local candidate passed 2,462 tests, verified Homey validation,
+structural checks, packaged reader checks and npm audit on retry. Lint has
+five existing timer warnings. The packaged examples passed 252 combinations.
+The separate future observer passed 12 offline tests. Fingerprint
+`53948fb357b330d1782e4699d34dd8f1a7869d8beb8a232838147e6108196946`.
+No candidate CI, hardware acceptance or deployment to Homey. Full release
+remains blocked. The installed 2.8.1 run continues separately.
+
+Simulations covered seven days at ten-second intervals and 10,000 seeded
+faults. Of 2,520 artificial stop profiles, 882 returned in budget, 126 were
+late and 1,512 were withheld. Even a timely response cannot establish
+physical handback. The Sprint 78 assessment remains on hold.
+
 ## 24 December 2026 — 2.8.1 settings wordmark · local review
 
 The uncommitted worktree on `candidate/stream-281-security-reliability`

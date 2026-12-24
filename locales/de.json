@@ -1,4 +1,22 @@
 {
+  "battery_simulation": {
+    "simulated": "Simulation",
+    "ready": "Steuerung verfügbar",
+    "interrupted": "Steuerung unterbrochen",
+    "restored": "EcoFlow hat wieder übernommen",
+    "unknown": "Ergebnis unklar",
+    "charge": "Laden",
+    "discharge": "Entladen",
+    "solar": "Solarüberschuss",
+    "title": "Warum die Steuerung gesperrt bleibt",
+    "limits": "Leistungsvermögen und Grenzwerte sind verschieden. Null bedeutet nie unbegrenzte Leistung.",
+    "stored": "Gespeicherter Reservewert. Er bestätigt nicht, dass die Reserve aktiv ist.",
+    "linked": "Das Hauptgerät kann mehrere Akkus zusammen melden. Welche reagieren würden, ist unklar.",
+    "stop": "Ein unabhängiger Stopp und die Rückgabe an EcoFlow sind nicht bestätigt.",
+    "blocked": "Die externe Steuerung ist für diese Firmware nicht bestätigt.",
+    "invalid": "Leistungsvorschau aktivieren und ein gültiges Beispiel wählen. Zehn Sekunden zwischen Simulationen warten.",
+    "expired": "Keine aktuelle Simulation kann diese Bedingung prüfen."
+  },
   "power_practice": {
     "title": "Batterie-Flow üben",
     "badge": "Nur Simulation",

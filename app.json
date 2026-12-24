@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.8.1",
+  "version": "2.9.0",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -2063,6 +2063,86 @@
         ]
       },
       {
+        "id": "stream_5000_simulation_event",
+        "title": {
+          "en": "A battery simulation reports a result",
+          "de": "Batteriesimulation meldet ein Ergebnis",
+          "nl": "Accusimulatie meldt een resultaat"
+        },
+        "hint": {
+          "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent.",
+          "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl.",
+          "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "event",
+            "title": {
+              "en": "Result",
+              "de": "Ergebnis",
+              "nl": "Resultaat"
+            },
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "ready",
+                "title": {
+                  "en": "Control available",
+                  "de": "Steuerung verfügbar",
+                  "nl": "Bediening beschikbaar"
+                }
+              },
+              {
+                "id": "interrupted",
+                "title": {
+                  "en": "Control interrupted",
+                  "de": "Steuerung unterbrochen",
+                  "nl": "Bediening onderbroken"
+                }
+              },
+              {
+                "id": "restored",
+                "title": {
+                  "en": "EcoFlow resumed control",
+                  "de": "EcoFlow hat wieder übernommen",
+                  "nl": "EcoFlow heeft het overgenomen"
+                }
+              },
+              {
+                "id": "unknown",
+                "title": {
+                  "en": "Outcome uncertain",
+                  "de": "Ergebnis unklar",
+                  "nl": "Resultaat onzeker"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "Battery simulation · [[event]]",
+          "de": "Batteriesimulation · [[event]]",
+          "nl": "Accusimulatie · [[event]]"
+        },
+        "tokens": [
+          {
+            "name": "example",
+            "type": "string",
+            "title": {
+              "en": "Simulation result",
+              "de": "Simulationsergebnis",
+              "nl": "Simulatieresultaat"
+            },
+            "example": "Simulation · 100 W · 5 min"
+          }
+        ]
+      },
+      {
         "id": "stream_5000_soc_crossed",
         "title": {
           "en": "System charge crossed a threshold",
@@ -3847,6 +3927,74 @@
         ]
       },
       {
+        "id": "stream_5000_simulation_check",
+        "title": {
+          "en": "The simulated battery meets a condition",
+          "de": "Die simulierte Batterie erfüllt eine Bedingung",
+          "nl": "De gesimuleerde accu voldoet aan een voorwaarde"
+        },
+        "hint": {
+          "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent. Uses the latest example for 15 seconds.",
+          "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl. Nutzt das letzte Beispiel für 15 Sekunden.",
+          "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht. Gebruikt het laatste voorbeeld gedurende 15 seconden."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "check",
+            "title": {
+              "en": "Condition",
+              "de": "Bedingung",
+              "nl": "Voorwaarde"
+            },
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "ready",
+                "title": {
+                  "en": "Control available",
+                  "de": "Steuerung verfügbar",
+                  "nl": "Bediening beschikbaar"
+                }
+              },
+              {
+                "id": "native",
+                "title": {
+                  "en": "EcoFlow has control",
+                  "de": "EcoFlow hat die Steuerung",
+                  "nl": "EcoFlow heeft de controle"
+                }
+              },
+              {
+                "id": "capacity",
+                "title": {
+                  "en": "Enough power for the plan",
+                  "de": "Genug Leistung für den Plan",
+                  "nl": "Voldoende vermogen voor dit plan"
+                }
+              },
+              {
+                "id": "reserve",
+                "title": {
+                  "en": "Above the reserve",
+                  "de": "Über der Reserve",
+                  "nl": "Boven de reserve"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "Battery simulation · [[check]]",
+          "de": "Batteriesimulation · [[check]]",
+          "nl": "Accusimulatie · [[check]]"
+        }
+      },
+      {
         "id": "stream_5000_system_activity",
         "title": {
           "en": "Battery activity is",
@@ -4776,6 +4924,201 @@
             }
           }
         ]
+      },
+      {
+        "id": "stream_5000_simulate_plan",
+        "title": {
+          "en": "Simulate a battery plan",
+          "de": "Batterieplan simulieren",
+          "nl": "Accuplan simuleren"
+        },
+        "hint": {
+          "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent. Solar uses up to 150 W of example surplus.",
+          "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl. Solar nutzt bis zu 150 W Beispielüberschuss.",
+          "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht. Zon gebruikt tot 150 W fictief overschot."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "type": "dropdown",
+            "name": "strategy",
+            "title": {
+              "en": "Plan",
+              "de": "Plan",
+              "nl": "Plan"
+            },
+            "values": [
+              {
+                "id": "charge",
+                "title": {
+                  "en": "Charge",
+                  "de": "Laden",
+                  "nl": "Laden"
+                }
+              },
+              {
+                "id": "discharge",
+                "title": {
+                  "en": "Discharge",
+                  "de": "Entladen",
+                  "nl": "Ontladen"
+                }
+              },
+              {
+                "id": "solar",
+                "title": {
+                  "en": "Surplus solar",
+                  "de": "Solarüberschuss",
+                  "nl": "Zonneoverschot"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "watts",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 1,
+            "max": 500,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "title": {
+              "en": "Minutes",
+              "de": "Minuten",
+              "nl": "Minuten"
+            },
+            "min": 1,
+            "max": 30,
+            "step": 1
+          },
+          {
+            "name": "scenario",
+            "title": {
+              "en": "Example",
+              "de": "Beispiel",
+              "nl": "Voorbeeld"
+            },
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "clear",
+                "title": {
+                  "en": "Normal",
+                  "de": "Normal",
+                  "nl": "Normaal"
+                }
+              },
+              {
+                "id": "scheduled",
+                "title": {
+                  "en": "EcoFlow task active",
+                  "de": "EcoFlow-Aufgabe aktiv",
+                  "nl": "EcoFlow-taak actief"
+                }
+              },
+              {
+                "id": "lost",
+                "title": {
+                  "en": "Missing confirmation",
+                  "de": "Keine Bestätigung",
+                  "nl": "Bevestiging ontbreekt"
+                }
+              },
+              {
+                "id": "reserve",
+                "title": {
+                  "en": "At reserve",
+                  "de": "Reserve erreicht",
+                  "nl": "Reserve bereikt"
+                }
+              },
+              {
+                "id": "limited",
+                "title": {
+                  "en": "50 W limit",
+                  "de": "50 W Grenze",
+                  "nl": "Limiet van 50 W"
+                }
+              },
+              {
+                "id": "other",
+                "title": {
+                  "en": "Another controller",
+                  "de": "Andere Steuerung",
+                  "nl": "Andere regelaar"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "Simulate [[strategy]] up to [[watts]] W for [[minutes]] min · [[scenario]]",
+          "de": "[[strategy]] mit bis zu [[watts]] W für [[minutes]] Min. simulieren · [[scenario]]",
+          "nl": "Simuleer [[strategy]] tot [[watts]] W voor [[minutes]] min · [[scenario]]"
+        }
+      },
+      {
+        "id": "stream_5000_simulate_return",
+        "title": {
+          "en": "Simulate returning control to EcoFlow",
+          "de": "Rückgabe an EcoFlow simulieren",
+          "nl": "Teruggave aan EcoFlow simuleren"
+        },
+        "hint": {
+          "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent.",
+          "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl.",
+          "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "name": "scenario",
+            "title": {
+              "en": "Example",
+              "de": "Beispiel",
+              "nl": "Voorbeeld"
+            },
+            "type": "dropdown",
+            "values": [
+              {
+                "id": "confirmed",
+                "title": {
+                  "en": "Confirmed",
+                  "de": "Bestätigt",
+                  "nl": "Bevestigd"
+                }
+              },
+              {
+                "id": "lost",
+                "title": {
+                  "en": "Missing confirmation",
+                  "de": "Keine Bestätigung",
+                  "nl": "Bevestiging ontbreekt"
+                }
+              }
+            ]
+          }
+        ],
+        "titleFormatted": {
+          "en": "Simulate return to EcoFlow · [[scenario]]",
+          "de": "Rückgabe an EcoFlow simulieren · [[scenario]]",
+          "nl": "Simuleer teruggave aan EcoFlow · [[scenario]]"
+        }
       }
     ]
   },
@@ -6673,9 +7016,9 @@
             "nl": "Voorbeeldflows voor vermogen toestaan"
           },
           "hint": {
-            "en": "Requires local monitoring. Flows can check a proposed battery plan using local readings. No power is requested.",
-            "de": "Benötigt lokale Überwachung. Flows prüfen Pläne mit lokalen Werten. Keine Leistungsanforderung.",
-            "nl": "Vereist lokale monitoring. Flows toetsen plannen met lokale metingen. Er wordt geen vermogen aangevraagd."
+            "en": "Live previews require local monitoring. Simulations use fictional data and can trigger other Flows. Neither sends a battery command.",
+            "de": "Live-Vorschauen benötigen lokale Überwachung. Simulationen verwenden Beispieldaten und können andere Flows auslösen. Keine Batteriebefehle.",
+            "nl": "Livevoorbeelden vereisen lokale monitoring. Simulaties gebruiken fictieve gegevens en kunnen andere Flows starten. Geen accuopdrachten."
           }
         },
         {

@@ -1,0 +1,80 @@
+{
+  "id": "stream_5000_simulation_event",
+  "title": {
+    "en": "A battery simulation reports a result",
+    "de": "Batteriesimulation meldet ein Ergebnis",
+    "nl": "Accusimulatie meldt een resultaat"
+  },
+  "hint": {
+    "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent.",
+    "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl.",
+    "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "event",
+      "title": {
+        "en": "Result",
+        "de": "Ergebnis",
+        "nl": "Resultaat"
+      },
+      "type": "dropdown",
+      "values": [
+        {
+          "id": "ready",
+          "title": {
+            "en": "Control available",
+            "de": "Steuerung verfügbar",
+            "nl": "Bediening beschikbaar"
+          }
+        },
+        {
+          "id": "interrupted",
+          "title": {
+            "en": "Control interrupted",
+            "de": "Steuerung unterbrochen",
+            "nl": "Bediening onderbroken"
+          }
+        },
+        {
+          "id": "restored",
+          "title": {
+            "en": "EcoFlow resumed control",
+            "de": "EcoFlow hat wieder übernommen",
+            "nl": "EcoFlow heeft het overgenomen"
+          }
+        },
+        {
+          "id": "unknown",
+          "title": {
+            "en": "Outcome uncertain",
+            "de": "Ergebnis unklar",
+            "nl": "Resultaat onzeker"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "Battery simulation · [[event]]",
+    "de": "Batteriesimulation · [[event]]",
+    "nl": "Accusimulatie · [[event]]"
+  },
+  "tokens": [
+    {
+      "name": "example",
+      "type": "string",
+      "title": {
+        "en": "Simulation result",
+        "de": "Simulationsergebnis",
+        "nl": "Simulatieresultaat"
+      },
+      "example": "Simulation · 100 W · 5 min"
+    }
+  ]
+}

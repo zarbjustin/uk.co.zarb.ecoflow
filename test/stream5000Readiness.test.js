@@ -123,3 +123,28 @@ test('all 12,500 directional limit combinations keep the other direction indepen
   }
   assert.deepEqual(counts,{verified:4,unknown:4092,failed:8404});
 });
+
+test('separate external allowance from capability, all eight bounds, reserve and future firmware',()=>{
+  const s=sample();
+  const {authority}=read(s);
+  assert.equal(authority.profile,'observed');
+  assert.equal(authority.storedBackup,100);
+  assert.equal(authority.effectiveBackup,null);
+  assert.equal(authority.discharge.lowestReported,500);
+  assert.equal(authority.charge.capacity,700);
+  s.values.firmware=s.version='1.1.7.35';
+  assert.equal(read(s).authority.profile,'unqualified');
+  for (const side of ['charge','discharge']){
+    const suffix=side==='charge'?'Input':'Output';
+    const keys=[side+'Limit','port'+suffix,'meter'+suffix,'inverter'+suffix];
+    for(const key of keys)s.values[key]=0;
+    const d=read(s).authority[side];
+    assert.equal(d.capacity,700);assert.equal(d.permittedWatts,null);
+    assert.equal(d.lowestReported,0);assert.deepEqual(d.zero,keys);
+    s.receipts[keys[0]]=at-1;
+    const missing=read(s).authority[side];
+    assert.equal(missing.lowestReported,null);
+    assert.deepEqual(missing.zero,keys.slice(1));assert.deepEqual(missing.missing,[keys[0]]);
+  }
+  assert.equal(read(s).decision,'hold');assert.equal(read(s).authority.decision,'hold');
+});

@@ -1,0 +1,143 @@
+{
+  "id": "stream_5000_simulate_plan",
+  "title": {
+    "en": "Simulate a battery plan",
+    "de": "Batterieplan simulieren",
+    "nl": "Accuplan simuleren"
+  },
+  "hint": {
+    "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent. Solar uses up to 150 W of example surplus.",
+    "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl. Solar nutzt bis zu 150 W Beispielüberschuss.",
+    "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht. Zon gebruikt tot 150 W fictief overschot."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "strategy",
+      "title": {
+        "en": "Plan",
+        "de": "Plan",
+        "nl": "Plan"
+      },
+      "values": [
+        {
+          "id": "charge",
+          "title": {
+            "en": "Charge",
+            "de": "Laden",
+            "nl": "Laden"
+          }
+        },
+        {
+          "id": "discharge",
+          "title": {
+            "en": "Discharge",
+            "de": "Entladen",
+            "nl": "Ontladen"
+          }
+        },
+        {
+          "id": "solar",
+          "title": {
+            "en": "Surplus solar",
+            "de": "Solarüberschuss",
+            "nl": "Zonneoverschot"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "watts",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 1,
+      "max": 500,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "minutes",
+      "title": {
+        "en": "Minutes",
+        "de": "Minuten",
+        "nl": "Minuten"
+      },
+      "min": 1,
+      "max": 30,
+      "step": 1
+    },
+    {
+      "name": "scenario",
+      "title": {
+        "en": "Example",
+        "de": "Beispiel",
+        "nl": "Voorbeeld"
+      },
+      "type": "dropdown",
+      "values": [
+        {
+          "id": "clear",
+          "title": {
+            "en": "Normal",
+            "de": "Normal",
+            "nl": "Normaal"
+          }
+        },
+        {
+          "id": "scheduled",
+          "title": {
+            "en": "EcoFlow task active",
+            "de": "EcoFlow-Aufgabe aktiv",
+            "nl": "EcoFlow-taak actief"
+          }
+        },
+        {
+          "id": "lost",
+          "title": {
+            "en": "Missing confirmation",
+            "de": "Keine Bestätigung",
+            "nl": "Bevestiging ontbreekt"
+          }
+        },
+        {
+          "id": "reserve",
+          "title": {
+            "en": "At reserve",
+            "de": "Reserve erreicht",
+            "nl": "Reserve bereikt"
+          }
+        },
+        {
+          "id": "limited",
+          "title": {
+            "en": "50 W limit",
+            "de": "50 W Grenze",
+            "nl": "Limiet van 50 W"
+          }
+        },
+        {
+          "id": "other",
+          "title": {
+            "en": "Another controller",
+            "de": "Andere Steuerung",
+            "nl": "Andere regelaar"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "Simulate [[strategy]] up to [[watts]] W for [[minutes]] min · [[scenario]]",
+    "de": "[[strategy]] mit bis zu [[watts]] W für [[minutes]] Min. simulieren · [[scenario]]",
+    "nl": "Simuleer [[strategy]] tot [[watts]] W voor [[minutes]] min · [[scenario]]"
+  }
+}

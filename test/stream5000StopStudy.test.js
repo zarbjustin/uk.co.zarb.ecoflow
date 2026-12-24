@@ -279,3 +279,31 @@ test('a failed release record cannot report recovery or free the disputed claim'
     assert.equal(result.evidence.independentRecovery,undefined);
   });
 });
+
+test('restart between independent observations cannot acquire, replay or reuse the first observation',()=>{
+  study(strict(),s=>{
+    stopped(s);
+    assert.equal(s.step(1000,native(1000)).state,'verifying-release');
+    const initial=[...s.peer.events];
+    const resumed=new Study(strict(),s.journal,epoch+2000);
+    assert.equal(resumed.begin(fixed,native(2000)).frame,undefined);
+    assert.equal(resumed.step(1500,native(3500)).frame,undefined);
+    assert.equal(resumed.pilot.status.evidence.restored,undefined);
+    assert.deepEqual(resumed.peer.events,[]);
+    assert.deepEqual(s.peer.events,initial);
+    assert.equal(s.journal.size,1);
+  });
+});
+
+test('a second observer cannot clear a late task, controller change or retained target after the first witness',()=>{
+  for(const [extra,values] of [
+    [{reserveIdle:false},{}],[{coordinatorIdle:false},{}],[{exclusive:false},{}],
+    [{targetAfter:100},{}],[{target:100,targetAfter:100},{}],[{session:'next'},{}],
+    [{},{pointAfter:1}],[{},{battery:1}],[{},{faults:1}],[{},{connection:'offGrid'}],
+  ])study(strict(),s=>{
+    stopped(s);
+    assert.equal(s.step(1000,native(1000)).state,'verifying-release');
+    s.step(1500,{...native(1500),...extra},values);
+    refused(s);
+  });
+});

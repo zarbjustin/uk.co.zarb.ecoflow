@@ -1,6 +1,6 @@
 {
   "name": "uk.co.zarb.ecoflow",
-  "version": "2.8.1",
+  "version": "2.9.0",
   "scripts": {
     "build": "tsc",
     "test": "tsc && node --test test/*.test.js",

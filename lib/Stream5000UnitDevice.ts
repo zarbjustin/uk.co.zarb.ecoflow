@@ -5,6 +5,7 @@ import {
   comparePower, comparisonTags, DirectionAlert, pairIssue,
 } from './stream5000PairDiagnostics';
 import { PowerPreview } from './stream5000Preview';
+import { BatterySimulation } from './stream5000Simulation';
 import { Plan, PlanRequest, previewSetting } from './stream5000PowerPlan';
 import { CONFIGURATION_MAX_AGE_MS, Stream5000ConfigurationTracker } from './stream5000Configuration';
 import { EnergyWatch, View } from './energyFlows';
@@ -466,6 +467,20 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private readonly preview = new PowerPreview();
+  private readonly simulation = new BatterySimulation();
+
+  private simulationEpoch() {
+    return this.isEnergyAggregate() && !this.isStopped() && this.getAvailable()
+      && this.getSetting(previewSetting) === true ? this.deliveryGeneration : null;
+  }
+
+  currentSimulation() {
+    return this.simulation.current(this.simulationEpoch());
+  }
+
+  simulateBattery(args: unknown, returning: boolean, publish: Parameters<BatterySimulation['run']>[3]) {
+    return this.simulation.run(args, returning, this.simulationEpoch(), publish);
+  }
 
   latestPowerPreview() {
     return this.preview.latest(Date.now());
@@ -526,6 +541,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   async onInit(): Promise<void> {
+    this.simulation.clear();
     this.preview.clear();
     this.alerts = new SystemAlerts();
     this.dispatch.reset();
@@ -1661,6 +1677,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   async onSettings({ newSettings, changedKeys }: { newSettings: any; changedKeys: string[] }): Promise<void> {
+    this.simulation.clear();
     this.preview.clear();
     if (changedKeys.includes(settingKey)) {
       if (!this.localSession || changedKeys.includes('reserve_request_enabled')) {
@@ -1745,6 +1762,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private async teardown(): Promise<void> {
+    this.simulation.clear();
     this.preview.clear();
     this.dispatch.reset();
     this.localSession?.stop();

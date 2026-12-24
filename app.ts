@@ -2,6 +2,7 @@
 
 import Homey from 'homey';
 import { createHash, randomUUID } from 'crypto';
+import { registerBatterySimulation } from './lib/stream5000Simulation';
 import { registerPowerPreview } from './lib/stream5000Preview';
 import { registerEnergyCards } from './lib/energyFlows';
 import { systemTriggers } from './lib/streamSystemAlerts';
@@ -137,6 +138,7 @@ module.exports = class EcoFlowApp extends Homey.App {
       }
       registerEnergyCards(this.homey);
       registerPowerPreview(this.homey);
+      registerBatterySimulation(this.homey);
       this.homey.flow.getConditionCard('stream_5000_power_difference').registerRunListener(
         (args: any) => args.device.batteryDifferenceAbove(args.watts),
       );

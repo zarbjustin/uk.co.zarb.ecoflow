@@ -154,9 +154,9 @@
         "nl": "Voorbeeldflows voor vermogen toestaan"
       },
       "hint": {
-        "en": "Requires local monitoring. Flows can check a proposed battery plan using local readings. No power is requested.",
-        "de": "Benötigt lokale Überwachung. Flows prüfen Pläne mit lokalen Werten. Keine Leistungsanforderung.",
-        "nl": "Vereist lokale monitoring. Flows toetsen plannen met lokale metingen. Er wordt geen vermogen aangevraagd."
+        "en": "Live previews require local monitoring. Simulations use fictional data and can trigger other Flows. Neither sends a battery command.",
+        "de": "Live-Vorschauen benötigen lokale Überwachung. Simulationen verwenden Beispieldaten und können andere Flows auslösen. Keine Batteriebefehle.",
+        "nl": "Livevoorbeelden vereisen lokale monitoring. Simulaties gebruiken fictieve gegevens en kunnen andere Flows starten. Geen accuopdrachten."
       }
     },
     {

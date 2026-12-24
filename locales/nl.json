@@ -1,4 +1,22 @@
 {
+  "battery_simulation": {
+    "simulated": "Simulatie",
+    "ready": "Bediening beschikbaar",
+    "interrupted": "Bediening onderbroken",
+    "restored": "EcoFlow heeft het overgenomen",
+    "unknown": "Resultaat onzeker",
+    "charge": "Laden",
+    "discharge": "Ontladen",
+    "solar": "Zonneoverschot",
+    "title": "Waarom bediening geblokkeerd blijft",
+    "limits": "Accuvermogen en vermogenslimieten verschillen. Nul betekent nooit onbeperkt vermogen.",
+    "stored": "Opgeslagen reserve. Dit bevestigt niet dat de reserve actief is.",
+    "linked": "De hoofdeenheid kan meerdere accu’s samen melden. Welke zouden reageren is onbekend.",
+    "stop": "Onafhankelijk stoppen en de bediening teruggeven aan EcoFlow zijn nog niet bevestigd.",
+    "blocked": "Externe bediening is voor deze firmware niet bevestigd.",
+    "invalid": "Schakel vermogensvoorbeelden in en kies een geldig voorbeeld. Wacht tien seconden tussen simulaties.",
+    "expired": "Geen actuele simulatie kan deze voorwaarde controleren."
+  },
   "power_practice": {
     "title": "Oefenen met een batterij-Flow",
     "badge": "Alleen simulatie",

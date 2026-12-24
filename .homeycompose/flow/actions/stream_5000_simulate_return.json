@@ -1,0 +1,52 @@
+{
+  "id": "stream_5000_simulate_return",
+  "title": {
+    "en": "Simulate returning control to EcoFlow",
+    "de": "Rückgabe an EcoFlow simulieren",
+    "nl": "Teruggave aan EcoFlow simuleren"
+  },
+  "hint": {
+    "en": "Fictional readings only. Enable power previews first. A simulation may trigger other Flows. No battery command is sent.",
+    "de": "Nur Beispieldaten. Zuerst die Leistungsvorschau aktivieren. Simulationen können andere Flows auslösen. Kein Batteriebefehl.",
+    "nl": "Alleen voorbeeldgegevens. Schakel eerst vermogensvoorbeelden in. Simulaties kunnen andere Flows starten. Geen accuopdracht."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "name": "scenario",
+      "title": {
+        "en": "Example",
+        "de": "Beispiel",
+        "nl": "Voorbeeld"
+      },
+      "type": "dropdown",
+      "values": [
+        {
+          "id": "confirmed",
+          "title": {
+            "en": "Confirmed",
+            "de": "Bestätigt",
+            "nl": "Bevestigd"
+          }
+        },
+        {
+          "id": "lost",
+          "title": {
+            "en": "Missing confirmation",
+            "de": "Keine Bestätigung",
+            "nl": "Bevestiging ontbreekt"
+          }
+        }
+      ]
+    }
+  ],
+  "titleFormatted": {
+    "en": "Simulate return to EcoFlow · [[scenario]]",
+    "de": "Rückgabe an EcoFlow simulieren · [[scenario]]",
+    "nl": "Simuleer teruggave aan EcoFlow · [[scenario]]"
+  }
+}

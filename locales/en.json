@@ -1,4 +1,22 @@
 {
+  "battery_simulation": {
+    "simulated": "Simulation",
+    "ready": "Control available",
+    "interrupted": "Control interrupted",
+    "restored": "EcoFlow resumed control",
+    "unknown": "Outcome uncertain",
+    "charge": "Charge",
+    "discharge": "Discharge",
+    "solar": "Surplus solar",
+    "title": "Why controls stay off",
+    "limits": "Battery capability and power limits are separate. A zero never means unlimited power.",
+    "stored": "Stored backup level. This does not tell us whether backup is active.",
+    "linked": "The main unit can report several batteries together. We cannot confirm which ones would respond.",
+    "stop": "An independent stop and return to EcoFlow remain unverified.",
+    "blocked": "External control is unverified for this firmware.",
+    "invalid": "Enable power previews and choose a valid example. Allow ten seconds between simulations.",
+    "expired": "No current simulation can answer this condition."
+  },
   "power_practice": {
     "title": "Practise a battery Flow",
     "badge": "Simulation only",

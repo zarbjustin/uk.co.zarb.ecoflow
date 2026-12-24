@@ -1,4 +1,9 @@
 {
+  "2.9.0": {
+    "en": "Try battery plans in simulated Flows and see why local control remains on hold. Modbus monitoring stays read-only.",
+    "de": "Batteriepläne in Flows simulieren und erfahren, warum die lokale Steuerung gesperrt bleibt. Modbus liest weiterhin nur Daten.",
+    "nl": "Simuleer accuplannen in Flows en bekijk waarom lokale bediening geblokkeerd blijft. Modbus leest alleen gegevens."
+  },
   "2.8.1": {
     "en": "Pairing now saves Developer API keys when you add a device. You can disconnect these keys separately. Realtime updates resume on existing devices after you switch them back on.",
     "de": "Developer-API-Schlüssel werden beim Hinzufügen eines Geräts gespeichert. Die Verbindung kann separat getrennt werden. Echtzeitdaten werden nach dem erneuten Einschalten auch für vorhandene Geräte wieder empfangen.",

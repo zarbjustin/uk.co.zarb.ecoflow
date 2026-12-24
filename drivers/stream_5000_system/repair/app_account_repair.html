@@ -317,6 +317,26 @@
         + (observed ? ' · ' + time(check.observedAt) : ''));
     }
     if (lines.length <= 2) return;
+    const authority = report.authority;
+    if (authority?.decision === 'hold') {
+      const copy = key => Homey.__('battery_simulation.' + key);
+      const fields = key => Homey.__('local_limits.' + key);
+      lines.push('', copy('title'), copy('limits'));
+      for (const side of ['charge', 'discharge']) {
+        const group = authority[side];
+        const suffix = side === 'charge' ? 'Input' : 'Output';
+        const allowed = [side + 'Limit', 'port' + suffix, 'meter' + suffix, 'inverter' + suffix];
+        if (!group || group.permittedWatts !== null) continue;
+        for (const reason of ['zero', 'missing']) {
+          if (!Array.isArray(group[reason])) continue;
+          const names = allowed.filter(k => group[reason].includes(k)).map(fields);
+          if (names.length) lines.push(label(reason) + ' · ' + names.join(', '));
+        }
+      }
+      if (Number.isInteger(authority.storedBackup) && authority.storedBackup >= 0 && authority.storedBackup <= 100)
+        lines.push(authority.storedBackup + '% · ' + copy('stored'));
+      lines.push(copy('linked'), copy('stop'), copy('blocked'));
+    }
     checks.querySelector('p').textContent = lines.join('\n');
     checks.hidden = false;
   }

@@ -12,6 +12,9 @@ test('release check rejects accidental Energy, actions, public routes, permissio
   const { loadReleaseInputs, assertReleaseBoundaries } = await import('../scripts/check-release-boundaries.mjs');
   const baseline = loadReleaseInputs(path.join(__dirname, '..'));
   for (const mutate of [
+    value => { value.app.flow.actions.find(c=>c.id==='stream_5000_simulate_plan').args[2].max=501; },
+    value => { value.app.flow.actions.find(c=>c.id==='stream_5000_simulate_return').args[0].filter+='|stream'; },
+    value => { value.app.flow.triggers.find(c=>c.id==='stream_5000_simulation_event').tokens[0].type='number'; },
     value => { value.app.drivers.find(driver => driver.id === 'smartmeter_dual_ct_preview').energy = { cumulative: true }; },
     value => { value.app.drivers.find(d => d.id === 'stream_5000_system').settings.find(s => s.id === 'local_power_preview').value = true; },
     value => { value.app.flow.actions.find(c => c.id === 'stream_5000_compare_power').args.push({ type: 'number', name: 'charge' }); },

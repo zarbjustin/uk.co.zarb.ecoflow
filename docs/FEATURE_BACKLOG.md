@@ -1,5 +1,15 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 24 December 2026 — Sprints 72–78 · 2.9.0 local review
+
+The 2.9.0 candidate adds opt-in practice Flows and a diagnostic explanation
+for power limits. Keep simulation triggers isolated from real actions. Next
+review the separate worktree, confirm exact CI and obtain an approved
+preservation window. Run a new exact-runtime soak after any approved install.
+Prove mixed-pack scope, effective backup, directional limits, target clearance,
+exclusive ownership and independent stop under connection loss on suitable
+equipment before reconsidering Sprint 55C. No pilot or automatic retry.
+
 ## 24 December 2026 — Sprints 66–71 · 2.8.1 prepared locally
 
 The separate worktree on `candidate/stream-281-security-reliability` contains

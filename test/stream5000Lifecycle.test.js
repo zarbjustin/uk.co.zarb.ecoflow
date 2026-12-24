@@ -3420,3 +3420,25 @@ test('Advanced Flow distinguishes missing sources, receipt skew and fallback wit
   assert.equal(h.polls, 2);
   assert.equal(h.events.length, 0);
 });
+
+test('fictional battery events are default-off and never read the Modbus session, persist, or create live previews',async()=>{
+  const {device:d}=await harness(classes.Stream5000UnitDevice,{},'ES21SYNTHETIC001');
+  d.available=true;
+  let sent=0;
+  d.localSession.previewSample=()=>assert.fail('unexpected read');
+  const args={scenario:'clear',strategy:'discharge',minutes:2,watts:50};
+  const notify=async()=>{sent++;};
+  await assert.rejects(d.simulateBattery(args,false,notify));
+  d.settings.local_power_preview=true;
+  const before=structuredClone([d.values,d.settings,d.store]);
+  await d.simulateBattery(args,false,notify);
+  assert.equal(sent,1);
+  assert.equal(d.currentSimulation().result.watts,50);
+  assert.equal(d.latestPowerPreview(),undefined);
+  assert.deepEqual([d.values,d.settings,d.store],before);
+  d.deliveryGeneration++;
+  assert.equal(d.currentSimulation(),undefined);
+  await d.onUninit();
+  assert.equal(d.currentSimulation(),undefined);
+  await assert.rejects(d.simulateBattery(args,false,notify));
+});

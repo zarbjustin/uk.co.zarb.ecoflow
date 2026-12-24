@@ -110,6 +110,26 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
           ? [['minutes', 'number', 1, 30, 1], ['stopAt', 'number', 0, 100, 1]] : [])]);
     }
   }
+  const simulations = {
+    simulate_plan: ['actions', 'scenario', ['clear','scheduled','lost','reserve','limited','other']],
+    simulate_return: ['actions', 'scenario', ['confirmed','lost']],
+    simulation_event: ['triggers', 'event', ['ready','interrupted','restored','unknown']],
+    simulation_check: ['conditions', 'check', ['ready','native','capacity','reserve']],
+  };
+  for (const [suffix, [kind, name, choices]] of Object.entries(simulations)) {
+    const id = 'stream_5000_' + suffix;
+    additions[kind].push(id);
+    const card = app.flow[kind].find(c => c.id === id);
+    assert.match(card.title.en, /simulat/i);
+    if (kind === 'triggers') assert.deepEqual(card.tokens.map(t=>[t.name,t.type]), [['example','string']]);
+    else assert.equal(card.tokens, undefined);
+    assert.match(card.hint.en, /No battery command/);
+    const baseArgs = app.flow.actions.find(c => c.id === 'stream_5000_preview_power').args;
+    assert.deepEqual(contract(card.args), [
+      ...contract(baseArgs.slice(0, suffix==='simulate_plan' ? 4 : 1)),
+      {type:'dropdown', name, values:choices.map(id=>({id}))},
+    ], id);
+  }
   for (const [kind, oldCards] of Object.entries(legacy.flow)) {
     assert.deepEqual(app.flow[kind].map(card => card.id).sort(), [...oldCards.map(card => card.id), ...additions[kind]].sort(), 'unexpected Flow identities');
     for (const old of oldCards) {

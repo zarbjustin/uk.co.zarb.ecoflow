@@ -1,5 +1,24 @@
 # Codex cross-machine handover
 
+## 24 December 2026 — Sprints 72–78 · 2.9.0 local review
+
+This separate worktree is on `candidate/stream-290-control-readiness`,
+based on the installed 2.8.1 source at `21e6f244a470381785086449aa2e8b73322308c2`.
+See [the engineering review](STREAM_290_CONTROL_READINESS.md). Keep private
+operator evidence outside the repository.
+
+The 2.9.0 candidate adds four opt-in fictional Flow cards, separates missing
+and zero limits and rehearses ownership, timing and recovery without writing
+to hardware. The private Sprint 78 evaluator ran locally with all 17 checks
+open. The 2.9.0 observer is sealed and dormant. No release, installation,
+battery change or control authorisation. The previous exception is spent.
+
+Preserve the running Development 2.8.1 observer through 26 December at
+21:37 GMT, the 24 December 23:10 comparison and the 23:18 conditional
+review. Only the obsolete 2.5.0 installation job was removed. Never carry
+those observations into 2.9.0 acceptance. Review source, exact CI and fresh
+preservation separately before any future installation.
+
 ## 24 December 2026 — 2.8.1 settings wordmark · local review
 
 The uncommitted worktree on `candidate/stream-281-security-reliability`
