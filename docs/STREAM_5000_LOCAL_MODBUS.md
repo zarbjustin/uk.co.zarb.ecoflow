@@ -1,5 +1,16 @@
 # STREAM 5000 local Modbus monitoring
 
+## Local follow-up · Consumption and power limits
+
+EcoFlow lists consumption at 40519 as a two-word float in watts. On the linked system studied, the main returned out-of-range consumption during both charging and discharging. The retained diagnostics classify these values as above 100 kW. They do not contain the original words, so the reason remains open. Keep the [published register layout](https://cdn-fe.ecoflow.com/69dc953de3f384f94257f6a2/20261117/local-api.html) and the existing range checks.
+
+- **Check local support** reports a rejected load by category. A plausible value, including zero, remains unverified. Only the diagnostic status and reason leave the reader for this field.
+- **Surplus solar** requires verified consumption. While 40519 remains unqualified, a local surplus preview cannot create a plan, refresh a cached result or trigger a preview Flow. Existing fixed charge and discharge previews still require their own checks. PV monitoring and Homey Energy accounting are unchanged.
+- **Grid and battery limits** shows what the battery reports for charge and discharge capability (45121–45122). An unsigned 16-bit capability of 65535 is invalid. The power limits are separate 32-bit values. The reader preserves real zeroes and leaves missing values unknown.
+- **Compare local battery readings** explains when all eight limits report zero alongside active local battery power (above 5 W in magnitude). Charging and discharging have both been observed with zero limits. Never substitute the capability values for these limits or assume zero means unlimited. A missing or zero bound blocks plans in that direction.
+
+The next evidence needed is the manufacturer's interpretation of 40519 and of zero limits when no external control point is selected. No alternate decoding, extra reads or device changes are introduced here.
+
 ## Development 2.4.0 · Read-only comparison checks
 
 The linked Repair comparison adds **What this reading confirms** in English, Dutch and German. It uses existing register receipts and asks for no further access. Positive limits and an idle selector do not grant control. See [Sprints 36–40, software evidence and outstanding hardware checks](STREAM_240_CONTROL_READINESS.md).

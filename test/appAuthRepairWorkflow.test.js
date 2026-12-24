@@ -165,6 +165,19 @@ test('local comparison and both daylight endpoints are explicit, translated and 
       await page.clock.fastForward(20001);
       assert.equal(await checks.isVisible(),false);
       assert.equal(await checks.locator('p').textContent(),'');
+      for (const [battery, active] of [[-301,true], [200,true], [5,false], [-5,false], [0,false], [null,false]]) {
+        await page.evaluate(watts => {
+          window.Homey.emit = async () => ({
+            receivedAt: 1000, systemBatteryW: watts,
+            diagnostic: { loadStatus: 'unverified', validLimits: 8, zeroLimits: 8, allLimitsZero: true },
+          });
+        }, battery);
+        await page.locator('#local-read').click();
+        const update = await page.locator('#local-result').innerText();
+        assert.ok(update.includes(t.zeroLimits));
+        assert.ok(t.activeZero);
+        assert.equal(update.includes(t.activeZero), active);
+      }
       for (const [validLimits, zeroLimits, message] of [
         [0,0,t.partialLimits], [7,7,t.partialLimits], [8,3,t.mixedLimits], [8,0,t.positiveLimits],
       ]) {
@@ -180,6 +193,7 @@ test('local comparison and both daylight endpoints are explicit, translated and 
         for (const expected of [message, t.earlier, t.reused, 'Δ 20 W']) assert.ok(update.includes(expected));
         if (validLimits < 8) assert.ok(update.includes(validLimits + '/8'));
         assert.equal(update.includes(t.zeroLimits), false);
+        assert.equal(update.includes(t.activeZero), false);
         assert.equal(await page.locator('#local-result').evaluate(node=>node.scrollWidth <= node.clientWidth), true);
         assert.doesNotMatch(update, /local_battery_comparison\.|undefined|NaN/);
       }

@@ -294,11 +294,11 @@ export class LocalSession {
     const { result, current } = await this.explicitRead(signal,
       (address, sn, active, port) => readPowerSnapshot(address, sn, active, undefined, port));
     const {
-      model, version, at, last, values,
+      model, version, at, last, values, invalidKeys,
     } = result;
     return {
       snapshot: {
-        model, version, at, last, values,
+        model, version, at, last, values, invalidKeys,
       },
       current,
     };

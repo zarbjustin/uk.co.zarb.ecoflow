@@ -215,6 +215,9 @@ test('mobile support check is explicit, localised, separate from account sign-in
     const source = fs.readFileSync(path.join(__dirname,'../drivers/stream_5000_unit/repair/app_account_repair.html'),'utf8');
     const success = await fixture({exception:{[0x870]:2}}).run();
     const member = await fixture({role:0}).run();
+    const invalid = await fixture({ change(offset, b) {
+      if (offset === 0x206) b.writeFloatBE(100001);
+    } }).run();
     for (const language of ['en','de','nl']) {
       const messages = require('../locales/' + language + '.json');
       const page = await browser.newPage({viewport:{width:360,height:740}});
@@ -226,7 +229,7 @@ test('mobile support check is explicit, localised, separate from account sign-in
           __: key => key.split('.').reduce((obj,k)=>obj[k],messages),
           emit: async (name,value) => { window.calls.push([name,value]); return results.shift(); },
         };
-      }, {messages,results:[{error:'discovery'},success,member]});
+      }, {messages,results:[{error:'discovery'},success,member,invalid]});
       await page.setContent(source);
       const panel=page.locator('#local-support');
       await panel.locator('summary').click();
@@ -243,13 +246,18 @@ test('mobile support check is explicit, localised, separate from account sign-in
       assert.match(result,/-35[,.]5 W/);
       assert.match(result,/0 %/);
       assert.ok(result.includes(messages.local_support.unsupported));
+      assert.ok(result.includes(messages.local_battery_comparison.loadUnverified));
       assert.doesNotMatch(result,/undefined|NaN|local_support\.|987654321|ES21/);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await button.click();
       const other=await report.innerText();
       assert.ok(other.includes(messages.local_support.withheld));
       assert.doesNotMatch(other,/-35[,.]5 W|kWh/);
-      assert.deepEqual(await page.evaluate(()=>window.calls),['',host,host].map(a=>['check_local_support',a]));
+      await button.click();
+      const rejected = await report.innerText();
+      assert.ok(rejected.includes(messages.local_battery_comparison.aboveRange));
+      assert.doesNotMatch(rejected, /100[., ]?001|undefined|local_battery_comparison\./);
+      assert.deepEqual(await page.evaluate(()=>window.calls),['',host,host,host].map(a=>['check_local_support',a]));
       assert.deepEqual(errors,[]);
       await page.close();
     }
@@ -543,6 +551,74 @@ test('manual inspection is system-only, redacted, throttled and cancelled on dis
   assert.equal(reads,4);
 });
 
+test('support never publishes a plausible main load as measured or leaks a rejected value', async () => {
+  for (const serial of [sn, 'ES22SYNTHETIC001']) {
+    for (const [watts, reason] of [[351], [0], [100000], [-1,'negative'], [100001,'aboveRange'], [NaN,'nonFinite']]) {
+      const result = await fixture({ serial, change(offset, b) {
+        if (offset === 0x206) b.writeFloatBE(watts);
+      } }).run();
+      const load = byKey(result, 'load');
+      assert.deepEqual(load, reason ? { key: 'load', status: 'invalid', loadReason: reason }
+        : { key: 'load', status: 'unverified' });
+      assert.equal(byKey(result, 'grid').value, 123.125);
+    }
+    for (const [code, status] of [[2,'unsupported'], [3,'unavailable']]) {
+      const r = await fixture({ serial, exception: { 0x206: code } }).run();
+      assert.deepEqual(byKey(r, 'load'), { key: 'load', status });
+    }
+  }
+});
+
+test('plausible Modbus load cannot qualify a surplus preview or trigger its Flow', async () => {
+  const { PowerPreview, previewError } = require('../.homeybuild/lib/stream5000Preview');
+  const { powerPlan } = require('../.homeybuild/lib/stream5000PowerPlan');
+  const f = fixture({ change(offset, b) {
+    dataFor({ ...example, 45121: 750, 45649: 0, 42049: 0, 45643: 500, 45641: 400, 40527: 50 })(offset, b);
+    const watts = { 40519: 351, 40521: -300, 40523: 651, 40525: 0 }[offset + 40001];
+    if (watts !== undefined) b.writeFloatBE(watts);
+  } });
+  const request = { mode: 'solar', watts: 450, minutes: 1, stopAt: 80 };
+  const preview = new PowerPreview();
+  let snapshot, notified = false;
+  await assert.rejects(preview.run(request, async () => {
+    snapshot = await f.preview();
+    return { snapshot, current: () => true };
+  }, () => { notified = true; }), e => previewError(e) === 'solarLoad');
+  assert.equal(notified, false);
+  assert.equal(preview.latest(Date.now()), undefined);
+  assert.equal(snapshot.loadStatus, 'unverified');
+  assert.equal(snapshot.values.load, null);
+  assert.equal(powerPlan({ ...request, mode: 'charge' }, snapshot, snapshot.last).watts, 450);
+  assert.equal(f.requests.length, 29);
+});
+
+test('activity and positive capability do not make eight zero limits usable in either direction', async () => {
+  const { linkedComparison } = require('../.homeybuild/lib/stream5000Comparison');
+  const { powerPlan } = require('../.homeybuild/lib/stream5000PowerPlan');
+  for (const battery of [-400, 400]) {
+    const f = fixture({ change(offset, b) {
+      dataFor({ ...example, 45121: 750, 45122: 600, 45649: 0, 42049: 0, 40527: 50 })(offset, b);
+      if (offset >= 0x1600 && offset <= 0x160e) b.writeUInt32BE(0);
+      if (offset === 0x20c) b.writeFloatBE(battery);
+      if (offset === 0x206) b.writeFloatBE(100001);
+    } });
+    const sample = await f.preview();
+    const r = linkedComparison(sample, sn, {}, undefined, null, sample.last);
+    assert.equal(r.systemBatteryW, battery);
+    assert.equal(r.diagnostic.allLimitsZero, true);
+    assert.equal(r.diagnostic.availableCharge, 750);
+    assert.equal(r.diagnostic.availableDischarge, 600);
+    assert.equal(r.diagnostic.loadReason, 'aboveRange');
+    assert.equal(r.readiness.decision, 'hold');
+    for (const mode of ['charge', 'discharge', 'solar']) {
+      const stopAt = mode === 'discharge' ? 20 : 80;
+      assert.throws(() => powerPlan({ mode, stopAt, watts: 100, minutes: 1 }, sample, sample.last), /limits/);
+      if (mode !== 'solar') assert.equal(r.readiness.checks[mode].reason, 'zero');
+    }
+    assert.equal(f.requests.length, 29);
+  }
+});
+
 test('power preview is one FC03 plan on the paired main without targets or heartbeat', async () => {
   for (const serial of [sn,'ES22SYNTHETIC001']) {
     const f=fixture({serial,change:dataFor({...example,45649:0,42049:0,45643:500,45641:400})});
@@ -680,6 +756,7 @@ test('load diagnostics distinguish absent, unsupported, invalid and unqualified 
     [{serial:'ES22SYNTHETIC001'},'unverified'],
   ]){
     const f=fixture(options),sample=await f.preview();
+    assert.equal(sample.values.load,null);
     assert.equal(sample.loadStatus,expected);
     assert.equal(sample.loadReason,reason);
     const {linkedComparison}=require('../.homeybuild/lib/stream5000Comparison');
@@ -720,5 +797,22 @@ test('grouped live and individual diagnostic decoders agree on signed battery, g
         assert.equal(values[name], expected);
       }
     }
+  }
+});
+
+test('wire sentinel and missing limit stay distinct through the preview and Repair boundary', async () => {
+  const { powerPlan } = require('../.homeybuild/lib/stream5000PowerPlan');
+  for (const [value, reason] of [[65535,'invalid'],[null,'missing'],[0,'zero'],[99,'low']]) {
+    const f = fixture({
+      exception: value === null ? {0x1400:2} : {},
+      change: dataFor({...example,45121:value ?? 0,45649:0,42049:0,45643:500,45641:400}),
+    });
+    const sample = await f.preview();
+    const api = await handlers('stream_5000_system',()=>({sn}),{},{
+      async previewPower(request) { return powerPlan(request,sample,sample.last); },
+    });
+    assert.deepEqual(await api.preview_local_power({mode:'charge', watts:100, minutes:1, stopAt:80}),
+      {error:'limits', bound:'availableCharge',reason});
+    assert.equal(f.requests.length,29);
   }
 });

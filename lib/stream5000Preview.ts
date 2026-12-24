@@ -1,13 +1,17 @@
 import { randomUUID } from 'crypto';
 import type Homey from 'homey';
 import {
-  Plan, PlanRequest, powerPlan, PowerSnapshot, request,
+  limitDetail, Plan, PlanRequest, powerPlan, PowerSnapshot, request,
 } from './stream5000PowerPlan';
 
-const errors = new Set(['invalid', 'limits', 'grid', 'level', 'occupied', 'solar', 'faults',
+const errors = new Set(['invalid', 'limits', 'grid', 'level', 'occupied', 'solar', 'solarLoad', 'faults',
   'busy', 'scope', 'disabled', 'discovery', 'unavailable']);
 export function previewError(e: unknown) {
   return e instanceof Error && errors.has(e.message) ? e.message : 'unavailable';
+}
+
+export function previewFailure(e: unknown) {
+  return { error: previewError(e), ...limitDetail(e) };
 }
 
 type Read = (signal: AbortSignal) => Promise<{ snapshot: PowerSnapshot; current: () => boolean }>;
@@ -71,7 +75,13 @@ export class PowerPreview {
 }
 
 export function registerPowerPreview(homey: Homey.App['homey']) {
-  const fail = (e: unknown) => Error(homey.__(`power_preview.${previewError(e)}`));
+  const fail = (e: unknown) => {
+    const detail = limitDetail(e);
+    const message = homey.__(`power_preview.${previewError(e)}`);
+    if (!detail) return Error(message);
+    return Error([message, homey.__(`local_limits.${detail.bound}`),
+      homey.__(`power_preview.reason.${detail.reason}`)].join(' · '));
+  };
   homey.flow.getActionCard?.('stream_5000_preview_power').registerRunListener(async (args: any) => {
     try {
       await args.device.previewPower(request({ ...args, mode: args.strategy }));

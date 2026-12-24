@@ -233,8 +233,16 @@ const points: readonly Point[] = [
 ];
 const inputs = [1, 2, 3, 4].map((n) => power(`input${n}`, 0x2102 + 2 * n, false, false));
 
+// Classify rejected consumption without retaining or displaying the raw float.
+function rejectedLoad(data: Buffer) {
+  const watts = data.readFloatBE();
+  if (!Number.isFinite(watts)) return 'nonFinite' as const;
+  return watts < 0 ? 'negative' as const : 'aboveRange' as const;
+}
+
 export type LocalSupportRow = {
-  key: string; status: 'read' | 'unsupported' | 'unavailable' | 'invalid' | 'untested' | 'readable';
+  key: string; status: 'read' | 'unsupported' | 'unavailable' | 'invalid' | 'untested' | 'readable' | 'unverified';
+  loadReason?: ReturnType<typeof rejectedLoad>;
   value?: string | number; unit?: Point['unit'];
 };
 
@@ -260,7 +268,10 @@ export async function checkLocalStream5000(host: unknown, expectedSerial: string
     const value = decode(point, i);
     if (/^pack[1-3]$/.test(key) && (typeof packs !== 'number' || Number(key.slice(-1)) > packs)) continue;
     if (typeof reply !== 'object') rows.push({ key, status: reply ?? 'untested' });
-    else if (value === null) rows.push({ key, status: 'invalid' });
+    else if (key === 'load' && showSystem) {
+      rows.push(value === null ? { key, status: 'invalid', loadReason: rejectedLoad(reply.data) }
+        : { key, status: 'unverified' });
+    } else if (value === null) rows.push({ key, status: 'invalid' });
     else if (point === group) rows.push({ key, status: stableGroup ? 'readable' : 'unavailable' });
     else if (point === role && !stableRole) rows.push({ key, status: 'unavailable' });
     else if (point.system && !showSystem) rows.push({ key, status: 'readable' });
@@ -286,13 +297,6 @@ const livePoints = points.filter((p) => Object.prototype.hasOwnProperty.call(liv
 // Settings, counters and explicit support checks keep their separate read plans.
 const liveBlock = { ...reads[1], parts: livePoints };
 export type LocalPollPlan = { individual: boolean };
-
-// Classify rejected consumption without retaining or displaying the raw float.
-function rejectedLoad(data: Buffer) {
-  const watts = data.readFloatBE();
-  if (!Number.isFinite(watts)) return 'nonFinite' as const;
-  return watts < 0 ? 'negative' as const : 'aboveRange' as const;
-}
 
 async function readScoped(host: unknown, expectedSerial: string, signal: AbortSignal, connect: Connect,
   port: number, memberOnly: boolean, selected: readonly Point[], poll?: LocalPollPlan) {
@@ -456,9 +460,14 @@ export async function readPowerSnapshot(host: unknown, expectedSerial: string, s
   const receipts = Object.fromEntries(items.map((field) => [field.key, field.receivedAt]));
   receipts.firmwareStart = items[0].receivedAt;
   const load = items.find((field) => field.key === 'load');
-  let loadStatus: LocalSupportRow['status'] | 'unverified' = load?.missing ?? 'unavailable';
+  let loadStatus: LocalSupportRow['status'] = load?.missing ?? 'unavailable';
   if (load && !load.missing) loadStatus = load.value === null ? 'invalid' : 'unverified';
+  // 40519 has no qualified consumption mapping. A bounded float is still
+  // diagnostic only. The preview consumes values without diagnostic metadata.
+  values.load = null;
+  const invalidKeys = items.filter((field) => field.receivedAt !== null && field.value === null)
+    .map((field) => field.key);
   return {
-    receipts, loadStatus, loadReason: load?.loadReason, groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
+    receipts, invalidKeys, loadStatus, loadReason: load?.loadReason, groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
   };
 }

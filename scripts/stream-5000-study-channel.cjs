@@ -16,7 +16,7 @@ class StudyChannel {
   transmit(operation, ms) {
     if (this.#closed || this.#pending) return;
     const { pilot, peer, start } = this.#study;
-    const sent = pilot.take(operation, start + ms);
+    const sent = pilot.take(operation, start + ms, peer.observe(start + ms));
     if (!sent) return;
     this.#pending = {ticket: sent.ticket, received: Buffer.alloc(0)};
     return peer.dispatch(sent, start + ms);

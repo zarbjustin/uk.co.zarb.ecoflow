@@ -3,11 +3,20 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { examples } = require('../scripts/stream-5000-practice-fixtures.cjs');
+
+test('embedded outcomes match the synthetic main and member and contain no study or device data', () => {
+  const html = fs.readFileSync('drivers/stream_5000_system/repair/app_account_repair.html','utf8');
+  const json = html.split('id="practice-outcomes">')[1].split('</script>')[0];
+  assert.deepEqual(JSON.parse(json),examples());
+  assert.doesNotMatch(json,/session|serial|sender|account|owner|host|ticket|frame|target|group/i);
+});
 
 test('practice is isolated from live readings, account Repair, settings and Flow previews in all languages', async () => {
   const source=fs.readFileSync('drivers/stream_5000_system/repair/app_account_repair.html','utf8');
   const practice=source.slice(source.indexOf('<details id="power-practice"'), source.indexOf('<!-- Local support panel.'));
   assert.doesNotMatch(practice,/Homey\.emit|fetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage/);
+  const cases=examples();
   const browser=await chromium.launch();
   try {
     for (const lang of ['en','de','nl']) {
@@ -35,26 +44,57 @@ test('practice is isolated from live readings, account Repair, settings and Flow
       const status=()=>panel.locator('[role=status]').innerText();
       const mode=panel.locator('[name=direction]');
       const outcome=panel.locator('[name=outcome]');
+      const permission=panel.locator('[name=practiceOnly]');
       await panel.locator('summary').click();
       assert.ok((await panel.innerText()).includes(text.badge));
+      const clipped = await panel.locator('select').evaluateAll(selects => {
+        const ctx=document.createElement('canvas').getContext('2d');
+        return selects.flatMap(select => {
+          ctx.font=getComputedStyle(select).font;
+          return [...select.options].filter(option=>ctx.measureText(option.textContent).width>select.clientWidth-40)
+            .map(option=>option.textContent);
+        });
+      });
+      assert.deepEqual(clipped,[]);
       assert.ok((await panel.innerText()).includes('23:05–23:06'));
+      assert.equal(await permission.isChecked(),false);
+      await action('start');
+      assert.equal(await status(),text.noPermission);
+      assert.equal(await panel.locator('li').count(),0);
+      await permission.check();
+      await mode.selectOption('solar');
+      assert.equal(await permission.isChecked(),false);
+      await permission.check();
+      await action('start');
+      assert.equal(await status(),text.solarHold);
+      await action('reset');
       for(const direction of ['charge','discharge']){
         await mode.selectOption(direction);
-        for(const option of ['normal','lost','conflict']){
+        for(const option of Object.keys(cases[direction])){
           await outcome.selectOption(option);
+          assert.equal(await permission.isChecked(),false);
+          await permission.check();
           await action('start');
           assert.ok(await mode.isDisabled());
-          if(option==='conflict') {
-            assert.equal(await status(),text.blocked);
+          const blocked = option === 'conflict' ? text.blocked : option === 'zero' ? text.limitHold
+            : option === 'window' && direction === 'charge' ? text.windowHold : null;
+          if(blocked) {
+            assert.equal(await status(),blocked);
             assert.equal(await panel.locator('li').count(),0);
           } else {
             assert.ok((await panel.locator('li').first().innerText()).includes(text[direction]));
+            if (option === 'reduce') {
+              assert.match(await panel.locator('ol').innerText(), /200 W/);
+              assert.match(await panel.locator('ol').innerText(), /100 W/);
+            }
+            // A stale UI change cannot make an unsafe outcome look successful.
+            if (option === 'lost') await outcome.evaluate(el => { el.value = 'normal'; });
             if(direction==='charge') await action('stop');
             else await page.clock.fastForward(60001);
             assert.equal(await status(),text.pending);
-            assert.equal(await panel.locator('li').last().innerText(),direction==='charge'?text.manual:text.expired);
+            assert.equal(await panel.locator('li').last().innerText(),direction==='charge'?text.manual:option==='level'?text.levelStop:text.expired);
             await action('verify');
-            assert.equal(await status(),option==='normal'?text.confirmed:text.unknown);
+            assert.equal(await status(),['normal','reduce','level','window'].includes(option)?text.confirmed:text.unknown);
           }
           assert.doesNotMatch(await panel.innerText(),/undefined|NaN|power_practice\./);
           assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
@@ -63,12 +103,14 @@ test('practice is isolated from live readings, account Repair, settings and Flow
         }
       }
       await outcome.selectOption('normal');
+      await permission.check();
       await action('start');
       await panel.locator('summary').click();
       await page.clock.fastForward(60010);
       await panel.locator('summary').click();
       assert.equal(await status(),'');
       assert.equal(await panel.locator('li').count(),0);
+      assert.equal(await permission.isChecked(),false);
       assert.deepEqual(await page.evaluate(()=>window.calls),[]);
       const read=page.locator('#target-check');
       const msg=()=>read.locator('[role=status]').innerText();

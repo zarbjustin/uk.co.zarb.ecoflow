@@ -1,4 +1,9 @@
 {
+  "2.5.0": {
+    "en": "Practise STREAM 5000 battery plans in Repair. Surplus solar previews are blocked until local consumption is verified. Saved Flows are preserved. Modbus remains read-only.",
+    "de": "Teste STREAM 5000-Pläne unter Reparatur. Die Vorschau für Solarüberschuss ist gesperrt, bis der lokale Verbrauch bestätigt ist. Gespeicherte Flows bleiben erhalten. Modbus hat nur Lesezugriff.",
+    "nl": "Oefen met STREAM 5000-plannen in Repareren. Voorbeelden voor zonneoverschot blijven geblokkeerd tot het lokale verbruik is bevestigd. Opgeslagen Flows blijven behouden. Modbus blijft alleen-lezen."
+  },
   "2.4.0": {
     "en": "In Repair, compare local STREAM 5000 readings and see which checks are still missing. The comparison remains read-only.",
     "de": "Vergleiche unter Reparatur lokale STREAM 5000-Messwerte und sieh, welche Prüfungen noch fehlen. Der Vergleich liest nur Daten.",

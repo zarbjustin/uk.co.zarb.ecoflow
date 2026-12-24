@@ -15,7 +15,7 @@ test('compiled Modbus reader uses only reviewed FC03 spans', async () => {
 test('package gate detects study leakage, another TCP entry point, writes and oversize reads', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'study-check-'));
   t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
-  for (const [name,content] of [['stream-5000-study-channel.cjs',''],['api.js','class FakePeer {}'],['index.js',"require('node:net')"]]) {
+  for (const [name,content] of [['stream-5000-study-channel.cjs',''],['stream-5000-practice-fixtures.cjs',''],['api.js','class FakePeer {}'],['index.js',"require('node:net')"]]) {
     const file = path.join(dir,name);
     fs.writeFileSync(file,content);
     assert.throws(() => inspect(dir));
@@ -32,4 +32,20 @@ test('package gate detects study leakage, another TCP entry point, writes and ov
   assert.throws(()=>checkFrame(frame,1,3,8));
   frame.writeUInt16BE(40607,8);
   assert.throws(()=>checkFrame(frame,1,606,9),/heartbeat/);
+});
+
+test('bundled practice cannot depend on a Flow, network or persisted opt-in', t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'practice-check-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const name='drivers/stream_5000_system/repair/app_account_repair.html';
+  const file=path.join(dir,name);
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  const source=fs.readFileSync(name,'utf8');
+  fs.writeFileSync(file,source);
+  inspect(dir);
+  for (const injection of ["Homey.emit('run')","fetch('/send')","localStorage.setItem('allow','1')",
+    "navigator.sendBeacon('x')",'<script src="external.js"></script>']) {
+    fs.writeFileSync(file,source.replace('<!-- Local support panel.',injection+'<!-- Local support panel.'));
+    assert.throws(()=>inspect(dir),/practice must stay local/);
+  }
 });

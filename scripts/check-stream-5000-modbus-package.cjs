@@ -13,11 +13,20 @@ function inspect(root, dir = '') {
     assert(!entry.isSymbolicLink(), 'unexpected link ' + name);
     // First-party guard only. Locked dependencies are checked separately.
     if (name === 'node_modules') continue;
-    assert(!/^(?:scripts|test|docs)$|stream-5000-(?:study|control-pilot|fake-peer|fault-study)|\.witness$|\.sqlite$|^env\.json$/i.test(name), 'excluded file ' + name);
+    assert(!/^(?:scripts|test|docs)$|stream-5000-(?:study|control-pilot|fake-peer|fault-study|practice-fixtures)|\.witness$|\.sqlite$|^env\.json$/i.test(name), 'excluded file ' + name);
     if (entry.isDirectory()) { inspect(root,name); continue; }
     if (!/\.(?:[cm]?js|html?)$/.test(name)) continue;
     const code = fs.readFileSync(path.join(root,name),'utf8');
     assert(!/StudyJournal|StudyChannel|stream-5000-control-pilot|simulated-control|class FakePeer/.test(code), 'study code ' + name);
+    if (name === 'drivers/stream_5000_system/repair/app_account_repair.html') {
+      const start = code.indexOf('<details id="power-practice"');
+      const end = code.indexOf('<!-- Local support panel.',start);
+      assert(start >= 0 && end > start, 'missing practice boundary');
+      const practice = code.slice(start,end);
+      assert(practice.includes('id="practice-outcomes"'), 'missing examples');
+      assert(!/Homey(?!\.__\()|\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|localStorage|sessionStorage|sendBeacon|postMessage)\b|<form|<script[^>]*\bsrc=/i.test(practice),
+        'practice must stay local');
+    }
     const net = /(?:require\s*\(\s*|import\s*\(\s*|from\s*)['"](?:node:)?net['"]/;
     if (name !== readerPath) assert(!net.test(code), 'unexpected TCP client ' + name);
     else {

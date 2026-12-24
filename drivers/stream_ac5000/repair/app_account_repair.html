@@ -103,7 +103,11 @@
       lines.push(tr('scope'));
       for (const row of report.rows) {
         if (['firmware', 'soc', 'packs', 'input1'].includes(row.key)) lines.push('');
-        const value = row.status !== 'read' ? tr(row.status)
+        const load = row.key === 'load';
+        const reason = load && row.status === 'invalid' && ['nonFinite','negative','aboveRange'].includes(row.loadReason)
+          ? ' · ' + Homey.__('local_battery_comparison.' + row.loadReason) : '';
+        const value = load && row.status === 'unverified' ? Homey.__('local_battery_comparison.loadUnverified')
+          : row.status !== 'read' ? tr(row.status) + reason
           : row.key === 'role' ? tr(row.value)
           : Number.isFinite(row.value) ? row.value.toLocaleString(undefined, { maximumFractionDigits: 4 }) + (row.unit ? ' ' + row.unit : '')
           : row.value;

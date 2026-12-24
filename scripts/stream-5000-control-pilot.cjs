@@ -46,6 +46,16 @@ function freshPower(s, now) {
 // Simulation budgets, not guarantees of physical response time.
 const stopBudget = 2000;
 const restoreBudget = 10000;
+
+// Simulation policy only. Require the full interval, including the
+// handback observation budget, to fit in the same London evening.
+// Study plans are at most 30 minutes. Check the end separately from the
+// start so a charge cannot continue renewing across midnight.
+function fitsEvening(now, end) {
+  return Number.isSafeInteger(now) && now >= 0 && now < end
+    && end <= 8640000000000000 - restoreBudget
+    && london.format(now) > '23:00:00' && london.format(end + restoreBudget) > '23:00:00';
+}
 const tolerance = watts => Math.abs(watts) * 0.1;
 function baselineMatches(s) {
   return Math.abs(s.values.battery - s.independentWatts) <= Math.max(1, tolerance(s.values.battery))
@@ -139,7 +149,7 @@ class Pilot {
     if (!Number.isSafeInteger(origin) || origin < 0 || !Number.isSafeInteger(end)
       || end > s.authorisedUntil || end > 8640000000000000) return this.#review('duration');
     const target = plan.mode === 'discharge' ? -plan.watts : plan.watts;
-    if (target > 0 && london.format(now) <= '23:00:00') return this.#review('outside-window');
+    if (target > 0 && !fitsEvening(now, end)) return this.#review('outside-window');
     if (!freshPower(s, now) || !baselineMatches(s) || !distinguishable(target, s.independentWatts)
       || !distinguishable(target, s.values.battery)) return this.#review('baseline');
     let key;
@@ -154,15 +164,44 @@ class Pilot {
 
   // A queued frame can still be cancelled. Once handed to the simulated
   // channel, delivery may take effect even if the caller cancels immediately.
-  take(operation, now) {
+  take(operation, now, observation) {
     const op = this.#pending;
     if (!op || op.sent || this.#dispatching) return;
     this.#dispatching = true;
-    try { return this.#take(op, operation, now); }
+    try { return this.#take(op, operation, now, observation); }
     finally { this.#dispatching = false; }
   }
 
-  #take(op, operation, now) {
+  // A journal fences local claimants only. The fake peer provides a separate
+  // instantaneous view at handoff. A real network cannot guarantee atomicity.
+  #handoffDecision(s, now, stopping) {
+    const r = this.#run;
+    const active = ['observed','reducing','releasing'].includes(this.#state);
+    const point = active ? 1 : 0;
+    if (!supervised(s) || binding(s)?.pin !== r.key.pin || s.at !== now || s.last !== now
+      || s.target !== (r.confirmedTarget ?? 0) || s.targetAfter !== s.target
+      || s.values?.point !== point || s.values.pointAfter !== point) return 'review';
+    // A verified stop needs ownership, not a renewed grant to move power.
+    if (stopping) return 'allow';
+    const decline = active ? 'stop' : 'review';
+    if (conflict(s) || !Number.isSafeInteger(s.authorisedUntil) || s.authorisedUntil < r.end
+      || !freshPower(s, now) || !baselineMatches(s)) return decline;
+    try {
+      const checked = (active ? recheckBatteryPlan : powerPlan)(r.plan, s, now);
+      if (checked.watts !== r.plan.watts) return decline;
+    } catch { return decline; }
+    const samples = [s.values.battery, s.independentWatts];
+    if (active && samples.some(w => Math.abs(w - r.confirmedTarget) > tolerance(r.confirmedTarget))) return 'stop';
+    if (this.#state !== 'observed') {
+      if (samples.some(w => !distinguishable(r.target, w))) return decline;
+      // Credit movement only against the last pre-dispatch measurement.
+      [r.localBaseline, r.baseline] = samples;
+    }
+    r.measured = s.measuredAt;
+    return 'allow';
+  }
+
+  #take(op, operation, now, observation) {
     if (operation?.ticket !== op.ticket) return;
     const validClock = this.#advance(now);
     if (this.#pending !== op || this.#state !== op.state) return;
@@ -173,9 +212,19 @@ class Pilot {
     if (!validClock || now >= op.timeout
       || now >= this.#run.validUntil || now > this.#run.end || !Buffer.isBuffer(operation.frame)
       || !operation.frame.equals(op.frame) || (op.next !== 'verifying-release'
-        && (now >= this.#run.end - 2000 || (this.#run.target > 0 && op.next !== 'observed'
-          && london.format(now) <= '23:00:00')))) {
+        && (now >= this.#run.end - stopBudget || (this.#run.target > 0 && !fitsEvening(now, this.#run.end))))) {
       this.#review('dispatch-cancelled');
+      return;
+    }
+    let decision = 'review';
+    try { decision = this.#handoffDecision(observation, now, op.next === 'verifying-release'); }
+    catch { /* Missing or invalid evidence cannot authorise a simulated handoff. */ }
+    if (decision === 'stop' && this.#canCancel()) {
+      this.tick(now, true);
+      return;
+    }
+    if (decision !== 'allow') {
+      this.#review('handoff-conflict');
       return;
     }
     try {
@@ -297,7 +346,7 @@ class Pilot {
     if (release) return before ? this.#review('staged-target') : this.#release(now);
     if (before && (!fresh || !baselineMatches(s) || !distinguishable(r.target, v.battery)
       || !distinguishable(r.target, s.independentWatts)
-      || (r.target > 0 && london.format(now) <= '23:00:00'))) return this.#review('staged-target');
+      || (r.target > 0 && !fitsEvening(now, r.end)))) return this.#review('staged-target');
     if (reduceTo !== undefined && (this.#state !== 'observed' || !Number.isInteger(reduceTo)
       || reduceTo < 1 || reduceTo >= Math.abs(r.target))) return before ? this.#review('staged-target') : this.#release(now);
     if (this.#state === 'staged') {

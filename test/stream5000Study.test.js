@@ -107,10 +107,11 @@ test('only a fresh independent measurement after the right acknowledgement quali
   const s = new Study();
   const other = new Study({}, s.journal);
   const first = s.begin();
-  const second = other.begin(fixed, { group: 'office', main: 'different', members: [], session: 'other' });
+  const otherScope = { group: 'office', main: 'different', members: [], session: 'other' };
+  const second = other.begin(fixed, otherScope);
   assert.deepEqual(first.frame, second.frame);
-  assert.ok(s.pilot.take(first,epoch));
-  assert.ok(other.pilot.take(second,epoch));
+  assert.ok(s.pilot.take(first,epoch,s.peer.observe(epoch)));
+  assert.ok(other.pilot.take(second,epoch,other.peer.observe(epoch,otherScope)));
   assert.equal(s.pilot.acknowledge(second.frame, epoch + 1, second.ticket).state, 'review');
   other.pilot.tick(epoch + 2001);
   assert.equal(new Set(s.journal.unresolved.map(x => x.reference)).size, 2);
@@ -194,9 +195,10 @@ test('London start boundary, DST, midnight, elapsed clock drift, suspension and 
     ['2026-03-29T01:00:00Z',false],['2026-10-25T01:00:00Z',false],
   ]) assert.equal(!!new Study({},memory(),Date.parse(date)).begin().frame, allowed);
   const midnight = new Study({},memory(),Date.parse('2026-12-01T23:59:59.950Z'));
-  midnight.deliver(midnight.begin(),0);
-  midnight.step(100);
-  held(midnight);
+  const refused = midnight.begin();
+  assert.equal(refused.reason,'outside-window');
+  assert.equal(refused.frame,undefined);
+  assert.equal(midnight.journal.size,0);
   for (const jump of [1,-1,60000]) {
     let drift = 0;
     const s = new Study({},memory(),epoch, now => now-epoch+drift);

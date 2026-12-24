@@ -1,19 +1,19 @@
 {
   "power_practice": {
-    "title": "Een accuplan leren stoppen",
-    "badge": "Alleen oefenen",
-    "help": "Deze oefening gebruikt voorbeeldgegevens en kan je accu’s niet wijzigen.",
+    "title": "Oefenen met een batterij-Flow",
+    "badge": "Alleen simulatie",
+    "help": "Probeer een plan met voorbeeldmetingen. Je batterijen en opgeslagen Flows blijven ongewijzigd.",
     "system": "Voorbeeldsysteem · 1 hoofdunit + 1 gekoppelde unit",
     "scope": "Eén vermogensdoel geldt voor beide units. De hoofdmeting telt één keer.",
     "direction": "Richting",
-    "charge": "Laden · stop bij 80%",
-    "discharge": "Ontladen · stop bij 20%",
+    "charge": "Laden tot 80%",
+    "discharge": "Ontladen tot 20%",
     "scenario": "Oefenscenario",
     "normal": "EcoFlow neemt over",
     "lost": "Verbinding valt weg",
-    "conflict": "Andere taak actief bij de start",
+    "conflict": "Andere taak actief",
     "level": "Beginlading",
-    "power": "Systeemvermogen",
+    "power": "Voorbeeldvermogen",
     "window": "Voorbeeldtijd in Londen",
     "maximum": "Maximale duur",
     "start": "Oefening starten",
@@ -25,7 +25,7 @@
     "ack": "Antwoord ontvangen. Controleer het vermogen nog.",
     "measured": "Voorbeeldmeting",
     "manual": "Handmatige stop aangevraagd",
-    "expired": "Tijdslimiet bereikt. Stop aangevraagd.",
+    "expired": "Nog twee seconden. Stop aangevraagd.",
     "pending": "Wachten op bevestiging van overname door EcoFlow.",
     "confirmed": "Oefening klaar. Doelwaarde gewist, 0 W gemeten en EcoFlow heeft de regeling terug.",
     "unknown": "Stop in dit voorbeeld onbevestigd. Controleer bij een echte test het systeem in EcoFlow, gebruik de afgesproken handmatige stop en controleer of EcoFlow het heeft overgenomen. Probeer het niet opnieuw.",
@@ -35,7 +35,33 @@
     "point": "Regelpunt",
     "target": "Opgeslagen doelwaarde",
     "retained": "Een eerdere doelwaarde is nog ingesteld. Los dit eerst op voordat je een nieuw plan start.",
-    "absent": "Geen eenduidige meting. Controleer de lokale toegang of probeer het later opnieuw."
+    "absent": "Geen eenduidige meting. Controleer de lokale toegang of probeer het later opnieuw.",
+    "when": "Als",
+    "condition": "En",
+    "then": "Dan",
+    "trigger": "De oefening start",
+    "checks": "Toestemming, tijdstip, vermogenslimieten en wie de batterij aanstuurt",
+    "noPermission": "Vink ‘Alleen dit voorbeeld uitvoeren’ aan om te oefenen.",
+    "permission": "Alleen dit voorbeeld uitvoeren",
+    "allowed": "Alleen de simulatie is actief.",
+    "reduce": "Verlagen naar 100 W",
+    "reduced": "Lager vermogen bevestigd",
+    "retainedCase": "Doelwaarde blijft staan",
+    "takeover": "Nog vermogen",
+    "takeoverDetail": "EcoFlow meldt de overname, maar er loopt nog steeds vermogen. Het stopcommando is niet bevestigd.",
+    "slowStop": "Geen stopbevestiging",
+    "timeoutDetail": "Geen tijdige stopbevestiging. Probeer het niet opnieuw.",
+    "relinked": "Koppeling gewijzigd",
+    "zero": "Vermogenslimiet 0 W",
+    "solar": "Zonne-overschot",
+    "solarHold": "Dit voorbeeld vereist een bevestigde verbruiksmeting.",
+    "reachLevel": "Stop bij laadniveau",
+    "levelStop": "Batterijniveau bereikt. Stop aangevraagd.",
+    "limitHold": "Een vereiste vermogenslimiet is 0 W. Het plan kan niet starten.",
+    "windowHold": "In dit voorbeeld moeten laden en herstel vóór middernacht klaar zijn.",
+    "crossMidnight": "Na middernacht",
+    "relinkDetail": "De gekoppelde apparaten zijn gewijzigd. Controleer wie de batterij aanstuurt.",
+    "retainedDetail": "De oude doelwaarde is nog ingesteld. De overdracht is niet bevestigd."
   },
   "power_preview": {
     "title": "Accuplan bekijken",
@@ -64,7 +90,14 @@
     "busy": "Controle loopt of is net klaar. Wacht tien seconden.",
     "disabled": "Activeer lokale monitoring en voorbeeldflows op de thuisbatterij.",
     "discovery": "Lokale accudienst niet gevonden.",
-    "expired": "Voorbeeld verlopen. Controleer opnieuw."
+    "expired": "Voorbeeld verlopen. Controleer opnieuw.",
+    "solarLoad": "Het lokale verbruik ontbreekt of is niet bevestigd. Voor een plan met zonne-overschot is een bevestigde waarde nodig.",
+    "reason": {
+      "invalid": "Ongeldige meting",
+      "missing": "Meting ontbreekt",
+      "low": "Onder gevraagd vermogen",
+      "zero": "Gemeld vermogen is 0 W"
+    }
   },
   "energy_widget": {
     "power": "Batterijvermogen",
@@ -927,12 +960,12 @@
     "scope": "Het gekoppelde systeem, de hoofdunit of de firmware kon niet worden bevestigd. Controleer de apparaten in EcoFlow.",
     "discovery": "Homey kan de gekoppelde units niet vinden. Controleer het netwerk en Modbus TCP in EcoFlow.",
     "unavailable": "Geen bevestigde meting. Probeer het opnieuw zodra de hoofdunit bereikbaar is.",
-    "current": "Nu beschikbaar",
+    "current": "Gemeld vermogen",
     "connection": "Netverbinding",
     "onGrid": "Verbonden met het net",
     "offGrid": "Los van het net",
-    "availableCharge": "Beschikbaar laadvermogen",
-    "availableDischarge": "Beschikbaar ontlaadvermogen",
+    "availableCharge": "Laadvermogen",
+    "availableDischarge": "Ontlaadvermogen",
     "battery": "Batterijlimieten",
     "chargeLimit": "Max. laadvermogen",
     "dischargeLimit": "Max. ontlaadvermogen",
@@ -945,7 +978,9 @@
     "meterInput": "Meter · afname",
     "meterOutput": "Meter · teruglevering",
     "note": "Een limiet van nul zegt niet hoeveel vermogen is toegestaan. De back-upreserve staat los van de ontlaadgrens. Ook 100% bevestigt niet dat back-up actief is.",
-    "snapshot": "Momentopname · verdwijnt na 20 seconden"
+    "snapshot": "Momentopname · verdwijnt na 20 seconden",
+    "inverterInput": "Ingang omvormer",
+    "inverterOutput": "Uitgang omvormer"
   },
   "counter_check": {
     "title": "Energietellers vergelijken",
@@ -1139,6 +1174,7 @@
     "partialLimits": "Ontvangen limieten",
     "mixedLimits": "Limieten met 0 W",
     "positiveLimits": "Alle acht limieten zijn positief. Het beschikbare vermogen is hiermee niet bevestigd.",
-    "zeroLimits": "Alle acht vermogenslimieten geven 0 W aan. De bruikbare limieten zijn onbekend."
+    "zeroLimits": "Alle acht vermogenslimieten geven 0 W aan. De bruikbare limieten zijn onbekend.",
+    "activeZero": "Ondanks deze nulwaarden meldt de batterij dat hij wordt opgeladen of ontladen."
   }
 }

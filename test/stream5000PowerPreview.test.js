@@ -50,6 +50,14 @@ test('previews are integer, time bounded, direction-specific and limited by all 
   }
 });
 
+test('power previews reject reserved 16-bit capabilities without truncating 32-bit limits', () => {
+  for (const [intent, capability, limit] of [[fixed,'availableCharge','chargeLimit'],
+    [discharge,'availableDischarge','dischargeLimit']]) {
+    for (const n of [65535, 65536, 100000]) assert.throws(() => calc(intent, { [capability]: n }), /limits/);
+    assert.equal(calc(intent, { [capability]: 65534, [limit]: 66001 }).watts, 100);
+  }
+});
+
 test('solar cannot spend battery discharge or missing load, and keeps an export margin', () => {
   assert.equal(calc(solar).watts,250);
   assert.equal(calc(solar,{battery:200}).watts,100);
@@ -76,8 +84,9 @@ test('Modbus frame allowlist covers signed limits, point release and heartbeat o
     assert.throws(()=>writeFrame(5,key,val));
   }
 });
-function echo(p, operation, now) {
-  const sent=p.take(operation,now-1);
+function echo(p, operation, now, target = 0, point = 0) {
+  const observed = sample(now-1-T,{point,pointAfter:point,battery:point*target},{target,independentWatts:point*target});
+  const sent=p.take(operation,now-1,observed);
   return p.acknowledge(sent.frame,now,sent.ticket);
 }
 function start(journal=new StudyJournal(':memory:', true), input=fixed) {
@@ -88,10 +97,10 @@ function start(journal=new StudyJournal(':memory:', true), input=fixed) {
   assert.equal(echo(p,a,T+10).state,'staged');
   const b=p.step(sample(100,{}, {target}),T+100);
   assert.equal(b.frame.readUInt16BE(8),40608);
-  assert.equal(echo(p,b,T+110).state,'primed');
+  assert.equal(echo(p,b,T+110,target).state,'primed');
   const c=p.step(sample(200,{}, {target}),T+200);
   assert.equal(c.frame.readUInt16BE(8),45649);
-  assert.equal(echo(p,c,T+220).state,'awaiting-power');
+  assert.equal(echo(p,c,T+220,target).state,'awaiting-power');
   return p;
 }
 const active=(dt,edits={},values={})=>sample(dt,{point:1,pointAfter:1,battery:edits.target??100,...values},{target:100,independentWatts:100,measuredAt:T+dt,...edits});
@@ -105,7 +114,7 @@ test('echo, measured power, release request and independent restoration are four
     assert.equal(stop.state,'releasing');
     assert.equal(stop.frame.readInt16BE(10),0);
     assert.equal(stop.frame.readUInt16BE(8),45649);
-    assert.equal(echo(p,stop,T+6001).state,'verifying-release');
+    assert.equal(echo(p,stop,T+6001,target,1).state,'verifying-release');
     assert.equal(journal.size,1);
     assert.equal(p.step(sample(7000,{}, {nativeRestored:true,physicalStop:true,restoredAt:T+7000}),T+7000).state,'released');
     assert.equal(journal.size,0);
@@ -126,7 +135,7 @@ test('preflight refuses permission, owner, model, stop, firmware and expired app
 test('missing, corrupt or late acknowledgements never retry and keep ownership quarantined on restart',()=>{
   for(const damage of ['timeout','exception','stale','wrong-register','wrong-value','wrong-unit','short','extra']){
     const j=new StudyJournal(':memory:', true),p=new Pilot(j);
-    let {frame,ticket}=p.take(p.start(sample(),fixed,T),T);
+    let {frame,ticket}=p.take(p.start(sample(),fixed,T),T,sample());
     if(damage==='exception')frame[7]=0x86;
     if(damage==='stale')frame[1]++;
     if(damage==='wrong-register')frame[9]++;
@@ -162,7 +171,7 @@ test('heartbeat is conditional on fresh receipts and never extends the fixed end
     const out=p.step(active(t),T+t);
     if(t===25000||t===45000||t===58000){
       assert.equal(out.frame.readUInt16BE(8),t===58000?45649:40608);
-      echo(p,out,T+t+1);
+      echo(p,out,T+t+1,100,1);
     }else assert.equal(out.frame,undefined);
   }
   assert.equal(p.step(sample(61000,{},{physicalStop:true}),T+61000).state,'review');
@@ -253,6 +262,9 @@ test('all three Flow contracts enforce aggregate, opt-in, expiry, languages and 
   assert.equal(yes({...a,watts:101}),false);
   assert.equal(yes({...a,strategy:'solar'}),false);
   await assert.rejects(handlers.stream_5000_preview_power({...a,watts:501}),/invalid/);
+  device.previewPower=async i=>calc(i,{portInput:0});
+  await assert.rejects(handlers.stream_5000_preview_power(a),
+    {message:'power_preview.limits · local_limits.portInput · power_preview.reason.zero'});
   device.previewPower=async()=>{throw Error('private-data');};
   await assert.rejects(handlers.stream_5000_preview_power(a),{message:'power_preview.unavailable'});
 });
@@ -271,6 +283,9 @@ test('Repair panel is opt-in, mobile safe, localised and clears changed, late an
           calls.push([name,args]);
           if(calls.length===2)await new Promise(ok=>{window.delayed=ok;});
           if(calls.length===4)return {error:'solar'};
+          if(calls.length===5)return {error:'solarLoad'};
+          if(calls.length===6)return {error:'limits',bound:'inverterInput',reason:'zero'};
+          if(calls.length===7)return {error:'limits',bound:'private',reason:'unexpected'};
           return {model:'ES21',version:'1.2.3.4',soc:0,mode:args.mode,watts:100,maxWh:9,validMs:12000};
         }};
       },words);
@@ -304,6 +319,13 @@ test('Repair panel is opt-in, mobile safe, localised and clears changed, late an
       assert.ok((await status()).includes(solarLabel+' · 100 W'));
       await click();
       assert.equal(await status(),words.power_preview.solar);
+      await click();
+      assert.equal(await status(),words.power_preview.solarLoad);
+      await click();
+      assert.equal(await status(),[words.power_preview.limits,words.local_limits.inverterInput,
+        words.power_preview.reason.zero].join(' · '));
+      await click();
+      assert.equal(await status(),words.power_preview.limits);
       assert.ok(!(await status()).includes('100 W'));
       await page.close();
     }
@@ -317,7 +339,7 @@ test('a supervised reduction requires a new echo and measured response, never ex
     assert.equal(p.step(report(1000,100),T+1000).state,'observed');
     const next=p.step(report(2000,100),T+2000,false,50);
     assert.equal(next.frame.readInt16BE(10),sign*50);
-    assert.equal(echo(p,next,T+2010).state,'awaiting-power');
+    assert.equal(echo(p,next,T+2010,sign*100,1).state,'awaiting-power');
     assert.equal(p.step(report(3000,50),T+3000).state,'observed');
     assert.equal(p.step(report(4000,50),T+4000,false,100).state,'releasing');
   }
@@ -333,4 +355,26 @@ test('failed tariff and solar checks cannot create or renew a plan',()=>{
   assert.equal(target.frame.readInt16BE(10),250);
   echo(p,target,T+1);
   assert.equal(p.step(sample(100,{grid:0},{target:250}),T+100).state,'review');
+});
+
+test('preview explains only the failing directional bound and preserves zero, missing and invalid distinctions', () => {
+  const { previewFailure } = require('../.homeybuild/lib/stream5000Preview');
+  for (const [intent,keys] of [[fixed,['availableCharge','chargeLimit','portInput','meterInput','inverterInput']],
+    [discharge,['availableDischarge','dischargeLimit','portOutput','meterOutput','inverterOutput']]]) {
+    for (const key of keys) for (const [n,reason] of [[null,'missing'],[undefined,'missing'],[-1,'invalid'],
+      [0,'zero'],[99,'low'],[100001,'invalid']]) {
+      assert.throws(() => calc(intent, { [key]: n }), error => {
+        assert.deepEqual(previewFailure(error),{error:'limits', bound:key, reason});
+        return true;
+      });
+    }
+  }
+  assert.throws(() => calc(fixed, {meterInput:null}, {invalidKeys:['meterInput']}), error => {
+    assert.deepEqual(previewFailure(error),{error:'limits',bound:'meterInput',reason:'invalid'});
+    return true;
+  });
+  assert.deepEqual(previewFailure(Object.assign(Error('limits'), {bound:'private',reason:'private'})),{error:'limits'});
+  assert.deepEqual(previewFailure(Error('private')),{error:'unavailable'});
+  assert.equal(calc(solar, { inverterInput: 10 }).watts, 10);
+  assert.equal(calc(fixed,{dischargeLimit:null}).watts, 100);
 });

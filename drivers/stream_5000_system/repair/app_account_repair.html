@@ -395,7 +395,10 @@
           else if (d.zeroLimits === 0) lines.push(tr('positiveLimits'));
           else if (!d.allLimitsZero) lines.push(tr('mixedLimits') + ' ' + d.zeroLimits + '/8');
         }
-        if (d.allLimitsZero) lines.push(tr('zeroLimits'));
+        if (d.allLimitsZero && d.validLimits === 8 && d.zeroLimits === 8) {
+          lines.push(tr('zeroLimits'));
+          if (Number.isFinite(r.systemBatteryW) && Math.abs(r.systemBatteryW) > 5) lines.push(tr('activeZero'));
+        }
         lines.push(tr('backup'));
       }
       result.textContent = lines.join('\n');
@@ -658,7 +661,15 @@
       const answer = await Homey.emit('preview_local_power', input);
       if (generation !== token || document.hidden || !panel.open) return;
       clearTimeout(timer);
-      if (answer.error) { status.textContent = tr(answer.error); return; }
+      if (answer.error) {
+        const known = ['availableCharge','chargeLimit','portInput','meterInput','inverterInput',
+          'availableDischarge','dischargeLimit','portOutput','meterOutput','inverterOutput'];
+        const detail = answer.error === 'limits' && known.includes(answer.bound)
+          && ['missing','invalid','zero','low'].includes(answer.reason);
+        status.textContent = detail ? [tr('limits'), Homey.__('local_limits.' + answer.bound),
+          tr('reason.' + answer.reason)].join(' · ') : tr(answer.error);
+        return;
+      }
       // The device and browser deadlines overlap. Honour whichever expires first.
       const left = Math.min(15000 - (performance.now() - start), answer.validMs);
       if (!(left > 0)) { expire(); return; }
@@ -679,6 +690,15 @@
   #power-practice, #target-check { overflow-wrap:anywhere; }
   #power-practice .example { border:1px solid #8897a96b; border-radius:12px; padding:14px; margin-top:14px; }
   #power-practice .badge { display:inline-block; border-radius:5px; padding:3px 8px; background:#d8efea; color:#10594e; font-weight:650; }
+  #power-practice .practice-card { margin-top:10px; padding:12px; border:1px solid #8897a96b; border-radius:10px; }
+  #power-practice .practice-card strong { color:#147ca4; font-size:13px; text-transform:uppercase; letter-spacing:0.04em; }
+  #power-practice .practice-card label { margin-top:6px; }
+  #power-practice .practice-card input { vertical-align:middle; width:20px; height:20px; margin:0 3px 0 0; }
+  #power-practice .practice-card dl { margin-bottom:0; }
+  #power-practice .setting { display:flex; flex-wrap:wrap; gap:2px 6px; justify-content:space-between; margin-top:5px; }
+  #power-practice .setting dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
+  #power-practice [role=status]:empty { margin:0; }
+  @media (prefers-color-scheme:dark) { #power-practice .practice-card strong { color:#82cee9; } }
   #power-practice select { font:inherit; font-size:16px; min-width:0; }
   #power-practice select:disabled { opacity:1; color:inherit; -webkit-text-fill-color:currentColor; background:transparent; }
   #power-practice ol { margin:12px 0 0; padding-left:24px; }
@@ -748,25 +768,46 @@
     <p data-copy="help"></p>
     <strong data-copy="system"></strong>
     <p data-copy="scope"></p>
-    <dl>
-      <div class="setting"><dt data-copy="level"></dt><dd>50%</dd></div>
-      <div class="setting"><dt data-copy="power"></dt><dd>100 W</dd></div>
-      <div class="setting"><dt data-copy="window"></dt><dd>23:05–23:06</dd></div>
-      <div class="setting"><dt data-copy="maximum"></dt><dd>1 min</dd></div>
-    </dl>
-    <label><span data-copy="direction"></span>
-      <select name="direction">
-        <option value="charge" data-copy="charge"></option>
-        <option value="discharge" data-copy="discharge"></option>
-      </select>
-    </label>
-    <label><span data-copy="scenario"></span>
-      <select name="outcome">
-        <option value="normal" data-copy="normal"></option>
-        <option value="lost" data-copy="lost"></option>
-        <option value="conflict" data-copy="conflict"></option>
-      </select>
-    </label>
+    <div class="practice-card">
+      <strong data-copy="when"></strong>
+      <div data-copy="trigger"></div>
+      <label><span data-copy="scenario"></span>
+        <select name="outcome">
+          <option value="normal" data-copy="normal"></option>
+          <option value="reduce" data-copy="reduce"></option>
+          <option value="level" data-copy="reachLevel"></option>
+          <option value="lost" data-copy="lost"></option>
+          <option value="conflict" data-copy="conflict"></option>
+          <option value="zero" data-copy="zero"></option>
+          <option value="retained" data-copy="retainedCase"></option>
+          <option value="native" data-copy="takeover"></option>
+          <option value="late" data-copy="slowStop"></option>
+          <option value="relinked" data-copy="relinked"></option>
+          <option value="window" data-copy="crossMidnight"></option>
+        </select>
+      </label>
+    </div>
+    <div class="practice-card">
+      <strong data-copy="condition"></strong>
+      <div data-copy="checks"></div>
+      <label><input type="checkbox" name="practiceOnly" autocomplete="off"> <span data-copy="permission"></span></label>
+    </div>
+    <div class="practice-card">
+      <strong data-copy="then"></strong>
+      <label><span data-copy="direction"></span>
+        <select name="direction">
+          <option value="charge" data-copy="charge"></option>
+          <option value="discharge" data-copy="discharge"></option>
+          <option value="solar" data-copy="solar"></option>
+        </select>
+      </label>
+      <dl>
+        <div class="setting"><dt data-copy="level"></dt><dd>50%</dd></div>
+        <div class="setting"><dt data-copy="power"></dt><dd id="example-watts"></dd></div>
+        <div class="setting"><dt data-copy="window"></dt><dd id="example-window"></dd></div>
+        <div class="setting"><dt data-copy="maximum"></dt><dd>1 min</dd></div>
+      </dl>
+    </div>
     <ol hidden aria-live="polite" aria-relevant="additions text" aria-atomic="true"></ol>
     <p role="status"></p>
     <button type="button" data-copy="start"></button>
@@ -775,28 +816,191 @@
     <button type="button" data-copy="reset" hidden></button>
   </div>
 </details>
+<script type="application/json" id="practice-outcomes">
+{
+  "charge": {
+    "normal": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "confirmed"
+    },
+    "reduce": {
+      "readings": [
+        200,
+        100
+      ],
+      "stopAt": 58000,
+      "result": "confirmed"
+    },
+    "level": {
+      "readings": [
+        100
+      ],
+      "stopAt": 56000,
+      "result": "confirmed"
+    },
+    "lost": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "conflict": {
+      "blocked": "blocked"
+    },
+    "zero": {
+      "blocked": "limitHold"
+    },
+    "retained": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "native": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "late": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "relinked": {
+      "readings": [
+        100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "window": {
+      "blocked": "windowHold"
+    }
+  },
+  "discharge": {
+    "normal": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "confirmed"
+    },
+    "reduce": {
+      "readings": [
+        -200,
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "confirmed"
+    },
+    "level": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 56000,
+      "result": "confirmed"
+    },
+    "lost": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "conflict": {
+      "blocked": "blocked"
+    },
+    "zero": {
+      "blocked": "limitHold"
+    },
+    "retained": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "native": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "late": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "relinked": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "unknown"
+    },
+    "window": {
+      "readings": [
+        -100
+      ],
+      "stopAt": 58000,
+      "result": "confirmed"
+    }
+  },
+  "solar": {
+    "normal": {
+      "blocked": "solarHold"
+    }
+  }
+}
+</script>
 <script type="text/javascript">
 (function () {
   const panel = document.getElementById('power-practice');
   document.getElementById('target-check').after(panel);
   const tr = key => Homey.__('power_practice.' + key);
   panel.querySelectorAll('[data-copy]').forEach(el => { el.textContent = tr(el.dataset.copy); });
-  const [direction, outcome] = panel.querySelectorAll('select');
+  const examples = JSON.parse(document.getElementById('practice-outcomes').textContent);
+  const direction = panel.querySelector('[name=direction]');
+  const outcome = panel.querySelector('[name=outcome]');
+  const permission = panel.querySelector('[name=practiceOnly]');
   const [start, stop, verify, reset] = panel.querySelectorAll('button');
   const status = panel.querySelector('[role=status]');
   const events = panel.querySelector('ol');
-  let timer, until;
+  let timer, until, run;
   function show(button, message) {
     [start, stop, verify, reset].forEach(b => { b.hidden = b !== button; });
-    direction.disabled = outcome.disabled = button !== start;
+    direction.disabled = permission.disabled = button !== start;
+    outcome.disabled = direction.value === 'solar' || direction.disabled;
     status.dataset.state = message || '';
     status.textContent = message ? tr(message) : '';
   }
+  function configure() {
+    if (run) return;
+    const solar = direction.value === 'solar';
+    if (solar) outcome.value = 'normal';
+    panel.querySelector('#example-watts').textContent = solar ? '—' : outcome.value === 'reduce' ? '200 → 100 W' : '100 W';
+    panel.querySelector('#example-window').textContent = outcome.value === 'window' ? '23:59:50–00:00:50' : '23:05–23:06';
+    permission.checked = false;
+    show(start);
+  }
   function clear() {
     clearTimeout(timer);
+    run = undefined;
     events.replaceChildren();
     events.hidden = true;
-    show(start);
+    configure();
   }
   function log(text) {
     const row = document.createElement('li');
@@ -805,33 +1009,51 @@
     events.hidden = false;
   }
   function finish() {
-    if (stop.hidden) return;
+    if (!run || stop.hidden) return;
     clearTimeout(timer);
-    log(tr(performance.now() >= until ? 'expired' : 'manual'));
+    log(tr(performance.now() < until ? 'manual' : run.scenario === 'level' ? 'levelStop' : 'expired'));
     show(verify, 'pending');
     verify.focus();
   }
   start.addEventListener('click', () => {
-    if (start.hidden) return;
-    if (outcome.value === 'conflict') { show(reset, 'blocked'); reset.focus(); return; }
+    if (start.hidden || !panel.open || document.hidden) return;
+    if (!permission.checked) { show(start, 'noPermission'); permission.focus(); return; }
+    const scenario = outcome.value;
+    const example = examples[direction.value]?.[scenario];
+    if (!example || example.blocked) {
+      show(reset, example?.blocked || 'unknown');
+      reset.focus();
+      return;
+    }
+    // Freeze the example at the tap. Later dropdown edits cannot turn an
+    // uncertain Stop into confirmation. No session survives a hidden panel.
+    run = { ...example, scenario };
     log(tr('requested') + ' · ' + tr(direction.value));
     log(tr('ack'));
-    log(tr('measured') + ' · 100 W');
-    show(stop);
-    until = performance.now() + 60000;
-    timer = setTimeout(finish, 60000);
+    log(tr('measured') + ' · ' + Math.abs(run.readings[0]) + ' W');
+    if (run.readings.length > 1) log(tr('reduced') + ' · ' + Math.abs(run.readings[1]) + ' W');
+    show(stop, 'allowed');
+    until = performance.now() + run.stopAt;
+    timer = setTimeout(finish, run.stopAt);
     stop.focus();
   });
   stop.addEventListener('click', finish);
   verify.addEventListener('click', () => {
-    if (verify.hidden) return;
-    show(reset, outcome.value === 'normal' ? 'confirmed' : 'unknown');
+    if (verify.hidden || !run) return;
+    const detail = { retained:'retainedDetail', native:'takeoverDetail', late:'timeoutDetail',
+      relinked:'relinkDetail', lost:'lost' }[run.scenario];
+    if (detail) log(tr(detail));
+    show(reset, run.result === 'confirmed' ? 'confirmed' : 'unknown');
     reset.focus();
   });
   reset.addEventListener('click', () => { clear(); direction.focus(); });
+  permission.addEventListener('change', () => { if (!start.hidden) show(start); });
+  direction.addEventListener('change', configure);
+  outcome.addEventListener('change', configure);
   panel.addEventListener('toggle', () => { if (!panel.open) clear(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) clear(); });
   window.addEventListener('pagehide', clear);
+  clear();
 })();
 </script>
 
@@ -873,7 +1095,11 @@
       lines.push(tr('scope'));
       for (const row of report.rows) {
         if (['firmware', 'soc', 'packs', 'input1'].includes(row.key)) lines.push('');
-        const value = row.status !== 'read' ? tr(row.status)
+        const load = row.key === 'load';
+        const reason = load && row.status === 'invalid' && ['nonFinite','negative','aboveRange'].includes(row.loadReason)
+          ? ' · ' + Homey.__('local_battery_comparison.' + row.loadReason) : '';
+        const value = load && row.status === 'unverified' ? Homey.__('local_battery_comparison.loadUnverified')
+          : row.status !== 'read' ? tr(row.status) + reason
           : row.key === 'role' ? tr(row.value)
           : Number.isFinite(row.value) ? row.value.toLocaleString(undefined, { maximumFractionDigits: 4 }) + (row.unit ? ' ' + row.unit : '')
           : row.value;

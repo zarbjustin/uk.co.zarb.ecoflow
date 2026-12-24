@@ -1,5 +1,23 @@
 # Codex cross-machine handover
 
+## 24 December 2026 — 2.5.0 simulation only · Sprints 41–46
+
+The 2.5.0 candidate on `candidate/stream-250-simulation` builds on 2.4.0 commit `03b24f5a9b68b09de80e0a94eabcba4ebef0b685` and includes the separate load and limit fixes. Verify CI against the exact commit. This source checkpoint makes no installation, publication, automation or hardware acceptance claim.
+
+Before any upgrade, inventory saved surplus solar preview Flows and their error paths. They remain registered but will fail the preview while local consumption is unverified. See [the simulation and upgrade guide](STREAM_250_SIMULATION.md). Keep the scheduled comparison separate.
+
+Review `docs/STREAM_250_SIMULATION.md` in that worktree. Runtime changes are in `lib/stream5000LocalComparison.ts`, `lib/stream5000LocalSession.ts`, `lib/stream5000PowerPlan.ts`, `lib/stream5000Preview.ts`, `drivers/stream_5000_system/driver.ts`, the three 5000 Repair pages and en/de/nl locales. The simulation is in `scripts/stream-5000-control-pilot.cjs`, `stream-5000-fake-peer.cjs`, `stream-5000-study-channel.cjs` and `stream-5000-practice-fixtures.cjs`. The generator and `test/stream5000Simulation.test.js` stay outside the Homey package.
+
+Review the scheduled comparison separately. Confirm the intended charging end time and the meaning of reported zero limits and rejected consumption. Require independent evidence for stop, ownership, communications loss, and native handback. No installation or hardware testing is implied by the offline work.
+
+## 24 December 2026 — Local Modbus load and limit review
+
+The uncommitted follow-up is in the separate `stream-load-limits-20261224` worktree on `candidate/stream-load-limit-diagnostics`, based on `03b24f5a9b68b09de80e0a94eabcba4ebef0b685`. Keep the reviewed 2.4.0 tree and the scheduled charging observer separate. The follow-up has no assigned release version, remote CI, deployment or hardware acceptance.
+
+In that worktree, review `lib/stream5000LocalComparison.ts`, `lib/stream5000PowerPlan.ts` and `lib/stream5000Preview.ts`. The UI changes are in `repair/app_account_repair.html` for the stream_5000_unit, stream_5000_system and stream_ac5000 drivers and in the en, de and nl locale files. See `docs/STREAM_5000_LOCAL_MODBUS.md` and the regression cases in `test/stream5000LocalSupport.test.js`, `test/stream5000PowerPreview.test.js` and `test/appAuthRepairWorkflow.test.js`.
+
+Next review the existing scheduled read-only comparison separately. Confirm how EcoFlow represents unavailable consumption at 40519 and what zero means at 45633–45647 with no external control point selected. Until verified, keep load out of surplus previews and never substitute capability for missing or zero limits. No control, permission or hardware change follows from this review.
+
 ## 23 December 2026 — 2.4.0 Development source review
 
 The reviewed source for Sprints 35–40 is on `candidate/stream-240-control-readiness`, based on `26cb161`. The earlier offline checkpoint below describes the work before committing. Keep the separate Sprint 35 comparison worktree and the older diagnostic checkout intact. Resolve the candidate commit from the branch and check the exact GitHub validation run before deployment. No installation, store release, controls or settings change belongs to this source review.

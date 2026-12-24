@@ -45,7 +45,7 @@ class FakePeer {
       link: 'fake-link', session: 'study-channel', owner: 'study-owner', accountRevision: 'revision',
       permission: 'simulated-control', attended: true, exclusive: true, nativeStop: true,
       directionVerified: true, releaseVerified: true, reserveIdle: true, tasksClear: true, coordinatorIdle: true,
-      at, last: at, authorisedUntil: at + 60000, meterKind: 'battery', meterId: 'independent-test-meter',
+      at, last: at, authorisedUntil: this.authorisedUntil, meterKind: 'battery', meterId: 'independent-test-meter',
       batteryAt: extra.last ?? at,
       ...(this.meter ? this.meter.read(at) : { measuredAt:extra.last ?? at, independentWatts:this.power }),
       targetAfter: this.target, target: this.target, nativeRestored: this.native, restoredAt: at,
@@ -130,9 +130,13 @@ class Study {
     this.journal = journal;
     this.pilot = new Pilot(journal, elapsed);
     this.peer = new FakePeer(options);
+    this.peer.authorisedUntil = start + 60000;
     this.start = start;
   }
   begin(input = fixed, extra = {}) {
+    if (this.pilot.status.state === 'idle' && Object.hasOwn(extra, 'authorisedUntil')) {
+      this.peer.authorisedUntil = extra.authorisedUntil;
+    }
     return this.pilot.start(this.peer.observe(this.start, extra), input, this.start);
   }
   step(ms, extra, values, stop = false, reduce) {
@@ -140,7 +144,7 @@ class Study {
     return this.pilot.step(this.peer.observe(at, extra, values), at, stop, reduce);
   }
   send(operation, ms) {
-    const sent = this.pilot.take(operation, this.start + ms);
+    const sent = this.pilot.take(operation, this.start + ms, this.peer.observe(this.start + ms));
     if (!sent) return;
     return (arrival, drop = false) => this.receive(sent, arrival, drop);
   }

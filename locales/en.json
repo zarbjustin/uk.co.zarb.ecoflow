@@ -1,8 +1,8 @@
 {
   "power_practice": {
-    "title": "Practise stopping a battery plan",
-    "badge": "Practice only",
-    "help": "This example uses made-up readings. It cannot change your batteries.",
+    "title": "Practise a battery Flow",
+    "badge": "Simulation only",
+    "help": "Try a plan with example readings. Your batteries and saved Flows stay unchanged.",
     "system": "Example system · 1 main unit + 1 member",
     "scope": "One power request covers the pair. Count the main reading once.",
     "direction": "Direction",
@@ -11,9 +11,9 @@
     "scenario": "Practice scenario",
     "normal": "EcoFlow takes over",
     "lost": "Connection lost",
-    "conflict": "Another task is active at the start",
+    "conflict": "Another task is active",
     "level": "Starting charge",
-    "power": "System power",
+    "power": "Example power",
     "window": "Example time in London",
     "maximum": "Maximum duration",
     "start": "Start practice",
@@ -21,11 +21,11 @@
     "verify": "Check if EcoFlow took over",
     "reset": "Try another example",
     "blocked": "Practice blocked. Check for an active schedule, reserve or another controller first.",
-    "requested": "Example request sent",
-    "ack": "Reply received. Power still needs checking.",
+    "requested": "Example request",
+    "ack": "Example acknowledged. Checking power…",
     "measured": "Example reading",
     "manual": "Manual stop requested",
-    "expired": "Time limit reached. Stop requested.",
+    "expired": "Two seconds left. Requesting a stop.",
     "pending": "Waiting for evidence that EcoFlow has taken over.",
     "confirmed": "Example complete. Target cleared, 0 W measured and EcoFlow back in charge.",
     "unknown": "Stop unconfirmed in this example. In a real trial, check the system in EcoFlow, use the agreed manual stop and verify that EcoFlow has taken over. Do not retry.",
@@ -35,7 +35,33 @@
     "point": "Control point",
     "target": "Stored target",
     "retained": "A previous target is still set. Resolve it before starting a new plan.",
-    "absent": "No consistent reading. Check local access or try again later."
+    "absent": "No consistent reading. Check local access or try again later.",
+    "when": "When",
+    "condition": "And",
+    "then": "Then",
+    "trigger": "The practice starts",
+    "checks": "Permission, timing, power limits and control owner",
+    "noPermission": "Tick “Run this example only” to practise.",
+    "permission": "Run this example only",
+    "allowed": "Running in simulation only.",
+    "reduce": "Reduce to 100 W",
+    "reduced": "Lower power confirmed",
+    "retainedCase": "Target still set",
+    "takeover": "Power after handback",
+    "takeoverDetail": "EcoFlow reports it has taken over, but power is still flowing. Stop remains unconfirmed.",
+    "slowStop": "Stop reply timeout",
+    "timeoutDetail": "No timely stop confirmation. Do not retry.",
+    "relinked": "Linked units changed",
+    "zero": "Power limit is zero",
+    "solar": "Surplus solar",
+    "solarHold": "A verified load is required. This example cannot start.",
+    "reachLevel": "Stop at charge level",
+    "levelStop": "Example battery level reached. Stop requested.",
+    "limitHold": "A required power limit reports 0 W. The plan cannot start.",
+    "windowHold": "Charging and recovery must finish before midnight in this example.",
+    "crossMidnight": "Crosses midnight",
+    "relinkDetail": "The linked units changed. Check which system is in control.",
+    "retainedDetail": "The old target is still set. Handback is unconfirmed."
   },
   "power_preview": {
     "title": "Preview a battery plan",
@@ -64,7 +90,14 @@
     "busy": "Another check is running or just finished. Wait ten seconds.",
     "disabled": "Enable both local monitoring and preview Flows on the Home Battery.",
     "discovery": "The local battery service could not be found.",
-    "expired": "Preview expired. Check again."
+    "expired": "Preview expired. Check again.",
+    "solarLoad": "The local load is missing or unverified. A surplus solar plan needs a verified load.",
+    "reason": {
+      "invalid": "Invalid reading",
+      "missing": "Missing reading",
+      "low": "Below requested power",
+      "zero": "Reported 0 W"
+    }
   },
   "energy_widget": {
     "power": "Battery power",
@@ -927,12 +960,12 @@
     "scope": "Couldn’t verify the linked system, main unit or firmware. Check the units in EcoFlow.",
     "discovery": "Homey couldn’t find the linked units. Check the network and Modbus TCP in EcoFlow.",
     "unavailable": "No verified snapshot. Try again when the main unit is reachable.",
-    "current": "Available now",
+    "current": "Reported power capability",
     "connection": "Grid connection",
     "onGrid": "On grid",
     "offGrid": "Off grid",
-    "availableCharge": "Available charge power",
-    "availableDischarge": "Available discharge power",
+    "availableCharge": "Charge capability",
+    "availableDischarge": "Discharge capability",
     "battery": "Battery limits",
     "chargeLimit": "Charge power limit",
     "dischargeLimit": "Discharge power limit",
@@ -945,7 +978,9 @@
     "meterInput": "Meter import",
     "meterOutput": "Meter export",
     "note": "A zero limit does not establish how much power is allowed. Backup reserve is separate from the discharge floor. Even 100% does not confirm backup is active.",
-    "snapshot": "One snapshot · clears after 20 seconds"
+    "snapshot": "One snapshot · clears after 20 seconds",
+    "inverterInput": "Inverter input",
+    "inverterOutput": "Inverter output"
   },
   "counter_check": {
     "title": "Compare energy counters",
@@ -1139,6 +1174,7 @@
     "partialLimits": "Limits received",
     "mixedLimits": "Limits reporting 0 W",
     "positiveLimits": "All eight limits are positive. They do not confirm the power available.",
-    "zeroLimits": "All eight power limits report 0 W. The usable limits are unknown."
+    "zeroLimits": "All eight power limits report 0 W. The usable limits are unknown.",
+    "activeZero": "The battery also reports power flowing in or out. A zero limit does not mean the battery is idle."
   }
 }

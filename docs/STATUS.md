@@ -1,5 +1,25 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 24 December 2026 — 2.5.0 simulation only · Sprints 41–46
+
+The 2.5.0 candidate on `candidate/stream-250-simulation` builds on 2.4.0 commit `03b24f5a9b68b09de80e0a94eabcba4ebef0b685` and includes the separate load and limit fixes. Verify CI against the exact commit. This source checkpoint makes no installation, publication, automation or hardware acceptance claim.
+
+Before any upgrade, inventory saved surplus solar preview Flows and their error paths. They remain registered but will fail the preview while local consumption is unverified. See [the simulation and upgrade guide](STREAM_250_SIMULATION.md). Keep the scheduled comparison separate.
+
+The existing Home Battery Repair view demonstrates simulated Flow decisions with a per-example opt-in. All 23 examples come from the offline study. No new Flow registrations or Modbus write support. The preview distinguishes missing, invalid, zero and low directional limits. A simulated charge and the ten-second recovery observation must fit before midnight London time. Recheck ownership and measured power at dispatch. An unsafe pending renewal or reduction under verified ownership can yield to a single stop. Uncertain operations remain blocked after restart.
+
+Node 22 passed 2,301 tests, lint with five existing timer warnings, release structure, Homey CLI 4.5.3 verified validation and the package checks. The initial review covered 1,837 archive files, 46 production packages and twelve read-only Modbus plans. The manifest matches the reviewed base except for version. Use a fresh package from the final commit with standard file modes. Keep the initial review archive out of deployment. Existing hardware acceptance gates remain open.
+
+## 24 December 2026 — Local Modbus load and limit review
+
+The uncommitted follow-up is in the separate `stream-load-limits-20261224` worktree on `candidate/stream-load-limit-diagnostics`, based on `03b24f5a9b68b09de80e0a94eabcba4ebef0b685`. Keep the reviewed 2.4.0 tree and the scheduled charging observer separate. The follow-up has no assigned release version, remote CI, deployment or hardware acceptance.
+
+The retained comparison records include rejected consumption during both charging and discharging and eight zero power limits alongside active battery power. Only the rejection category survives. No firmware cause or alternate mapping has been established. The main's system reading cannot qualify an individual member.
+
+The change withholds unverified 40519 from the support report and surplus preview. A rejected preview cannot create a plan or emit a preview Flow. Charge and discharge capability remain separate from all eight bounds. A zero or missing required bound still blocks a plan. The support views explain these distinctions in English, Dutch and German.
+
+Node 22 with the committed lockfile passed all 2,288 tests. Lint had zero errors and five existing timer warnings. Release structure, Homey CLI 4.5.3 verified validation, the package FC03 check and whitespace checks passed. Hardware gates remain open.
+
 ## 23 December 2026 — 2.4.0 Development source review
 
 The reviewed source for Sprints 35–40 is on `candidate/stream-240-control-readiness`, based on `26cb161`. The earlier offline checkpoint below describes the work before committing. Keep the separate Sprint 35 comparison worktree and the older diagnostic checkout intact. Resolve the candidate commit from the branch and check the exact GitHub validation run before deployment. No installation, store release, controls or settings change belongs to this source review.

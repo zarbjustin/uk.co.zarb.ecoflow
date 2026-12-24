@@ -106,3 +106,53 @@ for (const path of ['tick','sample']) test('missing claims invalidate observed s
   assert.equal(next.state,'review');
   assert.equal(s.step(1100).state,'review');
 });
+
+test('restart cannot replay an uncertain stop or free a relinked member after signal loss', t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(),'stream-handback-'));
+  t.after(() => fs.rmSync(folder,{recursive:true,force:true}));
+  for (const mode of ['charge','discharge']) {
+    for (const fault of ['lostBefore','lostReply','late','retained','native','relink','clear']) {
+      const file = path.join(folder,mode+'-'+fault+'.sqlite');
+      const initial = new StudyJournal(file,true);
+      const s = new Study({retain:fault==='retained',nativeResumeWatts:fault==='native'?60:0},initial);
+      try {
+        s.select({...fixed,mode,stopAt:mode==='charge'?80:20});
+        assert.equal(s.step(500).state,'observed');
+        s.peer.enqueue('widget');
+        const pending = s.peer.beginRead();
+        const stop = s.step(900,{}, {}, true);
+        assert.equal(stop.state,'releasing');
+        if (fault === 'lostBefore') {
+          s.peer.disconnect();
+          assert.equal(s.send(stop,901),undefined);
+        } else if (fault === 'relink') {
+          const original = s.peer.observe.bind(s.peer);
+          s.peer.observe = at => original(at,{members:[]});
+          assert.equal(s.send(stop,901),undefined);
+        } else {
+          const delayed = s.send(stop,901);
+          delayed(fault==='late'?2900:902, fault==='lostReply');
+          assert.equal(pending(),undefined);
+          if (!['late','lostReply'].includes(fault)) s.step(1100);
+        }
+        assert.equal(s.peer.events.filter(x=>x==='stop').length,['lostBefore','relink'].includes(fault)?0:1);
+        assert.equal(s.pilot.status.state==='released',fault==='clear');
+        assert.equal(s.send(stop,3100),undefined);
+      } finally { initial.close(); }
+
+      const restart = new StudyJournal(file);
+      try {
+        const unresolved = restart.unresolved;
+        if (fault === 'clear') { assert.deepEqual(unresolved,[]); continue; }
+        assert.equal(unresolved.length,1);
+        assert.equal(unresolved[0].action,'operator-stop-required');
+        for (const topology of [{},{group:'other',main:'synthetic-member',members:[]}]) {
+          const next = new Study({},restart,epoch+90000);
+          assert.equal(next.begin(fixed,topology).frame,undefined);
+          assert.deepEqual(next.peer.events,[]);
+        }
+        assert.deepEqual(restart.unresolved,unresolved);
+      } finally { restart.close(); }
+    }
+  }
+});

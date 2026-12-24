@@ -1,7 +1,7 @@
 'use strict';
 
 import Homey from 'homey';
-import { previewError } from '../../lib/stream5000Preview';
+import { previewFailure } from '../../lib/stream5000Preview';
 import { CounterComparison } from '../../lib/stream5000CounterComparison';
 import { registerLocalSupport, withLocalBattery } from '../../lib/stream5000LocalRepair';
 import { registerAppAuthRepair } from '../../lib/appAuthRepair';
@@ -60,7 +60,7 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
           model, version, mode, watts, soc, maxWh, validMs: expires - Date.now(),
         };
       } catch (e) {
-        return { error: previewError(e) };
+        return previewFailure(e);
       }
     });
     session.setHandler('read_local_limits', async () => {

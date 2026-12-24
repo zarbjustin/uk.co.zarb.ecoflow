@@ -1,5 +1,13 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 24 December 2026 — 2.5.0 simulation only · Sprints 41–46
+
+Review the scheduled comparison separately. Confirm the intended charging end time and the meaning of reported zero limits and rejected consumption. Require independent evidence for stop, ownership, communications loss, and native handback. No installation or hardware testing is implied by the offline work.
+
+## 24 December 2026 — Local Modbus load and limit review
+
+Next review the existing scheduled read-only comparison separately. Confirm how EcoFlow represents unavailable consumption at 40519 and what zero means at 45633–45647 with no external control point selected. Until verified, keep load out of surplus previews and never substitute capability for missing or zero limits. No control, permission or hardware change follows from this review.
+
 ## 21 December 2026 — 2.2.0 Development · Control qualification
 
 Next verify main and member scope and limits with View only access. Qualify direction, manual stop, independent release, loss of heartbeat, durable ownership and restoration per firmware before proposing writes. Keep future control actions distinct from saved previews. See the [review and open checks](STREAM_220_MODBUS_PILOT.md).
