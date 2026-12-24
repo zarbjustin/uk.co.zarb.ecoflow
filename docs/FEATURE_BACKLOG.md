@@ -1,5 +1,26 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 24 December 2026 — 2.8.0 · Sprints 58–63, offline review only
+
+The separate candidate/stream-280-output-validation worktree starts at
+2.7.1 e2841825dfe3c0eb0d2b807001b72a0bbedc0d01. This is a source candidate.
+Modbus remains read-only. No permission, Flow contract, Energy writer,
+hardware setting, installed runtime, scheduled task or store change.
+
+See the [review and acceptance gaps](STREAM_280_OUTPUT_REVIEW.md).
+
+The live comparison now distinguishes near idle, missing readings, skew
+and MQTT session changes. Repair explains unpaired intervals. Offline tools
+cover independent power brackets, soak coverage, linked Energy accounting,
+and simulated stop recovery. The shortened linked confirmation missed 28 of
+63 synthetic deadlines. Keep Sprint 55C on hold.
+
+Review the existing 2.7.1 comparison and conditional monitoring separately.
+Do not substitute 2.8.0 for that run. Confirm session, timing, scope and
+stable coverage before interpreting a difference. Resolve effective limits,
+backup, participating batteries, independent stop and handback first.
+Verify CI against the exact commit. Hardware and release require separate review.
+
 ## 24 December 2026 — 2.5.0 simulation only · Sprints 41–46
 
 Review the scheduled comparison separately. Confirm the intended charging end time and the meaning of reported zero limits and rejected consumption. Require independent evidence for stop, ownership, communications loss, and native handback. No installation or hardware testing is implied by the offline work.

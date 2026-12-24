@@ -330,7 +330,7 @@ export class LocalSession {
     return this.device.getSetting(settingKey) === true ? this.monitor?.batteryPoint() : undefined;
   }
 
-  snapshot(withExpiry = false) {
+  snapshot(withExpiry = false, resetAt = 0) {
     if (this.device.getSetting(settingKey) !== true) return null;
     if (!this.monitor) return monitoringView({}, {}, undefined, this.timer ? 'waiting' : 'scope', Date.now());
     let app: Report = {};
@@ -339,7 +339,7 @@ export class LocalSession {
     } catch { /* Keep valid local fields. */ }
     const solar = generation(this.device);
     const pv = solar && { systemPvW: { value: solar.watts, receivedAt: solar.receivedAt } };
-    const view = this.monitor.view(app, cloud(this.device)?.fields, pv, withExpiry);
+    const view = this.monitor.view(app, cloud(this.device)?.fields, pv, withExpiry, resetAt);
     return {
       ...view,
       widgetPreference: this.device.getSetting('local_widget_cloud_only') === true ? 'cloudOnly' : 'preferLocal',

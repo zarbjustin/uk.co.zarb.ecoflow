@@ -115,6 +115,6 @@ async function check(root) {
   inspect(root);
   return exercise(require(path.resolve(root,readerPath)));
 }
-module.exports = {check, inspect, checkFrame};
+module.exports = {check, inspect, checkFrame, exercise};
 if (require.main === module) check(process.argv[2] || '.homeybuild')
   .then(report => console.log(JSON.stringify(report))).catch(err => { console.error(err); process.exitCode = 1; });

@@ -226,7 +226,8 @@ test('live comparison reads the cache only while opened and reports receipt skew
             };
             return { validMs: 18000, status: 'ready', contactAge: 2, source: 'mixed',
               widgetPreference: 'preferLocal', health: { attempts: 14, recoveries: 1, checking: false },
-              continuity: { pairedMs: 10000, homeyMs: 9000, unmatchedMs: 0, breaks: 1,
+              continuity: { pairedMs: 10000, homeyMs: 9000, unmatchedMs: 5000, breaks: 1,
+                unmatchedByReason: { skew: 4000, repeated: 1000 }, missingSamples: 3, unmatchedInWh: 1, unmatchedOutWh: 0,
                 localInWh: 0, localOutWh: 1, homeyInWh: 0, homeyOutWh: 2 },
               readings: {
               systemSoc: { value: 0, ageSec: 2, source: 'local' },
@@ -251,7 +252,8 @@ test('live comparison reads the cache only while opened and reports receipt skew
       assert.ok(display.includes(t.widgets.common.charging));
       assert.ok(display.includes(t.local_monitor.last + ' 2 ' + t.local_monitor.ago));
       assert.ok(display.includes(t.local_monitor.partial));
-      for (const label of ['preferLocal','attempts','recoveries','energyHint','inOut','unpaired']) {
+      for (const key of ['skew','repeated']) assert.ok(display.includes(t.local_monitor.reason[key]));
+      for (const label of ['preferLocal','attempts','recoveries','energyHint','inOut','unpaired','missingSamples']) {
         assert.ok(display.includes(t.local_monitor[label]));
       }
       assert.match(display, /0 \/ 1 Wh · 10 s/);

@@ -381,7 +381,8 @@
           const order = ['earlier','later'].includes(row.order) ? ' ' + tr(row.order) : '';
           const timing = ['outsideWindow','changed','regressed','reused'].includes(row.timing) ? ' · ' + tr(row.timing) : '';
           lines.push(tr(source) + ' · ' + format(row.value, unit) + age + gap + order + timing + delta
-            + (row.oppositeSign ? ' · ' + tr('opposite') : ''));
+            + (row.oppositeSign && (field !== 'systemBatteryW' || Math.min(Math.abs(row.value), Math.abs(r[field])) > 5)
+              ? ' · ' + tr('opposite') : ''));
         }
       }
       if (d) {
@@ -455,7 +456,12 @@
   const rows = panel.querySelector('dl');
   title.textContent = tr('title');
   panel.querySelector('.monitor-help').textContent = tr('help');
-  const signed = n => (n > 0 ? '+' : '') + n.toLocaleString() + ' W';
+  const signed = n => {
+    const w = Math.abs(n);
+    if (w > 0 && w < 0.001) return (n < 0 ? '>−' : '<') + (0.001).toLocaleString() + ' W';
+    if (w > 5 && w < 5.001) return (n < 0 ? '<−' : '>') + '5 W';
+    return (n > 0 ? '+' : '') + n.toLocaleString() + ' W';
+  };
   const add = (label, text) => {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = label;
@@ -491,16 +497,21 @@
       const label = name === 'battery' ? tr(name) : Homey.__('local_support.fields.' + name);
       if (!reading) { add(label, '—'); continue; }
       const value = name === 'soc' ? reading.value + ' %' : signed(reading.value);
-      const state = name === 'battery' && reading.source !== 'local' && view.reportedState
+      const state = name === 'battery' && reading.value !== 0 && Math.abs(reading.value) <= 5 ? tr('nearIdle')
+        : name === 'battery' && reading.source !== 'local' && view.reportedState
         ? Homey.__('widgets.common.' + view.reportedState) : '';
       add(label, [value, state, source(reading), (reading.ageSec + seconds) + ' s'].filter(Boolean).join(' · '));
     }
     if (view.reference && view.readings.systemBatteryW?.source === 'local') {
-      const state = Homey.__('widgets.common.' + view.reportedState);
+      const state = view.reference.value !== 0 && Math.abs(view.reference.value) <= 5 ? tr('nearIdle')
+        : Homey.__('widgets.common.' + view.reportedState);
       add(source(view.reference), [signed(view.reference.value), state, (view.reference.ageSec + seconds) + ' s'].join(' · '));
-      const delta = view.differenceW == null ? tr('unaligned') : signed(view.differenceW);
-      add(tr('delta'), view.opposite ? delta + ' · ' + tr('opposite') : delta);
-    }
+      const delta = view.differenceW == null ? tr(view.timing === 'reconnecting' ? 'reconnecting' : 'unaligned')
+        : signed(view.differenceW);
+      const opposite = view.opposite && Math.min(Math.abs(view.readings.systemBatteryW.value), Math.abs(view.reference.value)) > 5;
+      const hint = ['wide', 'displayOnly'].includes(view.timing) ? view.timing : opposite ? 'opposite' : '';
+      add(tr('delta'), hint && view.differenceW != null ? delta + ' · ' + tr(hint) : delta);
+    } else if (view.readings.systemBatteryW?.source === 'local') note(tr('noCloud'));
     appendEnergy(view.continuity);
   }
   function appendEnergy(totals) {
@@ -515,6 +526,10 @@
     energy('pairedHomey', totals.homeyMs, totals.homeyInWh, totals.homeyOutWh);
     energy('unpaired', totals.unmatchedMs, totals.unmatchedInWh, totals.unmatchedOutWh);
     add(tr('breaks'), String(totals.breaks));
+    if (totals.missingSamples) add(tr('missingSamples'), String(totals.missingSamples));
+    for (const [key, ms] of Object.entries(totals.unmatchedByReason || {})) {
+      if (Number.isSafeInteger(ms) && ms > 0) add(tr('reason.' + key), amount(ms / 1000) + ' s');
+    }
   }
   let generation = 0, refresh, deadline, expiry;
   const clear = () => { rows.replaceChildren(); message.textContent = tr('waiting'); };

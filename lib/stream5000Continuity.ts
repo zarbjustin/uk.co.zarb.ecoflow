@@ -6,31 +6,26 @@ export type Totals = {
 };
 
 type Power = { value: number; receivedAt: number };
-type Edge = { at: number; totals?: Totals };
+type Gap = 'missing' | 'invalid' | 'skew' | 'repeated' | 'rollback' | 'session' | 'coverage' | 'jump' | 'interrupted';
+type Edge = { at: number; totals?: Totals; reason?: Gap };
 const valid = (n: number) => Number.isSafeInteger(n) && n >= 0;
 const validWh = (n: number) => Number.isFinite(n) && n >= 0;
 export const localLifetimeMs = 20000;
 
-function aligned(t: Totals | undefined, at: number, now: number) {
-  if (!t || !validWh(t.chargedWh) || !validWh(t.dischargedWh)
-    || ![t.lastAt, t.generation, t.failures, t.gaps, t.skipped, t.coveredMs].every(valid)
-    || !t.lastAt || t.lastAt > now || Math.abs(t.lastAt - at) >= 5000) return undefined;
-  return { ...t };
-}
-
-function comparable(a: Edge, b: Edge) {
+function comparable(a: Edge, b: Edge): Gap | { dt: number; input: number; output: number } {
   const first = a.totals;
   const last = b.totals;
-  if (!first || !last || first.generation !== last.generation) return null;
+  if (!first || !last) return b.reason ?? a.reason ?? 'missing';
+  if (first.generation !== last.generation) return 'session';
   const overlap = Math.min(b.at, last.lastAt) - Math.max(a.at, first.lastAt);
   const dt = last.lastAt - first.lastAt;
   const input = last.chargedWh - first.chargedWh;
   const output = last.dischargedWh - first.dischargedWh;
   // Close endpoints alone can still describe two almost disjoint windows.
   if (dt <= 0 || dt >= localLifetimeMs || 2 * overlap <= Math.max(dt, b.at - a.at)
-    || last.coveredMs - first.coveredMs !== dt
-    || input < 0 || output < 0 || input + output > (SYSTEM_POWER_SANITY_MAX_W * dt) / 3600000 + 1e-6
-    || first.failures !== last.failures || first.gaps !== last.gaps || first.skipped !== last.skipped) return null;
+    || last.coveredMs - first.coveredMs !== dt) return 'coverage';
+  if (input < 0 || output < 0 || input + output > (SYSTEM_POWER_SANITY_MAX_W * dt) / 3600000 + 1e-6) return 'jump';
+  if (first.failures !== last.failures || first.gaps !== last.gaps || first.skipped !== last.skipped) return 'interrupted';
   return { dt, input, output };
 }
 
@@ -38,6 +33,8 @@ function comparable(a: Edge, b: Edge) {
 export class ContinuityStudy {
   private previous?: Edge;
   private watermark?: Totals;
+  private readonly unmatchedByReason: Partial<Record<Gap, number>> = {};
+  private missingSamples = 0;
   private latestPoll = 0;
   private latestReceipt = 0;
   private readonly counts = {
@@ -58,16 +55,21 @@ export class ContinuityStudy {
     this.previous = undefined;
   }
 
-  private validated(totals: Totals | undefined, at: number, now: number) {
-    const next = aligned(totals, at, now);
-    if (!next) return undefined;
+  private endpoint(t: Totals | undefined, at: number, now: number): Edge {
+    if (!t) return { at, reason: 'missing' };
+    if (!validWh(t.chargedWh) || !validWh(t.dischargedWh)
+      || ![t.lastAt, t.generation, t.failures, t.gaps, t.skipped, t.coveredMs].every(valid)
+      || !t.lastAt || t.lastAt > now) return { at, reason: 'invalid' };
+    if (Math.abs(t.lastAt - at) >= 5000) return { at, reason: 'skew' };
+    const next = { ...t };
     // A rollback and rebound must not appear as a second charge or discharge.
     const last = this.watermark;
-    if (last && (next.generation < last.generation || next.lastAt <= last.lastAt || next.coveredMs < last.coveredMs
+    if (last && next.lastAt === last.lastAt) return { at, reason: 'repeated' };
+    if (last && (next.generation < last.generation || next.lastAt < last.lastAt || next.coveredMs < last.coveredMs
       || next.chargedWh < last.chargedWh || next.dischargedWh < last.dischargedWh
-      || next.skipped < last.skipped || next.gaps < last.gaps || next.failures < last.failures)) return undefined;
+      || next.skipped < last.skipped || next.gaps < last.gaps || next.failures < last.failures)) return { at, reason: 'rollback' };
     this.watermark = next;
-    return next;
+    return { at, totals: next };
   }
 
   sample(now: number, local?: Power, totals?: Totals) {
@@ -78,11 +80,12 @@ export class ContinuityStudy {
     if (!forward || !local || !valid(local.receivedAt) || local.receivedAt <= this.latestReceipt
       || local.receivedAt > now || now - local.receivedAt >= localLifetimeMs
       || !Number.isFinite(local.value) || Math.abs(local.value) > SYSTEM_POWER_SANITY_MAX_W) {
+      this.missingSamples += 1;
       if (previous) counts.breaks += 1;
       return;
     }
     this.latestReceipt = local.receivedAt;
-    const edge = { at: local.receivedAt, totals: this.validated(totals, local.receivedAt, now) };
+    const edge = this.endpoint(totals, local.receivedAt, now);
     this.previous = edge;
     if (!previous) return;
     const dt = edge.at - previous.at;
@@ -93,16 +96,23 @@ export class ContinuityStudy {
     // Match the existing integral's right endpoint rule. Never subtract one direction from the other.
     const wh = (Math.abs(local.value) * dt) / 3600000;
     const pair = comparable(previous, edge);
-    if (pair) {
+    if (typeof pair !== 'string') {
       counts.pairedMs += dt;
       counts.homeyMs += pair.dt;
       counts[local.value >= 0 ? 'localInWh' : 'localOutWh'] += wh;
       counts.homeyInWh += pair.input;
       counts.homeyOutWh += pair.output;
     } else {
+      this.unmatchedByReason[pair] = (this.unmatchedByReason[pair] ?? 0) + dt;
       counts.unmatchedMs += dt;
       counts[local.value >= 0 ? 'unmatchedInWh' : 'unmatchedOutWh'] += wh;
     }
+  }
+
+  // Missing local polls have no defensible duration. Report them separately
+  // from local intervals whose corresponding Homey counter window was rejected.
+  coverage() {
+    return { missingSamples: this.missingSamples, unmatchedByReason: { ...this.unmatchedByReason } };
   }
 
   summary() {

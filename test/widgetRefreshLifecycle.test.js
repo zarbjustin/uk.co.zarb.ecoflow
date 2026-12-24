@@ -302,3 +302,33 @@ test('live diagram labels all five sources and opposite directions on narrow das
     }
   } finally { await browser.close(); }
 });
+
+test('live battery comparison keeps watts, near-idle signs and timing distinct', async () => {
+  for (const [battery, referenceW, timing, magnitude, direction, hint, sign] of [
+    [104, 101, 'paired', '104 W', 'input', 'battery', '+101 W'],
+    [0.4, -0.4, 'paired', '0.4 W', 'nearIdle', 'battery', '-0.4 W'],
+    [-0.01, 4, 'paired', '0.01 W', 'nearIdle', 'battery', '+4 W'],
+    [-0.00001, 4, 'paired', '<0.001 W', 'nearIdle', 'battery', '+4 W'],
+    [5.0001, -6, 'paired', '>5 W', 'input', 'opposite', '-6 W'],
+    [5.01, -6.7, 'paired', '5.01 W', 'input', 'opposite', '-6.7 W'],
+    [-5, 100, 'paired', '5 W', 'nearIdle', 'battery', '+100 W'],
+    [0, 0, 'paired', '0 W', 'zero', 'battery', '0 W'],
+    [-6, 100, 'paired', '6 W', 'output', 'opposite', '+100 W'],
+    [1000, -900, 'wide', '1000 W', 'input', 'wide', '-900 W'],
+    [1000, -900, 'displayOnly', '1000 W', 'input', 'displayOnly', '-900 W'],
+    [1000, null, 'unaligned', '1000 W', 'input', 'unaligned'],
+    [1000, null, undefined, '1000 W', 'input', 'noCloud'],
+  ]) {
+    const h = harness('stream_flow');
+    h.requests[0].resolve({ ...response('System'), battery, localView: {
+      source: 'mixed', batteryLocal: true, validMs: 10000, referenceW, timing, opposite: battery * referenceW < 0,
+    } });
+    await flush();
+    const text = id => h.elements.get(id).textContent;
+    assert.equal(text('battery'), magnitude);
+    assert.equal(text('batterySub'), 'local_monitor.local · local_monitor.' + direction);
+    assert.ok(text('foot').startsWith('local_monitor.' + hint));
+    if (sign) assert.ok(text('foot').endsWith(' ' + sign));
+    h.listeners.pagehide();
+  }
+});

@@ -621,3 +621,37 @@ test('whole-system solar automation counts each published delta once and resets 
   r.route(null); r.advance(60000); await r.tick();
   assert.equal(view().solar, undefined);
 });
+
+test('member solar across midnight counts one relay and no expired interval even after a failed projection', async t => {
+  const r = await solarRig(t);
+  r.advance(86400000 - 10000 - 100000);
+  await r.tick();
+  const publish = r.device.setCapabilityValue;
+  let fail = true;
+  r.device.setCapabilityValue = async (id,value) => {
+    if (id === 'meter_power' && value > 0 && fail) {
+      fail = false;
+      throw Error('synthetic publication interruption');
+    }
+    return publish(id,value);
+  };
+  await r.send(B,A,300);
+  await r.send(A,A,300);
+  r.advance(10000);
+  await r.send(B,A,600);
+  assert.equal(fail,false);
+  r.advance(100);
+  await r.send(A,A,600);
+  r.advance(29900);
+  await r.send(B,A,600);
+  // Trapezoid 450 W for 10 s, then 600 W for 30 s. The echo contributes nothing.
+  assert.equal(r.values.meter_power,0.00625);
+  r.advance(180000);
+  await r.tick();
+  assert.equal(r.values.measure_power,null);
+  assert.equal(r.values.meter_power,0.00625);
+  await r.send(B,A,120);
+  assert.equal(r.values.measure_power,120);
+  assert.equal(r.values.meter_power,0.00625);
+  assert.equal(r.device.available,true);
+});

@@ -8,15 +8,25 @@ function usable(point: Point | undefined, now: number, ttl: number): point is Po
     && Number.isFinite(point.value) && Math.abs(point.value) <= SYSTEM_POWER_SANITY_MAX_W;
 }
 
+export const pairWindowMs = 5000;
+export const idleBandW = 5;
+
+export function pairIssue(local: Point | undefined, cloud: Point | undefined, now: number) {
+  const a = Number.isSafeInteger(now) && usable(local, now, localLifetimeMs);
+  const b = Number.isSafeInteger(now) && usable(cloud, now, 30000);
+  if (!a) return b ? 'pairMissingLocal' : 'pairMissing';
+  if (!b) return 'pairMissingCloud';
+  return Math.abs(local.at - cloud.at) >= pairWindowMs ? 'pairMissingTiming' : undefined;
+}
+
 // Only the direct Modbus system observation and the independently applied
 // system report. Widget fallback is never an input to this comparison.
 export function comparePower(local: Point | undefined, cloud: Point | undefined, now: number) {
-  if (!Number.isSafeInteger(now) || !usable(local, now, localLifetimeMs) || !usable(cloud, now, 30000)) return undefined;
+  if (pairIssue(local, cloud, now) || !local || !cloud) return undefined;
   const skewMs = Math.abs(local.at - cloud.at);
-  if (skewMs >= 5000) return undefined;
   const localW = local.value;
   const cloudW = cloud.value;
-  const direction = (w: number) => (Math.abs(w) > 5 ? Math.sign(w) : 0);
+  const direction = (w: number) => (Math.abs(w) > idleBandW ? Math.sign(w) : 0);
   return {
     localAt: local.at,
     cloudAt: cloud.at,

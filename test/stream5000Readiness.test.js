@@ -91,3 +91,35 @@ test('grouped checks use the latest participating field time, never the end of t
   s.values.floor=85;
   assert.equal(read(s).checks.levels.observedAt,at+47);
 });
+
+test('all 12,500 directional limit combinations keep the other direction independent and physical controls on hold', () => {
+  const fields = {
+    charge:['availableCharge','chargeLimit','portInput','meterInput','inverterInput'],
+    discharge:['availableDischarge','dischargeLimit','portOutput','meterOutput','inverterOutput'],
+  };
+  const counts = { verified:0, unknown:0, failed:0 };
+  for (const model of ['ES21','ES22']) for (const side of Object.keys(fields)) {
+    for (let n=0; n<5**5; n++) {
+      const s = sample();
+      s.model = model;
+      const variants = fields[side].map((key,i) => {
+        const v=Math.floor(n/5**i)%5;
+        if (v===1) s.values[key]=0;
+        if (v===2) delete s.values[key];
+        if (v===3) s.values[key]=i===0 ? 65535 : 4294967295;
+        if (v===4) { s.values[key]=0; s.receipts[key]=at-1; }
+        return v;
+      });
+      const r = linkedComparison(s,model+'SYNTHETIC001',{},undefined,null,last).readiness;
+      const expected=variants.includes(1)?'failed':variants.some(Boolean)?'unknown':'verified';
+      assert.equal(r.checks[side].status,expected);
+      assert.equal(r.checks[side==='charge'?'discharge':'charge'].status,'verified');
+      for (const key of ['members','target','tasks','backup','load','measurement','recovery']) {
+        assert.equal(r.checks[key].status,'unknown');
+      }
+      assert.equal(r.decision,'hold');
+      counts[expected]++;
+    }
+  }
+  assert.deepEqual(counts,{verified:4,unknown:4092,failed:8404});
+});

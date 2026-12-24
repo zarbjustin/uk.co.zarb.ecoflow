@@ -164,7 +164,7 @@ function liveReading(view) {
     grid: finite(r.systemGridW?.value),
     state: local ? null : view.reportedState,
     localView: {
-      source: view.source, batteryLocal: local, validMs: view.validMs,
+      source: view.source, timing: view.timing, batteryLocal: local, validMs: view.validMs,
       socLocal: r.systemSoc?.source === 'local', opposite: view.opposite === true,
       gridLocal: r.systemGridW?.source === 'local', solarLocal: r.systemPvW?.source === 'local',
       referenceW: local && view.differenceW != null ? finite(view.reference?.value) : null,

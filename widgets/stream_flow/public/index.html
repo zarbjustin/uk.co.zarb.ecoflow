@@ -57,7 +57,7 @@
       gap: 2px;
     }
     .stat .label { font-size: 11px; color: #9bb3c4; text-transform: uppercase; letter-spacing: 0.5px; }
-    .stat .value { font-size: 20px; font-weight: 700; line-height: 1.1; }
+    .stat .value { font-size: clamp(14px, 5vw, 20px); font-weight: 700; line-height: 1.1; }
     .stat .sub { font-size: 11px; color: #9bb3c4; min-height: 13px; }
     .import .value { color: #F5A623; }
     .solar .value { color: #F6CE48; }
@@ -96,6 +96,16 @@
       const a = Math.abs(w);
       if (a >= 100) return (w / 1000).toFixed(2) + ' kW';
       return Math.round(w) + ' W';
+    }
+
+    // Compare in watts on both lines. Never round a signed observation to zero.
+    function batteryWatts(w) {
+      if (!Number.isFinite(w)) return '—';
+      const magnitude = Math.abs(w);
+      if (magnitude > 0 && magnitude < 0.001) return (w < 0 ? '>−' : '<') + '0.001 W';
+      // Avoid displaying a 5 W idle value next to a direction warning.
+      if (magnitude > 5 && magnitude < 5.001) return (w < 0 ? '<−' : '>') + '5 W';
+      return Number(w.toFixed(3)) + ' W';
     }
 
     function onHomeyReady(Homey) {
@@ -176,10 +186,11 @@
         set('gridArrow', d.grid == null ? '' : (d.grid < -5 ? '→' : (d.grid > 5 ? '←' : '↔')));
 
         // Battery power magnitude + state.
-        set('battery', fmtPower(d.battery == null ? null : Math.abs(d.battery)));
+        set('battery', (live ? batteryWatts : fmtPower)(d.battery == null ? null : Math.abs(d.battery)));
         const stateLabel = ['charging', 'discharging', 'idle'].includes(d.state) ? tr('widgets.common.' + d.state) : '';
-        const direction = d.battery > 0 ? 'input' : d.battery < 0 ? 'output' : 'zero';
-        const label = live && live.batteryLocal ? tr('local_monitor.' + direction) : stateLabel;
+        const direction = d.battery == null ? '' : d.battery === 0 ? 'zero'
+          : Math.abs(d.battery) <= 5 ? 'nearIdle' : d.battery > 0 ? 'input' : 'output';
+        const label = live && direction && (live.batteryLocal || direction === 'nearIdle') ? tr('local_monitor.' + direction) : stateLabel;
         const origin = source(d.battery, live && live.batteryLocal);
         set('batterySub', [origin, label].filter(Boolean).join(' · '));
 
@@ -192,9 +203,17 @@
           : d.solarToday == null ? '' : tr('widgets.flow.solar_today') + ' ' + d.solarToday.toFixed(2) + ' kWh';
         const age = d.battery == null ? tr('widgets.common.waiting')
           : d.powerAgeSec == null ? '' : tr('widgets.common.power_age') + ' ' + (d.powerAgeSec + Math.floor(elapsed / 1000)) + ' s';
-        const compare = live && live.referenceW != null
-          ? tr('local_monitor.remote') + ' ' + (live.referenceW > 0 ? '+' : '') + fmtPower(live.referenceW) : '';
-        const info = live ? (compare ? [tr(live.opposite ? 'local_monitor.opposite' : 'local_monitor.battery'), compare] : [tr('local_monitor.' + live.source), age]) : [age, detail];
+        let info = live ? [tr('local_monitor.' + live.source), age] : [age, detail];
+        if (live && live.batteryLocal && d.battery != null) {
+          if (['unaligned','reconnecting'].includes(live.timing)) info = [tr('local_monitor.' + live.timing)];
+          else if (Number.isFinite(live.referenceW)) {
+            const opposite = live.opposite && Math.min(Math.abs(d.battery), Math.abs(live.referenceW)) > 5;
+            const hint = ['wide', 'displayOnly'].includes(live.timing) ? live.timing : opposite ? 'opposite' : 'battery';
+            const watts = batteryWatts(live.referenceW);
+            const sign = /^[0-9]/.test(watts) && live.referenceW > 0 ? '+' : '';
+            info = [tr('local_monitor.' + hint), tr('local_monitor.remote') + ' ' + sign + watts];
+          } else info = [tr('local_monitor.noCloud'), age];
+        }
         set('foot', info.filter(Boolean).join(' · '));
 
         document.querySelector('.card').classList.toggle('muted', false);

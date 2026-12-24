@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { boundedWatts } from './stream5000LocalComparison';
 import type { Report, ReportField, CloudReport } from './stream5000Monitoring';
 import { ContinuityStudy, localLifetimeMs, type Totals } from './stream5000Continuity';
+import { pairWindowMs } from './stream5000PairDiagnostics';
 import { chargingState } from './streamAc5000Mapping';
 
 const receiptLimit = {
@@ -29,7 +30,7 @@ export function freshMain(cloud: CloudReport | undefined, now: number): string |
 }
 
 type Options = Map<ReportField, Observation[]>;
-function select(options: Options, status: Status, elapsed: number) {
+function select(options: Options, status: Status, elapsed: number, reset: boolean) {
   const readings: Partial<Record<ReportField, Observation>> = {};
   let reference: Observation | undefined;
   for (const [key, available] of options) {
@@ -39,9 +40,18 @@ function select(options: Options, status: Status, elapsed: number) {
   }
   const battery = readings.systemBatteryW;
   const isLocal = battery?.source === 'local';
-  const aligned = isLocal && reference
-    && Math.abs((receiptLimit.local - battery.validMs) - (receiptLimit[reference.source] - reference.validMs)) <= 10000;
-  const differenceW = aligned && reference ? battery.value - reference.value : null;
+  // Expiries share one clock origin, even on delayed fallback frames.
+  const gap = isLocal && reference
+    ? Math.abs((receiptLimit.local - battery.validMs) - (receiptLimit[reference.source] - reference.validMs)) : null;
+  let timing: 'paired' | 'wide' | 'displayOnly' | 'reconnecting' | 'unaligned' | undefined;
+  if (gap !== null) {
+    if (reset) timing = 'reconnecting';
+    else if (gap > 10000) timing = 'unaligned';
+    else if (gap >= pairWindowMs) timing = 'wide';
+    else timing = reference?.source === 'app' ? 'paired' : 'displayOnly';
+  }
+  const aligned = timing === 'paired' || timing === 'wide' || timing === 'displayOnly';
+  const differenceW = aligned && battery && reference ? battery.value - reference.value : null;
   const opposite = differenceW !== null && battery && reference ? battery.value * reference.value < 0 : false;
   const selected = Object.values(readings);
   const count = selected.filter((r) => r.source === 'local').length;
@@ -55,6 +65,7 @@ function select(options: Options, status: Status, elapsed: number) {
     source,
     reference,
     differenceW,
+    timing,
     opposite,
     status: status === 'ready' && !count ? 'unavailable' : status,
     // Reporting sign is valid. Whether any individual cell is charging is not established.
@@ -67,7 +78,7 @@ function select(options: Options, status: Status, elapsed: number) {
  * original snapshot. Compute transitions from already valid candidates so a
  * delayed bridge can neither revive future samples nor extend a receipt. */
 export function monitoringView(local: Report, app: Report, cloud: Report | undefined,
-  status: Status, now: number, solar?: Report, withExpiry = false) {
+  status: Status, now: number, solar?: Report, withExpiry = false, resetAt = 0) {
   const options: Options = new Map();
   for (const key of fields) {
     options.set(key, [
@@ -78,13 +89,16 @@ export function monitoringView(local: Report, app: Report, cloud: Report | undef
       observation(cloud, key, 'cloud', now),
     ].filter((r): r is Observation => !!r));
   }
-  const first = select(options, status, 0);
+  // A cached local reading may be displayed after MQTT reconnect. As in
+  // Advanced Flow, a comparison requires a new sample in the new session.
+  const reset = (local.systemBatteryW?.receivedAt ?? 0) <= resetAt;
+  const first = select(options, status, 0, reset);
   const later: (typeof first)[] = [];
   if (withExpiry) {
     // Each step retires at least one of the 15 candidate observations.
     let deadline = first.validMs;
     while (deadline) {
-      const next = select(options, status, deadline);
+      const next = select(options, status, deadline, reset);
       if (next.validMs <= deadline) break;
       later.push(next);
       deadline = next.validMs;
@@ -244,18 +258,18 @@ export class LocalMonitor {
       && !!observation(this.sample, field, 'local', now));
   }
 
-  view(app: Report, cloud?: Report, solar?: Report, withExpiry = false) {
+  view(app: Report, cloud?: Report, solar?: Report, withExpiry = false, resetAt = 0) {
     if (!this.valid()) return monitoringView({}, {}, undefined, this.status, this.clock());
     const now = this.clock();
     const contactAge = this.lastContact === undefined ? null : Math.floor((now - this.lastContact) / 1000);
     const retryInSec = this.failures && !this.pending ? Math.max(0, Math.ceil((this.next - now) / 1000)) : null;
     return {
-      ...monitoringView(this.sample, app, cloud, this.status, now, solar, withExpiry),
+      ...monitoringView(this.sample, app, cloud, this.status, now, solar, withExpiry, resetAt),
       contactAge,
       health: {
         attempts: this.attempts, recoveries: this.recoveries, retryInSec, checking: this.reading,
       },
-      continuity: this.study.summary(),
+      continuity: { ...this.study.summary(), ...this.study.coverage() },
     };
   }
 }

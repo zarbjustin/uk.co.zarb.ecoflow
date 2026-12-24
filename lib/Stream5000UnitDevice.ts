@@ -1,7 +1,9 @@
 'use strict';
 
 import Homey from 'homey';
-import { comparePower, comparisonTags, DirectionAlert } from './stream5000PairDiagnostics';
+import {
+  comparePower, comparisonTags, DirectionAlert, pairIssue,
+} from './stream5000PairDiagnostics';
 import { PowerPreview } from './stream5000Preview';
 import { Plan, PlanRequest, previewSetting } from './stream5000PowerPlan';
 import { CONFIGURATION_MAX_AGE_MS, Stream5000ConfigurationTracker } from './stream5000Configuration';
@@ -341,8 +343,14 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   compareBatteryPower() {
-    const pair = this.powerPair();
-    if (!pair) throw Error(this.homey.__('local_monitor.pairMissing'));
+    const local = this.localPowerPoint();
+    const now = Date.now();
+    const cloud = this.input('measure_power', now);
+    const pair = comparePower(local, cloud, now);
+    if (!pair) {
+      const reason = pairIssue(local, cloud, now) ?? 'pairMissing';
+      throw Error(this.homey.__(`local_monitor.${reason}`));
+    }
     return comparisonTags(pair);
   }
 
@@ -514,7 +522,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   getLocalMonitoring(withExpiry = false) {
-    return this.localSession?.snapshot(withExpiry) ?? null;
+    return this.localSession?.snapshot(withExpiry, this.comparisonResetAt) ?? null;
   }
 
   async onInit(): Promise<void> {

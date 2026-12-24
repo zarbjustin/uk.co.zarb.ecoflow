@@ -3276,7 +3276,13 @@ test('diagnostic cards never poll, compare cloud to itself or count one receipt 
   await d.resetDeliverySession();
   h.advance(1);
   await h.cloud(-80);
-  assert.throws(() => d.compareBatteryPower(), /pairMissing/);
+  assert.throws(() => d.compareBatteryPower(), /pairMissingLocal/);
+  const display = d.getLocalMonitoring(true);
+  assert.equal(display.readings.systemBatteryW.value, 100);
+  assert.equal(display.timing, 'reconnecting');
+  assert.equal(display.differenceW, null);
+  assert.equal(display.opposite, false);
+  assert.ok(display.later.every(x => x.differenceW === null));
   h.advance(9998);
   await sample();
   assert.deepEqual(d.compareBatteryPower(), result);
@@ -3391,4 +3397,26 @@ test('a cloud packet applied during a Modbus poll can complete just one vote', a
     assert.equal(h.card().difference_watts, 180);
     assert.equal(h.events.length, Math.min(i, 1));
   }
+});
+
+test('Advanced Flow distinguishes missing sources, receipt skew and fallback without polling', async t => {
+  const h = await pairedFlows(t);
+  await h.cloud(101); // start delivery before letting just this field expire
+  h.advance(30000);
+  await h.poll(104);
+  assert.throws(h.card, /pairMissingCloud/);
+  h.advance(4999);
+  await h.cloud(101);
+  assert.deepEqual(h.card(), { local_watts: 104, cloud_watts: 101, difference_watts: 3, receipt_gap_ms: 4999 });
+  h.advance(1);
+  await h.cloud(101);
+  assert.throws(h.card, /pairMissingTiming/);
+  assert.equal(h.device.getLocalMonitoring(true).timing, 'wide');
+  h.advance(15000);
+  assert.throws(h.card, /pairMissingLocal/);
+  assert.equal(h.device.getLocalMonitoring(true).source, 'remote');
+  h.advance(15000);
+  assert.throws(h.card, /pairMissing$/);
+  assert.equal(h.polls, 2);
+  assert.equal(h.events.length, 0);
 });

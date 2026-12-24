@@ -1,5 +1,33 @@
 # Codex cross-machine handover
 
+## 24 December 2026 — 2.8.0 · Sprints 58–63, offline review only
+
+The separate candidate/stream-280-output-validation worktree starts at
+2.7.1 e2841825dfe3c0eb0d2b807001b72a0bbedc0d01. This is a source candidate.
+Modbus remains read-only. No permission, Flow contract, Energy writer,
+hardware setting, installed runtime, scheduled task or store change.
+
+See the [review and acceptance gaps](STREAM_280_OUTPUT_REVIEW.md).
+
+The live comparison now distinguishes near idle, missing readings, skew
+and MQTT session changes. Repair explains unpaired intervals. Offline tools
+cover independent power brackets, soak coverage, linked Energy accounting,
+and simulated stop recovery. The shortened linked confirmation missed 28 of
+63 synthetic deadlines. Keep Sprint 55C on hold.
+
+Node 22.23.4 locked install, 2,384 tests, lint (five existing timer
+warnings), structural release checks, diff checks, Homey CLI 4.5.3 verified
+validation and 12 packaged read plans passed. Two clean builds matched in
+all 1,839 file contents and modes. The online dependency audit was unavailable.
+Full acceptance remains pending. No remote CI, physical acceptance or
+new hardware observation is claimed for this candidate.
+
+Review the existing 2.7.1 comparison and conditional monitoring separately.
+Do not substitute 2.8.0 for that run. Confirm session, timing, scope and
+stable coverage before interpreting a difference. Resolve effective limits,
+backup, participating batteries, independent stop and handback first.
+Verify CI against the exact commit. Hardware and release require separate review.
+
 ## 24 December 2026 — 2.7.1 · Source review for hardware validation
 
 The candidate branch `candidate/stream-271-validation` packages the reviewed

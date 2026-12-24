@@ -39,8 +39,14 @@ The comparison makes no changes to energy totals. Local and cloud power can diff
 Neither establishes the power received by individual cells. Existing device tiles,
 Energy accounting and saved Flows keep their data sources.
 
-The [2.7.1 review candidate](docs/STREAM_271_VALIDATION.md) adds three
-diagnostic cards to the STREAM 5000 Home Battery. With local monitoring active,
+The [2.8.0 review candidate](docs/STREAM_280_OUTPUT_REVIEW.md) shows battery
+comparisons in watts and explains missing readings. The widget can show
+readings up to ten seconds apart. The three diagnostic Flow cards require
+a gap under five seconds. Repair also shows why some energy intervals could
+not be compared.
+
+The [2.7.1 release notes](docs/STREAM_271_VALIDATION.md) introduce three
+diagnostic cards for the STREAM 5000 Home Battery. With local monitoring active,
 get an alert when the two sources repeatedly disagree on direction, check an
 absolute difference in watts or compare both readings in Advanced Flow. The
 cards need two fresh sources. Either reading can arrive first. Each local

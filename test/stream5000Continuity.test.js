@@ -99,3 +99,49 @@ test('a new cloud delivery session must establish its own baseline', () => {
   assert.equal(s.summary().unmatchedInWh, 1);
   assert.equal(s.summary().homeyInWh, 1);
 });
+
+test('every rejected interval has one duration and empty polls never create phantom energy', () => {
+  for (const [issue, change] of [
+    ['missing', null], ['skew', {lastAt:105000}], ['invalid',{lastAt:110001}],
+    ['rollback',{chargedWh:99}], ['session',{generation:2}], ['coverage',{coveredMs:5000}],
+    ['jump',{chargedWh:1e7}], ['interrupted',{gaps:1}],
+  ]) {
+    const s = new ContinuityStudy();
+    s.sample(start,power(start),totals(start));
+    s.sample(110000,power(110000), change && {...totals(110000,101), ...change});
+    s.sample(120000);
+    s.sample(130000);
+    s.sample(140000,power(140000),totals(140000,104));
+    const row = s.coverage();
+    assert.deepEqual(row, { missingSamples:2, unmatchedByReason:{ [issue]:10000 } });
+    row.unmatchedByReason[issue] = 0;
+    assert.equal(s.coverage().unmatchedByReason[issue],s.summary().unmatchedMs);
+    assert.equal(s.summary().unmatchedInWh,1);
+    assert.equal(s.summary().pairedMs,0);
+    assert.equal(s.summary().breaks,1);
+  }
+  const s = new ContinuityStudy();
+  s.sample(start,power(start),totals(start));
+  s.sample(start+1000,power(start+1000),totals(start));
+  s.sample(start+2000,power(start+2000),totals(start+2000));
+  assert.deepEqual(s.coverage().unmatchedByReason,{repeated:2000});
+});
+
+test('one simulated hour matches independent gross Wh, including idle and both directions across midnight', () => {
+  const s = new ContinuityStudy();
+  const base = 86400000 - 1800000;
+  for (let i=0; i<=360; i++) {
+    const at = base+i*10000;
+    const w = i === 0 ? 0 : i<=180 ? 1000 : i<=270 ? -1000 : 0;
+    const charged = Math.min(i,180) * 1000 / 360;
+    const discharged = Math.min(Math.max(i-180,0),90) * 1000 / 360;
+    s.sample(at,power(at,w),totals(at,100+charged,200+discharged));
+  }
+  const result = s.summary();
+  for (const k of ['homey','local']) {
+    assert.ok(Math.abs(result[k+'InWh']-500) < 1e-8);
+    assert.ok(Math.abs(result[k+'OutWh']-250) < 1e-8);
+  }
+  assert.equal(result.pairedMs,3600000);
+  assert.equal(result.unmatchedMs,0);
+});

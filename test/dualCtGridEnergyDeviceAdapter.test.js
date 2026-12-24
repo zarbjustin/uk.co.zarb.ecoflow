@@ -669,3 +669,31 @@ test('published phase power is scoped to a fresh positive-import single-phase me
     assert.equal(read(scope.device, 7000), undefined);
   }
 });
+
+test('single phase splits CT1 at zero across midnight and never bills a relay-only interval or disconnected CT2', async t => {
+  let linked;
+  const h = harness(false,5000,now => linked && now < linked.until ? linked : null);
+  t.after(() => h.adapter.close());
+  await h.adapter.start();
+  const midnight = 86400000;
+  await h.sample(midnight-2000,3600);
+  await h.sample(midnight-1000,3600);
+  await h.sample(midnight+1000,-3600);
+  await h.sample(midnight+2000,-3600);
+  // Two 1s rectangles and two 1s triangles.
+  assert.equal(h.saved().importedWh,1.5);
+  assert.equal(h.saved().exportedWh,1.5);
+  const saved = structuredClone(h.saved());
+  linked = { host:'ES21HOUSE0001', watts:7200, receivedAt:midnight+7000, until:midnight+11999 };
+  h.now(midnight+7000);
+  await h.adapter.refresh();
+  assert.equal(h.caps.get('dual_ct_linked_grid_power'),7200);
+  assert.deepEqual(h.saved(),saved);
+  await h.sample(midnight+12000,-3600);
+  await h.sample(midnight+13000,-3600);
+  assert.equal(h.saved().importedWh,1.5);
+  assert.equal(h.saved().exportedWh,2.5);
+  assert.equal(h.caps.get('meter_power.imported'),0.002);
+  assert.equal(h.caps.get('meter_power.exported'),0.003);
+  assert.deepEqual([...h.caps.keys()].filter(k=>k.includes('ct2') && h.caps.get(k)!=null),[]);
+});

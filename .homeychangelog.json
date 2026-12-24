@@ -1,4 +1,9 @@
 {
+  "2.8.0": {
+    "en": "See small battery power differences in watts and when readings are too far apart for Flows. Local Modbus remains read-only.",
+    "de": "Kleine Unterschiede der Akkuleistung in Watt erkennen und sehen, wann die Messungen für Flows zu weit auseinanderliegen. Modbus bleibt auf Lesezugriff beschränkt.",
+    "nl": "Bekijk kleine verschillen in batterijvermogen in watt en zie wanneer metingen te ver uit elkaar liggen voor Flows. Modbus blijft alleen-lezen."
+  },
   "2.7.1": {
     "en": "The STREAM 5000 Home Battery now checks for opposite power readings whichever source reports first. Repeated cloud updates count only once per local reading. Modbus stays read-only.",
     "de": "Die STREAM 5000 Home Battery erkennt gegensätzliche Leistungsrichtungen unabhängig davon, welcher Messwert zuerst eintrifft. Mehrere Cloud-Meldungen zählen pro lokalem Messwert nur einmal. Modbus bleibt auf Lesezugriff beschränkt.",
