@@ -60,6 +60,10 @@ class FakePeer {
         grid: -300, load: 300, pv: 650, battery: this.power, ...values,
       },
       ...extra,
+      // The strict study must consume the independent timeline even when
+      // other observations are overridden to rehearse faults.
+      scriptedMeter: !!this.meter && !Object.hasOwn(extra, 'measuredAt')
+        && !Object.hasOwn(extra, 'independentWatts'),
     };
   }
 
@@ -142,7 +146,7 @@ class Study {
 
   constructor(options = {}, journal = new StudyJournal(':memory:', true), start = epoch, elapsed) {
     this.journal = journal;
-    this.pilot = new Pilot(journal, elapsed);
+    this.pilot = new Pilot(journal, elapsed, options.independentRecovery);
     this.peer = new FakePeer(options);
     this.peer.authorisedUntil = start + 60000;
     this.start = start;

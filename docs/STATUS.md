@@ -1,5 +1,23 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 24 December 2026 — Sprint 64 · Modbus stop timing and recovery
+
+The earlier local-only 2.8.0 checkpoint is superseded. Branch
+candidate/stream-280-output-validation is on GitHub at
+4ba6033b8b10eb5c6731f59603224aeaab848197. All 2,384 local tests passed.
+[Exact-commit CI](https://github.com/zarbjustin/uk.co.zarb.ecoflow/actions/runs/51657720253)
+passed, including the dependency audit. Master remains at e2841825.
+No release or installation here. Keep the 2.7.1 comparison, conditional
+monitoring and soak separate.
+
+Sprint 64 on candidate/stream-s64-stop-recovery is offline only. All 2,397 tests passed, including 13 new tests. Lint has five
+existing timer warnings. The 10,000-case replay passed. Release checks
+remain structurally green with hardware acceptance pending. Of 63 synthetic
+cases, 28 missed the two-second deadline with 21 reads and 27 with 19.
+A fixed 300 ms reply margin required intervention in 30 cases on each path.
+
+[Sprint 64 review](STREAM_S64_STOP_RECOVERY.md)
+
 ## 24 December 2026 — 2.8.0 · Sprints 58–63, offline review only
 
 The separate candidate/stream-280-output-validation worktree starts at

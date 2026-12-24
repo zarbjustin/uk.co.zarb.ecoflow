@@ -1,5 +1,24 @@
 # Codex cross-machine handover
 
+## 24 December 2026 — Sprint 64 · Modbus stop timing and recovery
+
+The earlier local-only 2.8.0 checkpoint is superseded. Branch
+candidate/stream-280-output-validation is on GitHub at
+4ba6033b8b10eb5c6731f59603224aeaab848197. All 2,384 local tests passed.
+[Exact-commit CI](https://github.com/zarbjustin/uk.co.zarb.ecoflow/actions/runs/51657720253)
+passed, including the dependency audit. Master remains at e2841825.
+No release or installation here. Keep the 2.7.1 comparison, conditional
+monitoring and soak separate.
+
+Use git worktree list to find candidate/stream-s64-stop-recovery.
+Sprint 64 builds on the pushed 2.8.0. Its changes are offline only.
+The offline study requires both zero samples at or after native return.
+Two independent observations are required in the stricter rehearsal.
+Lost replies leave the claim locked even if operator evidence agrees.
+All 2,397 tests passed locally. Recovery evidence now waits for a successful journal write. Keep physical controls disabled.
+
+[Sprint 64 review](STREAM_S64_STOP_RECOVERY.md)
+
 ## 24 December 2026 — 2.8.0 · Sprints 58–63, offline review only
 
 The separate candidate/stream-280-output-validation worktree starts at

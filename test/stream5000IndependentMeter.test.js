@@ -39,7 +39,15 @@ test('scripted independent battery samples have their own timestamps, lag and no
   assert.equal(s.peer.observe(epoch+500).measuredAt,epoch+400);
   assert.equal(s.step(500,{at:epoch+350},{grid:-1000,load:2300}).state,'observed');
   s.deliver(s.step(600,{}, {},true),600);
-  assert.equal(s.step(700,{at:epoch+620}).state,'released');
+  // The meter sampled at 650 and arrived at 700. Native control must
+  // have been observed back before that sample, regardless of its delivery.
+  assert.equal(s.step(700,{at:epoch+620,restoredAt:epoch+625}).state,'released');
+  const premature=setup(t,{meterTrace});
+  premature.select();
+  premature.step(500,{at:epoch+350});
+  premature.deliver(premature.step(600,{}, {},true),600);
+  assert.equal(premature.step(700,{at:epoch+620}).reason,'restore-unconfirmed');
+  assert.equal(premature.journal.size,1);
   const missing=setup(t,{meterTrace:trace([])});
   missing.select();
   assert.equal(missing.step(500).state,'releasing');

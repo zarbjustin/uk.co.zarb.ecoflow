@@ -1,5 +1,24 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 24 December 2026 — Sprint 64 · Modbus stop timing and recovery
+
+The earlier local-only 2.8.0 checkpoint is superseded. Branch
+candidate/stream-280-output-validation is on GitHub at
+4ba6033b8b10eb5c6731f59603224aeaab848197. All 2,384 local tests passed.
+[Exact-commit CI](https://github.com/zarbjustin/uk.co.zarb.ecoflow/actions/runs/51657720253)
+passed, including the dependency audit. Master remains at e2841825.
+No release or installation here. Keep the 2.7.1 comparison, conditional
+monitoring and soak separate.
+
+Sprint 64 is on candidate/stream-s64-stop-recovery. Keep both
+membership checks and the deadline. Grouping saved one simulated deadline
+miss but increased late replies from one to three. Review existing
+read-only timing evidence next. Keep Sprint 55C blocked on safe limits,
+scope, ownership, independent measurement, independent stop and handback.
+Do not treat the rehearsal or a monitoring soak as physical acceptance.
+
+[Sprint 64 review](STREAM_S64_STOP_RECOVERY.md)
+
 ## 24 December 2026 — 2.8.0 · Sprints 58–63, offline review only
 
 The separate candidate/stream-280-output-validation worktree starts at

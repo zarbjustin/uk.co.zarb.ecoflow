@@ -21,6 +21,7 @@ function writeFrame(transaction, key, value) {
   return frame;
 }
 
+const recovery = require('./stream-5000-recovery-proof.cjs');
 const { StudyJournal, binding } = require('./stream-5000-study-journal.cjs');
 const london = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
@@ -72,6 +73,7 @@ function evidence(target, baseline, measured) {
 
 class Pilot {
   #journal;
+  #independent;
   #clock;
   #run;
   #pending;
@@ -84,7 +86,9 @@ class Pilot {
   #events = [];
 
   // Both clocks are simulated. A separate injected elapsed clock models suspension.
-  constructor(journal, elapsed = now => now) {
+  constructor(journal, elapsed = now => now, independentRecovery = false) {
+    if (typeof independentRecovery !== 'boolean') throw Error('independent-recovery');
+    this.#independent = independentRecovery;
     if (!(journal instanceof StudyJournal) || typeof elapsed !== 'function') throw Error('journal');
     this.#journal = journal;
     this.#clock = elapsed;
@@ -152,9 +156,11 @@ class Pilot {
     if (target > 0 && !fitsEvening(now, end)) return this.#review('outside-window');
     if (!freshPower(s, now) || !baselineMatches(s) || !distinguishable(target, s.independentWatts)
       || !distinguishable(target, s.values.battery)) return this.#review('baseline');
+    const proof = this.#independent && recovery.baseline(s);
+    if (this.#independent && !proof) return this.#review('missing-independent-baseline');
     let key;
     try { key = this.#journal.claim(scope, end, target); } catch { return this.#review('journal'); }
-    this.#run = { plan, key, start: now, origin, end, target, at: s.last,
+    this.#run = { plan, key, proof, start: now, origin, end, target, at: s.last,
       validUntil: plan.expires, baseline: s.independentWatts, measured: s.measuredAt, ack: now };
     this.#last = now;
     this.#state = 'staging';
@@ -244,6 +250,14 @@ class Pilot {
     }
   }
 
+  // Read-only assessment. Even matching operator evidence cannot prove
+  // that an in-flight command will never arrive, or release a claim.
+  auditRecovery(rows, now) {
+    const run = this.#run;
+    if (this.#state !== 'review' || !run?.proof || run.stopAt === undefined) return 'unavailable';
+    return recovery.audit(run.proof, this.#last, now, rows) ? 'consistent-review-required' : 'unconfirmed';
+  }
+
   channelLost() {
     if (!this.#run || ['review', 'released'].includes(this.#state)) return this.status;
     return this.#review('lost-channel');
@@ -329,9 +343,17 @@ class Pilot {
       if (now - r.ack >= restoreBudget || v.faults !== 0 || v.connection !== 'onGrid'
         || v.point !== 0 || v.pointAfter !== 0 || s.target !== 0 || !Number.isSafeInteger(s.restoredAt)
         || s.restoredAt < s.at || s.restoredAt > now || s.nativeRestored !== true || s.physicalStop !== true
-        || s.restoredAt <= r.ack || !fresh) return this.#review('restore-unconfirmed');
+        || s.restoredAt <= r.ack || !fresh || s.restoredAt > s.measuredAt
+        || s.restoredAt > s.batteryAt) return this.#review('restore-unconfirmed');
       if (s.independentWatts !== 0 || v.battery !== 0) return this.#review('native-power-unverified');
+      if (r.proof) {
+        const observed = recovery.observe(r.proof, r.witness, s);
+        if (!observed) return this.#review('independent-recovery-unconfirmed');
+        r.witness = observed;
+        if (!observed.complete) return this.status;
+      }
       if (!this.#record('released')) return this.#review('journal');
+      if (r.proof) this.#evidence.independentRecovery = true;
       this.#evidence.restored = true;
       this.#state = 'released';
       return this.status;
@@ -406,4 +428,4 @@ class Pilot {
     return this.#issue('point', 0, 'verifying-release', now);
   }
 }
-module.exports = { Pilot, writeFrame, StudyJournal };
+module.exports = { Pilot, writeFrame, StudyJournal, stopBudget };
