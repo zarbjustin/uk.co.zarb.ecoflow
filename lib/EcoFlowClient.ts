@@ -3,6 +3,7 @@
 import https from 'https';
 import crypto from 'crypto';
 import { URL } from 'url';
+import { apiStatus } from './apiStatus';
 import { authHeaders } from './sign';
 import { normalizeApiHost } from './apiHost';
 import { withRetry } from './retry';
@@ -137,8 +138,8 @@ export class EcoFlowClient {
   }
 
   /** GET /iot-open/sign/certification — MQTT broker credentials. */
-  async getCertification(): Promise<AppCertification> {
-    return (await this.request('GET', '/iot-open/sign/certification')) as AppCertification;
+  async getCertification(signal?: AbortSignal): Promise<AppCertification> {
+    return (await this.request('GET', '/iot-open/sign/certification', { signal })) as AppCertification;
   }
 
   /** POST /iot-open/sign/device/quota/data — historical metric query (STREAM). */
@@ -147,8 +148,8 @@ export class EcoFlowClient {
       body: { sn, params: { beginTime, endTime, code } },
     });
     // The history endpoint nests its payload under data.data.
-    if (data && !Array.isArray(data) && data.code !== undefined && String(data.code) !== '0') {
-      throw new EcoFlowApiError(String(data.code), 'History query failed');
+    if (data && !Array.isArray(data) && data.code !== undefined && apiStatus(data.code) !== '0') {
+      throw new EcoFlowApiError(apiStatus(data.code), 'History query failed');
     }
     const inner = data && (data.data as HistoryPoint[] | undefined);
     if (Array.isArray(inner)) return inner;
@@ -263,8 +264,10 @@ export class EcoFlowClient {
           }
           const chunks: Buffer[] = [];
           let bytes = 0;
-          res.on('error', reject);
-          res.on('aborted', () => reject(new Error('EcoFlow API: response interrupted.')));
+          const interrupted = () => reject(new Error('EcoFlow API: response interrupted.'));
+          res.on('error', interrupted);
+          res.once('close', interrupted);
+          res.on('aborted', interrupted);
           res.on('data', (c) => {
             if (settled) return;
             const chunk = Buffer.isBuffer(c) ? c : Buffer.from(c);
@@ -279,7 +282,10 @@ export class EcoFlowClient {
           });
           res.on('end', () => {
             if (settled) return;
-            if (res.statusCode && (res.statusCode < 200 || res.statusCode >= 300)) {
+            if (res.complete === false || !res.statusCode) {
+              interrupted(); return;
+            }
+            if (res.statusCode < 200 || res.statusCode >= 300) {
               reject(new EcoFlowApiError(String(res.statusCode), 'HTTP request failed'));
               return;
             }
@@ -295,7 +301,7 @@ export class EcoFlowClient {
               reject(new Error('EcoFlow API: invalid response envelope.'));
               return;
             }
-            const code = String(json.code ?? '');
+            const code = apiStatus(json.code);
             if (opts.preserveEnvelope && json.code !== '0') {
               const safeCode = typeof json.code === 'string' && /^[0-9]{1,8}$/.test(json.code)
                 ? json.code : 'INVALID_CONTROL_STATUS';
@@ -303,7 +309,7 @@ export class EcoFlowClient {
               return;
             }
             if (code !== '0') {
-              reject(new EcoFlowApiError(code || String(res.statusCode), json.message || 'Request failed'));
+              reject(new EcoFlowApiError(code, 'Request failed'));
               return;
             }
             resolve(opts.preserveEnvelope ? json : json.data);
@@ -315,7 +321,7 @@ export class EcoFlowClient {
         reject(error);
         req.destroy(error);
       });
-      req.on('error', reject);
+      req.on('error', () => reject(new Error('EcoFlow API: request interrupted.')));
       // Wall-clock deadline also bounds DNS/connect stalls and trickling responses.
       // eslint-disable-next-line homey-app/global-timers -- REST client also runs outside Homey.
       deadline = setTimeout(() => {
@@ -334,8 +340,8 @@ export class EcoFlowClient {
         try {
           if (payload) req.write(payload);
           req.end();
-        } catch (error) {
-          reject(error);
+        } catch {
+          reject(new Error('EcoFlow API: request interrupted.'));
           req.destroy();
         }
       }

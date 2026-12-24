@@ -1,6 +1,7 @@
 import type Homey from 'homey';
 import { createHash } from 'node:crypto';
 import { appAccountBinding, AppAuthPairingSession, appAuthCredentialsRevision } from './appAuthPairing';
+import type { EcoFlowClient } from './EcoFlowClient';
 import { getSavedCreds } from './pairing';
 import {
   developerSolarSystems, solarContributorKey, solarSystems, SolarSystem,
@@ -51,7 +52,7 @@ function sameChoice(candidate: any, choice: Choice): boolean {
     && Object.keys(expected).every((key) => store[key] === expected[key]);
 }
 
-export function solarSelection(context: Context, family: Family, auth?: () => AppAuthPairingSession) {
+export function solarSelection(context: Context, family: Family, auth?: () => AppAuthPairingSession, pending?: () => EcoFlowClient | undefined) {
   let revision = 0;
   const listed = new Map<string, Offer>();
   let account = '';
@@ -82,7 +83,7 @@ export function solarSelection(context: Context, family: Family, auth?: () => Ap
         }];
       };
     } else {
-      const { groups: found, owned } = await developerSolarSystems(context, family);
+      const { groups: found, owned } = await developerSolarSystems(context, family, undefined, pending?.());
       groups = found;
       choice = ({ main, units }) => {
         if (family === 'micro') {

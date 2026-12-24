@@ -414,7 +414,8 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
       const app = getApp(this.homey);
       this.realtimeApp = app;
       const { quotaHandler, statusHandler } = this;
-      const attached = await app.subscribeRealtime(sn, quotaHandler, statusHandler);
+      const attached = await app.subscribeRealtime(sn, quotaHandler, statusHandler,
+        () => active() && this.quotaHandler === quotaHandler && !this.developerApiQuarantineReason && sn === this.getRealtimeSn());
       if (!active() || this.quotaHandler !== quotaHandler) {
         // Teardown can precede the connection completing. Use the captured app
         // and handlers: Homey's app accessor may already have been destroyed.

@@ -737,7 +737,7 @@ test('native F4 graceful shutdown is bounded and double/late completion cannot c
 test('Developer quota receipts cannot keep a per-unit alert current across socket replacement', async t => {
   const { EcoFlowClient } = require('../.homeybuild/lib/EcoFlowClient');
   t.mock.method(EcoFlowClient.prototype, 'getCertification', async () => ({
-    protocol: 'mqtts', url: 'broker.invalid', port: 8883,
+    protocol: 'mqtts', url: 'mqtt-e.ecoflow.com', port: 8883,
     certificateAccount: 'synthetic', certificatePassword: 'synthetic',
   }));
   const mqtt = new EcoFlowMqtt({ accessKey: 'synthetic', secretKey: 'synthetic' });

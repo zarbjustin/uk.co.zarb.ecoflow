@@ -15,10 +15,10 @@ module.exports = class StreamSocketDriver extends Homey.Driver {
   }
 
   async onPair(session: any): Promise<void> {
-    registerCredentialHandlers(this, session);
+    const account = registerCredentialHandlers(this, session);
 
-    session.setHandler('list_devices', async () => {
-      const client = clientFromSettings(this);
+    account.bind(async () => {
+      const client = account.pendingClient() ?? clientFromSettings(this);
       const units = await collectStreamUnits(client);
       const results: any[] = [];
       for (const u of units) {

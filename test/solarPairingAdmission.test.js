@@ -250,3 +250,28 @@ test('all pairing languages explain the 5000-main route and how to retain histor
     for (const term of ['kWh', 'Insights', 'Flows']) assert.ok(copy.solar5000.keepHistory.includes(term));
   }
 });
+
+for (const [id, sn] of [['stream_solar', a], ['stream_micro', micro]]) {
+  test(id + ' discovers and verifies the first account privately, committing only after a verified add', async t => {
+    const f = fixture(t, [sn]);
+    delete f.keys.accessKey; delete f.keys.secretKey;
+    const d = new drivers[id]();
+    const h = {};
+    d.homey = {
+      settings: { get: key => f.keys[key], set: (key, value) => { f.keys[key] = value; f.writes.push(key); } },
+      drivers: { getDriver: () => ({ getDevices: () => [] }) },
+      __: k => k,
+    };
+    t.mock.method(EcoFlowClient.prototype, 'getDeviceList', async () => [{ sn }]);
+    t.mock.method(EcoFlowClient.prototype, 'getMainSn', async () => sn);
+    pairing.clientFromSettings.mock.mockImplementation(() => assert.fail('pending keys should stay in the session'));
+    await d.onPair({ setHandler: (k, fn) => { h[k] = fn; } });
+    await h.login({ accessKey: 'synthetic', secretKey: 'fixture' });
+    const [offered] = await h.list_devices();
+    assert.equal(offered.data.sn, sn);
+    assert.deepEqual(f.writes, []);
+    await h.add_device(offered);
+    assert.deepEqual(f.writes, ['accessKey', 'host', 'secretKey']);
+    await h.disconnect();
+  });
+}

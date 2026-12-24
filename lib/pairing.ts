@@ -1,5 +1,7 @@
 'use strict';
 
+import { isDeepStrictEqual } from 'node:util';
+import { developerKeys, developerRevision, updateDeveloperConnection } from './developerConnection';
 import { EcoFlowApiError, EcoFlowClient } from './EcoFlowClient';
 import { streamPairingHint } from './stream5000PairingAccess';
 
@@ -23,34 +25,86 @@ export function hasSavedCreds(homey: any): boolean {
   return Boolean(accessKey && secretKey);
 }
 
-/**
- * Register the shared "configure-once" pairing handlers on a driver's pair
- * session. The EcoFlow account keys are entered (and validated) only the first
- * time; afterwards every driver's pairing skips straight to the device list
- * using the saved credentials.
- *
- * - `check_credentials` → the credentials view auto-forwards to `list_devices`
- *   when keys already exist.
- * - `login` → validates the keys against the API and saves them to app settings.
- */
-export function registerCredentialHandlers(driver: any, session: any): void {
-  session.setHandler('check_credentials', async () => hasSavedCreds(driver.homey));
-
+// A login belongs to this pairing session until Homey admits a listed device.
+// Never put pending keys on the driver, a candidate, or another session's client.
+export function registerCredentialHandlers(driver: any, session: any) {
+  const { homey } = driver;
+  let disposed = false;
+  let generation = 0;
+  let listing = 0;
+  let pending: { creds: Required<Creds>; client: EcoFlowClient; revision: string } | undefined;
+  let offered: any[] = [];
+  let revision = '';
+  let cancel: (() => void) | undefined;
+  const expired = () => Error('Developer selection expired. Reopen pairing.');
+  const clear = () => {
+    generation++;
+    listing++;
+    pending = undefined;
+    offered = [];
+    cancel?.();
+  };
+  const check = (id: number, expected: string) => {
+    if (disposed || generation !== id || developerRevision(homey) !== expected) throw expired();
+  };
+  session.setHandler('disconnect', async () => {
+    disposed = true; clear();
+  });
+  session.setHandler('check_credentials', async () => !disposed && (Boolean(pending) || hasSavedCreds(homey)));
   session.setHandler('login', async (data: Creds) => {
-    const client = new EcoFlowClient({ accessKey: data.accessKey, secretKey: data.secretKey, host: data.host });
-    // Throws if the credentials are invalid.
+    clear();
+    if (disposed || hasSavedCreds(homey)) throw expired();
+    const id = generation;
+    const expected = developerRevision(homey);
+    const creds = developerKeys(data);
+    const client = new EcoFlowClient(creds);
     try {
-      await client.getDeviceList();
+      await client.getDeviceList({ fresh: true });
     } catch (error) {
-      if (driver.id !== 'stream' && driver.id !== 'stream_unit') throw error;
+      if (driver.id !== 'stream' && driver.id !== 'stream_unit') throw Error('Developer sign-in failed.');
       const denied = error instanceof EcoFlowApiError && error.code === '1006';
-      throw new Error(streamPairingHint(driver.homey, denied ? 'denied' : 'developer_failed'));
+      throw new Error(streamPairingHint(homey, denied ? 'denied' : 'developer_failed'));
     }
-    driver.homey.settings.set('accessKey', data.accessKey);
-    driver.homey.settings.set('secretKey', data.secretKey);
-    if (data.host) driver.homey.settings.set('host', data.host);
+    check(id, expected);
+    pending = { creds, client, revision: expected };
     return true;
   });
+  return {
+    pendingClient: () => pending?.client,
+    bind(list: () => Promise<any[]>, beforeAdd?: (candidate: any) => Promise<void>, onCancel?: () => void) {
+      cancel = onCancel;
+      session.setHandler('list_devices', async () => {
+        const id = generation;
+        const token = ++listing;
+        offered = [];
+        const expected = pending?.revision ?? developerRevision(homey);
+        check(id, expected);
+        if (!pending && !hasSavedCreds(homey)) throw expired();
+        const choices = await list();
+        check(id, expected);
+        if (listing !== token) throw expired();
+        revision = expected;
+        offered = choices.map(({ data, store }) => ({ data: { ...data }, store: { ...store } }));
+        return choices;
+      });
+      session.setHandler('add_device', async (candidate: any) => {
+        const id = generation;
+        const token = listing;
+        check(id, revision);
+        const index = offered.findIndex(({ data, store }) => isDeepStrictEqual(candidate?.data, data) && isDeepStrictEqual(candidate?.store ?? {}, store));
+        if (index < 0) throw expired();
+        offered.splice(index, 1);
+        if (beforeAdd) await beforeAdd(candidate);
+        if (listing !== token) throw expired();
+        check(id, revision);
+        if (pending) {
+          updateDeveloperConnection(homey, pending.revision, pending.creds);
+          pending = undefined;
+          revision = developerRevision(homey);
+        }
+      });
+    },
+  };
 }
 
 /** Build an API client from the saved account credentials. */

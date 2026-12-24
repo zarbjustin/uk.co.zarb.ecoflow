@@ -4,6 +4,10 @@ import mqtt, { MqttClient } from 'mqtt';
 import { EcoFlowClient } from './EcoFlowClient';
 import { createTopicTransport } from './mqttTopicTransport';
 
+// Developer TLS brokers are a separate boundary from the app-account WSS service.
+const BROKERS = new Set(['mqtt.ecoflow.com', 'mqtt-e.ecoflow.com']);
+let nextConnectionEpoch = 0;
+
 type Route = 'quota' | 'status';
 type Subscription = {
   state: 'waiting' | 'pending' | 'active' | 'rejected' | 'timed_out' | 'denied' | 'exhausted';
@@ -44,9 +48,9 @@ export class EcoFlowMqtt {
   private account = '';
   private connecting: Promise<void> | null = null;
   private ended = false;
+  private readonly lifetime = new AbortController();
   private reconnectTimer: NodeJS.Timeout | null = null;
   private backoffMs = 0;
-  private connectionEpoch = 0;
   // Multiple devices may share one SN (e.g. the STREAM system device, the main
   // unit sub-device and the Smart Meter all read the main SN), so each SN keeps
   // a set of handlers rather than a single one.
@@ -67,18 +71,18 @@ export class EcoFlowMqtt {
     return !this.ended && this.reconnectTimer !== null;
   }
 
-  /** Update credentials/region; the next (re)connect uses them. */
+  /** Update options for explicit reconnects. App settings changes retire the registry. */
   updateOptions(opts: EcoFlowMqttOptions): void {
     this.opts = opts;
   }
 
   async connect(): Promise<void> {
+    if (this.ended) throw new Error('MQTT ended');
     if (this.client) return; // already connected / establishing
     if (this.connecting) {
       await this.connecting;
       return;
     }
-    this.ended = false;
     this.connecting = this.establish();
     try {
       await this.connecting;
@@ -92,11 +96,8 @@ export class EcoFlowMqtt {
     }
   }
 
-  /** Force a reconnect (e.g. after credentials changed), keeping subscriptions. */
+  /** Renew the broker session after any in-flight handshake has settled. */
   async reconnect(): Promise<void> {
-    // If a connect is in flight (possibly with the OLD credentials), let it settle
-    // and then discard its client, so we re-establish with the new options rather
-    // than silently keeping the stale session.
     if (this.connecting) {
       try {
         await this.connecting;
@@ -123,14 +124,23 @@ export class EcoFlowMqtt {
    */
   private async establish(): Promise<void> {
     const api = new EcoFlowClient(this.opts);
-    const cert = await api.getCertification();
+    const cert = await api.getCertification(this.lifetime.signal);
     // If we were torn down while fetching the certificate, do not open a session —
     // otherwise a live client (and its listeners) would survive end()/onUninit.
     if (this.ended) throw new Error('MQTT ended during connect');
+    if (cert?.protocol !== 'mqtts' || !BROKERS.has(cert.url)
+      || (cert.port !== '8883' && cert.port !== 8883)
+      || typeof cert.certificateAccount !== 'string' || cert.certificateAccount.length > 256
+      || !/^[^\s/+#\p{Cc}]+$/u.test(cert.certificateAccount)
+      || typeof cert.certificatePassword !== 'string' || !cert.certificatePassword.trim()
+      || cert.certificatePassword.length > 4096 || /[\r\n\0]/.test(cert.certificatePassword)) {
+      throw new Error('Invalid developer MQTT certification');
+    }
     this.account = cert.certificateAccount;
-    const url = `${cert.protocol}://${cert.url}:${cert.port}`;
+    const url = `mqtts://${cert.url}:8883`;
     const transport = createTopicTransport();
     const client = mqtt.connect(url, {
+      rejectUnauthorized: true,
       messageIdProvider: transport.provider,
       resubscribe: false, // Each connection owns its topic attempts and acknowledgements.
       username: cert.certificateAccount,
@@ -143,10 +153,11 @@ export class EcoFlowMqtt {
     this.client = client;
     this.transport = transport;
     transport.bind(client);
-    const connectionEpoch = ++this.connectionEpoch;
+    const connectionEpoch = ++nextConnectionEpoch;
     const isCurrent = () => !this.ended && this.client === client && client.connected;
     client.on('message', (topic, payload, packet) => {
-      if (!this.ended && this.client === client) {
+      // A matching serial alone cannot identify the active account or route.
+      if (isCurrent() && this.subscriptions.has(topic)) {
         this.onMessage(topic, payload, packet && {
           receivedAt: Date.now(), retained: packet.retain, duplicate: packet.dup, connectionEpoch, isCurrent,
         });
@@ -180,9 +191,9 @@ export class EcoFlowMqtt {
       };
       client.once('close', interrupted);
       client.once('offline', interrupted);
-      client.on('error', (e) => {
-        this.log('error', e?.message || e);
-        if (!settled) reject(e);
+      client.on('error', () => {
+        this.log('broker error');
+        if (!settled) reject(new Error('Developer MQTT connection failed'));
       });
     }).catch((e) => {
       if (this.client === client) {
@@ -222,8 +233,9 @@ export class EcoFlowMqtt {
     // eslint-disable-next-line homey-app/global-timers
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      this.connect().catch((e) => {
-        this.log('reconnect failed', e?.message || e);
+      if (this.ended) return;
+      this.connect().catch(() => {
+        this.log('reconnect failed');
         this.scheduleReconnect();
       });
     }, delay);
@@ -428,13 +440,19 @@ export class EcoFlowMqtt {
 
   async end(): Promise<void> {
     this.ended = true;
+    this.lifetime.abort();
+    this.quotaHandlers.clear();
+    this.statusHandlers.clear();
+    this.account = '';
     this.clearSubscriptions();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    // Wait for any in-flight connect to settle so a client created during its
-    // certificate fetch can't survive teardown.
+    // Close an unauthenticated socket during revocation instead of waiting
+    // for the broker handshake. Its interrupt listener rejects the connect.
+    if (this.connecting && this.client && !this.client.connected) this.client.end(true);
+    // Wait for the aborted certificate fetch or handshake to settle.
     if (this.connecting) {
       try {
         await this.connecting;

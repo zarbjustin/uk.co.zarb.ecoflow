@@ -1,5 +1,6 @@
 import type Homey from 'homey';
 import type { AppDevice } from './appDevices';
+import type { EcoFlowClient } from './EcoFlowClient';
 import { clientFromSettings, hasSavedCreds } from './pairing';
 import { mapWithConcurrency } from './streamPairing';
 import { classifyDevice, hasKnownStreamUnitPrefix, quotaIsStreamUnit } from './ecoflowDevices';
@@ -31,15 +32,15 @@ export function solarContributorKey(context: Context, except?: Homey.Device): st
 type Family = 'original' | 'micro' | '5000';
 
 async function verifiedGroups(
-  context: Context, family: Family, units: string[], owned: Set<string>, except?: Homey.Device, original?: string,
+  context: Context, family: Family, units: string[], owned: Set<string>, except?: Homey.Device, original?: string, pending?: EcoFlowClient,
 ): Promise<SolarSystem[]> {
   if (!units.length) return [];
   const invalid = () => Error(context.homey.__('solar5000.topology'));
-  if (!hasSavedCreds(context.homey)) throw invalid();
+  if (!pending && !hasSavedCreds(context.homey)) throw invalid();
   const paired = contributors(context.homey, except);
   const required = new Set(paired.flatMap((entry) => entry.anchors));
   if (original) required.add(original);
-  const api = clientFromSettings(context);
+  const api = pending ?? clientFromSettings(context);
   const signal = AbortSignal.timeout(10000);
   const routes = new Map<string, string>();
   const resolve = async (sn: string) => {
@@ -91,8 +92,8 @@ async function verifiedGroups(
 
 // Never fall back to a member's own serial for Energy. A monitor can still use
 // collectStreamUnits independently when a system lookup is unavailable.
-export async function developerSolarSystems(context: Context, family: 'original' | 'micro', except?: Homey.Device) {
-  const api = clientFromSettings(context);
+export async function developerSolarSystems(context: Context, family: 'original' | 'micro', except?: Homey.Device, pending?: EcoFlowClient) {
+  const api = pending ?? clientFromSettings(context);
   const inventory = await api.getDeviceList({ fresh: true });
   if (except && (inventory.some((d) => typeof d.sn !== 'string' || !d.sn || d.sn !== d.sn.trim())
     || new Set(inventory.map((d) => d.sn)).size !== inventory.length)) throw Error('Ambiguous Solar inventory');
@@ -106,7 +107,7 @@ export async function developerSolarSystems(context: Context, family: 'original'
     return quotaIsStreamUnit(quota) && classifyDevice(device, quota) === 'stream_unit';
   });
   const units = [...owned.keys()].filter((_, i) => candidates[i]).sort();
-  const groups = await verifiedGroups(context, family, units, new Set(owned.keys()), except);
+  const groups = await verifiedGroups(context, family, units, new Set(owned.keys()), except, undefined, pending);
   return { groups, owned };
 }
 

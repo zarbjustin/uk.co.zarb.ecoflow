@@ -11,8 +11,8 @@ export interface AppCertification {
   certificateAccount: string;
   certificatePassword: string;
   url: string;
-  port: string;
-  protocol: string; // 'mqtt' | 'mqtts'
+  port: string | number;
+  protocol: string; // developer transport requires mqtts
 }
 
 export interface HistoryPoint {

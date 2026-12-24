@@ -33,6 +33,10 @@ import {
 
 const APP_AUTH_SETTINGS = [APP_AUTH_EMAIL_SETTING, APP_AUTH_PASSWORD_SETTING, APP_AUTH_HOST_SETTING];
 
+type RealtimeRegistration = {
+  sn: string; quota: QuotaHandler; status?: StatusHandler; active: () => boolean;
+};
+
 module.exports = class EcoFlowApp extends Homey.App {
   private mqtt: EcoFlowMqtt | null = null;
   private mqttCredsKey = '';
@@ -44,6 +48,8 @@ module.exports = class EcoFlowApp extends Homey.App {
   private reserveRequest: AbortController | null = null;
   private readonly withdrawnReserveBindings = new WeakSet<Homey.Device>();
   private pendingRealtime = 0;
+  // Registrations outlive a transport but never their owning device or research session.
+  private readonly realtime = new Set<RealtimeRegistration>();
   private pendingAppRealtime = 0;
   private releaseResearchMqttWhenIdle = false;
   private readonly streamDiscovery = new StreamDiscoveryInventory();
@@ -174,10 +180,11 @@ module.exports = class EcoFlowApp extends Homey.App {
     }
     if (['accessKey', 'secretKey', 'host', 'mqtt_enabled'].includes(key)) {
       this.dualCtResearch?.stop('account_changed', true);
+      this.retireStaleMqtt();
       if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);
       this.settingsTimer = this.homey.setTimeout(() => {
         this.settingsTimer = null;
-        this.applyConnectionSettings().catch((e) => this.error('Apply connection settings', e));
+        this.applyConnectionSettings().catch(() => this.error('Developer connection update failed'));
       }, 250);
     }
     if (APP_AUTH_SETTINGS.includes(key)) {
@@ -191,27 +198,41 @@ module.exports = class EcoFlowApp extends Homey.App {
     }
   }
 
+  private retireStaleMqtt(): void {
+    if (!this.mqtt) return;
+    const credentials = this.getCredentials();
+    if (credentials.accessKey && credentials.secretKey && this.homey.settings.get('mqtt_enabled') !== false
+      && this.mqttCredsKey === this.reserveCredentialsFingerprint(credentials)) return;
+    const previous = this.mqtt;
+    this.mqtt = null;
+    this.mqttCredsKey = '';
+    // end() synchronously fences deliveries and cancels retries before awaiting shutdown.
+    previous.end().catch(() => this.error('Developer MQTT shutdown failed'));
+  }
+
   private async applyConnectionSettings(): Promise<void> {
     if (this.stopping) return;
-    if (this.homey.settings.get('mqtt_enabled') === false) {
-      await this.mqtt?.end().catch(() => {});
-      this.mqtt = null;
-      this.mqttCredsKey = '';
-      return;
+    this.retireStaleMqtt();
+    const eligible = (item: RealtimeRegistration) => {
+      try {
+        if (item.active()) return true;
+      } catch { /* A disposed device must not prevent other devices reconnecting. */ }
+      this.realtime.delete(item);
+      this.mqtt?.unsubscribe(item.sn, item.quota, item.status);
+      return false;
+    };
+    if (![...this.realtime].some(eligible)) return;
+    const mqtt = await this.getMqtt();
+    if (!mqtt || this.stopping || mqtt !== this.mqtt) return;
+    for (const item of this.realtime) {
+      if (eligible(item)) mqtt.subscribe(item.sn, item.quota, item.status);
     }
-    if (!this.mqtt) return;
-    const { accessKey, secretKey, host } = this.getCredentials();
-    if (!accessKey || !secretKey) return;
-    const credsKey = `${accessKey}:${secretKey}:${host || ''}`;
-    this.mqtt.updateOptions({
-      accessKey, secretKey, host, log: (...a) => this.log('[mqtt]', ...a),
-    });
-    this.mqttCredsKey = credsKey;
-    await this.mqtt.reconnect();
   }
 
   async onUninit(): Promise<void> {
     this.stopping = true;
+    this.realtime.clear();
+    this.mqttCredsKey = '';
     this.streamMonitor.clear();
     this.cancelStream5000ReserveRequests();
     if (this.houseReserveTimer) this.homey.clearInterval(this.houseReserveTimer);
@@ -391,21 +412,20 @@ module.exports = class EcoFlowApp extends Homey.App {
   /** Get the shared listener registry, including during automatic connection recovery. */
   async getMqtt(): Promise<EcoFlowMqtt | null> {
     if (this.stopping) return null;
-    const { accessKey, secretKey, host } = this.getCredentials();
+    this.retireStaleMqtt();
+    const credentials = this.getCredentials();
+    const { accessKey, secretKey, host } = credentials;
     if (!accessKey || !secretKey || this.homey.settings.get('mqtt_enabled') === false) return null;
-
-    const credsKey = `${accessKey}:${secretKey}:${host || ''}`;
-    const options = {
-      accessKey, secretKey, host, log: (...a: any[]) => this.log('[mqtt]', ...a),
-    };
-    const rotate = !!this.mqtt && credsKey !== this.mqttCredsKey;
-    if (!this.mqtt) this.mqtt = new EcoFlowMqtt(options);
+    const credsKey = this.reserveCredentialsFingerprint(credentials);
+    if (!this.mqtt) {
+      this.mqtt = new EcoFlowMqtt({
+        accessKey, secretKey, host, log: (...a: any[]) => this.log('[mqtt]', ...a),
+      });
+    }
     const registry = this.mqtt;
-    if (rotate) registry.updateOptions(options);
     this.mqttCredsKey = credsKey;
     try {
-      if (rotate) await registry.reconnect();
-      else if (!registry.recovering) await registry.connect();
+      if (!registry.recovering) await registry.connect();
     } catch {
       // Devices register only once at startup. A failed handshake schedules a
       // retry on this registry, so dropping its listeners would strand them.
@@ -422,10 +442,20 @@ module.exports = class EcoFlowApp extends Homey.App {
   /** True means registered. Only the broker acknowledgement establishes a grant. */
   async subscribeRealtime(sn: string, onQuota: QuotaHandler, onStatus?: StatusHandler, active: () => boolean = () => true): Promise<boolean> {
     if (this.stopping || !active()) return false;
+    const item = [...this.realtime].find((r) => r.sn === sn && r.quota === onQuota && r.status === onStatus) ?? {
+      sn, quota: onQuota, status: onStatus, active,
+    };
+    item.active = active;
+    this.realtime.add(item);
     this.pendingRealtime += 1;
     try {
       const mqtt = await this.getMqtt();
-      if (this.stopping || !active() || !mqtt || mqtt !== this.mqtt) return false;
+      if (this.stopping || !item.active() || !this.realtime.has(item)) {
+        this.realtime.delete(item);
+        return false;
+      }
+      if (!mqtt) return true; // held until enabled or a complete key pair is restored
+      if (mqtt !== this.mqtt) return false;
       mqtt.subscribe(sn, onQuota, onStatus);
       return true;
     } finally {
@@ -435,6 +465,11 @@ module.exports = class EcoFlowApp extends Homey.App {
   }
 
   unsubscribeRealtime(sn: string, onQuota?: QuotaHandler, onStatus?: StatusHandler): void {
+    for (const item of this.realtime) {
+      if (item.sn === sn && (!onQuota || item.quota === onQuota) && (!onStatus || item.status === onStatus)) {
+        this.realtime.delete(item);
+      }
+    }
     this.mqtt?.unsubscribe(sn, onQuota, onStatus);
   }
 

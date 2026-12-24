@@ -191,7 +191,7 @@ test('first-time Developer sign-in does not persist a rejected key or leak the A
   t.mock.method(EcoFlowClient.prototype, 'getDeviceList', async () => { throw new EcoFlowApiError('1006', 'synthetic-private'); });
   for (const id of ['stream', 'stream_unit']) {
     const handlers = {};
-    const driver = { id, homey: { settings: { set: () => assert.fail('no credentials persisted') } } };
+    const driver = { id, homey: { settings: { get: () => undefined, set: () => assert.fail('no credentials persisted') } } };
     registerCredentialHandlers(driver, { setHandler: (key, handler) => { handlers[key] = handler; } });
     await assert.rejects(handlers.login({ accessKey: 'test', secretKey: 'test' }),
       error => /1006.*Developer.*AC 5000/.test(error.message) && !error.message.includes('synthetic-private'));

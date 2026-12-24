@@ -2,23 +2,26 @@ name: Publish Homey App
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   main:
     name: Publish Homey App
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - run: npm ci --ignore-scripts
 
       - name: Publish Homey App
-        id: publish
         env:
           HOMEY_HEADLESS: "1"
           HOMEY_PAT: ${{ secrets.HOMEY_PAT }}
-        run: |
-          npm ci --ignore-scripts
-          npx --yes homey@4.5.3 app publish
-          echo "url=https://tools.developer.homey.app/apps/app/$(jq --raw-output .id app.json)" >> "$GITHUB_OUTPUT"
+        run: npx --yes homey@4.5.3 app publish
 
       - name: URL
         run: |
-          echo "Manage your app at ${{ steps.publish.outputs.url }}." >> $GITHUB_STEP_SUMMARY
+          echo "Manage your app at https://tools.developer.homey.app/apps/app/$(jq --raw-output .id app.json)." >> "$GITHUB_STEP_SUMMARY"

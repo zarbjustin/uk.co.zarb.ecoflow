@@ -37,19 +37,21 @@ jobs:
           echo "version=$(jq --raw-output .version app.json)" >> "$GITHUB_OUTPUT"
 
       - name: Sync package version
-        run: npm version "${{ steps.update_app_version.outputs.version }}" --no-git-tag-version
+        env:
+          VERSION: ${{ steps.update_app_version.outputs.version }}
+        run: npm version "$VERSION" --no-git-tag-version --ignore-scripts
 
       - name: Commit & Push
         run: |
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A
-          git commit -m "Update Homey App Version to v${{ steps.update_app_version.outputs.version }}"
-          git tag "v${{ steps.update_app_version.outputs.version }}"
+          git add -- .homeycompose/app.json app.json .homeychangelog.json package.json package-lock.json
+          git commit -m "Update Homey App Version to v$VERSION"
+          git tag "v$VERSION"
 
-          git push origin HEAD --tags
-          gh release create "v${{ steps.update_app_version.outputs.version }}" -t "v${{ steps.update_app_version.outputs.version }}" --notes "" --generate-notes
+          git push origin HEAD "refs/tags/v$VERSION"
+          gh release create "v$VERSION" -t "v$VERSION" --notes "" --generate-notes
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.update_app_version.outputs.version }}
           GH_TOKEN: ${{ github.token }}

@@ -2,6 +2,7 @@
 
 import https from 'https';
 import { URL } from 'url';
+import { apiStatus } from './apiStatus';
 import { ECOFLOW_API_HOSTS, normalizeApiHost } from './apiHost';
 import { decryptCertification } from './appAuthCrypto';
 import { AppDevice, normalizeAppDeviceList } from './appDevices';
@@ -101,38 +102,71 @@ function hostsToTry(preferred?: string): string[] {
 }
 
 const httpsTransport: AppAuthTransport = (req) => new Promise<AppAuthResponse>((resolve, reject) => {
-  const url = new URL(req.url);
-  const request = https.request(
-    {
+  let request: ReturnType<typeof https.request> | undefined;
+  let settled = false;
+  let deadline: NodeJS.Timeout;
+  const finish = (response?: AppAuthResponse) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(deadline);
+    if (response) resolve(response);
+    else {
+      reject(new Error('EcoFlow app API request failed or was interrupted.'));
+      request?.destroy();
+    }
+  };
+  const fail = () => finish();
+  // eslint-disable-next-line homey-app/global-timers -- also used outside Homey, cleared on every terminal path
+  deadline = setTimeout(fail, REQUEST_TIMEOUT_MS);
+  try {
+    const url = new URL(req.url);
+    request = https.request({
       method: req.method,
       hostname: url.hostname,
       path: url.pathname + url.search,
       port: url.port || 443,
       headers: req.headers,
       timeout: REQUEST_TIMEOUT_MS,
-    },
-    (res) => {
+    }, (res) => {
+      res.on('error', fail);
+      if (settled) {
+        res.destroy(); return;
+      }
       const chunks: Buffer[] = [];
-      res.on('data', (c) => chunks.push(c as Buffer));
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        let body: any = {};
-        if (text) {
-          try {
-            body = JSON.parse(text);
-          } catch {
-            reject(new Error(`EcoFlow app API: invalid JSON (HTTP ${res.statusCode})`));
-            return;
-          }
-        }
-        resolve({ status: res.statusCode || 0, body });
+      let bytes = 0;
+      res.once('aborted', fail);
+      res.once('close', fail);
+      res.on('data', (data) => {
+        if (settled) return;
+        const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data);
+        bytes += chunk.length;
+        if (bytes > 4 * 1024 * 1024) fail();
+        else chunks.push(chunk);
       });
-    },
-  );
-  request.on('timeout', () => request.destroy(new Error('EcoFlow app API: request timed out')));
-  request.on('error', reject);
-  if (req.body) request.write(req.body);
-  request.end();
+      res.once('end', () => {
+        if (settled) return;
+        if (res.complete === false) {
+          fail(); return;
+        }
+        const status = res.statusCode || 0;
+        if (status < 200 || status >= 300) {
+          finish({ status, body: null }); return;
+        }
+        try {
+          finish({ status, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+        } catch {
+          fail();
+        }
+      });
+    });
+    request.on('error', fail);
+    request.once('timeout', fail);
+    request.once('close', fail);
+    if (req.body) request.write(req.body);
+    request.end();
+  } catch {
+    fail();
+  }
 });
 
 export interface EcoFlowAppAuthClientOptions extends AppAuthCredentials {
@@ -212,7 +246,8 @@ export class EcoFlowAppAuthClient {
           body: payload,
         });
         const token = typeof data?.token === 'string' ? data.token : '';
-        const userId = data?.user?.userId !== undefined ? String(data.user.userId) : '';
+        const id = data?.user?.userId;
+        const userId = typeof id === 'string' || Number.isSafeInteger(id) ? String(id) : '';
         if (!token || !userId) {
           const incomplete = new EcoFlowAppAuthError('0', 'login response did not contain a token', true);
           lastError = incomplete;
@@ -311,12 +346,13 @@ export class EcoFlowAppAuthClient {
     // Re-validate the origin at the point of use: this request carries credentials.
     normalizeApiHost(host);
     const res = await this.transport(req);
-    const body = res.body || {};
-    const code = String(body.code ?? '');
-    if (code !== '0') {
-      const message = typeof body.message === 'string' && body.message ? body.message : 'Request failed';
-      throw new EcoFlowAppAuthError(code || String(res.status), message, isAuthFailure(code, res.status));
+    const status = Number.isInteger(res?.status) && res.status >= 100 && res.status <= 599 ? res.status : 0;
+    if (status < 200 || status >= 300) {
+      throw new EcoFlowAppAuthError(status ? String(status) : 'INVALID_STATUS', 'HTTP request failed', isAuthFailure('', status));
     }
+    const { body } = res;
+    const code = apiStatus(body && typeof body === 'object' && !Array.isArray(body) ? body.code : undefined);
+    if (code !== '0') throw new EcoFlowAppAuthError(code, 'Request failed', isAuthFailure(code, status));
     return body.data;
   }
 }

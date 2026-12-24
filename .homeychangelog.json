@@ -1,4 +1,9 @@
 {
+  "2.8.1": {
+    "en": "Pairing now saves Developer API keys when you add a device. You can disconnect these keys separately. Realtime updates resume on existing devices after you switch them back on.",
+    "de": "Developer-API-Schlüssel werden beim Hinzufügen eines Geräts gespeichert. Die Verbindung kann separat getrennt werden. Echtzeitdaten werden nach dem erneuten Einschalten auch für vorhandene Geräte wieder empfangen.",
+    "nl": "Developer API-sleutels worden opgeslagen wanneer je een apparaat toevoegt. Je kunt deze verbinding apart verbreken. Bestaande apparaten ontvangen weer realtime updates zodra je die opnieuw inschakelt."
+  },
   "2.8.0": {
     "en": "See small battery power differences in watts and when readings are too far apart for Flows. Local Modbus remains read-only.",
     "de": "Kleine Unterschiede der Akkuleistung in Watt erkennen und sehen, wann die Messungen für Flows zu weit auseinanderliegen. Modbus bleibt auf Lesezugriff beschränkt.",

@@ -1,5 +1,21 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 24 December 2026 — Sprints 66–71 · 2.8.1 prepared locally
+
+The separate worktree on `candidate/stream-281-security-reliability` contains
+uncommitted 2.8.1 changes based on Sprint 64 at
+`225ee517e96f9f8c1ab685a23f7909630d908efb`. Locate it with
+`git worktree list`. Read `docs/STREAM_281_SECURITY_REVIEW.md` there.
+Sprint 65 and the scheduled 2.7.1 comparison, monitoring and soak stay separate.
+
+Bounded sign-in, broker and topic restrictions, realtime recovery, session-only
+pairing until Add, guarded key replacement and removal, error sanitisation and
+repository safeguards are ready for review. All 2,426 tests passed. Lint has
+five existing timer warnings, npm audit reported zero vulnerabilities, and
+structural checks and verified package validation passed. Full release remains
+blocked on hardware evidence. No 2.8.1 commit, push, CI, installation, hardware
+check, setting change or store action. Review source before committing.
+
 ## 24 December 2026 — Sprint 64 · Modbus stop timing and recovery
 
 The earlier local-only 2.8.0 checkpoint is superseded. Branch

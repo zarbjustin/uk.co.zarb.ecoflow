@@ -1,5 +1,6 @@
 'use strict';
 
+import { developerConnection, developerKeys } from './lib/developerConnection';
 import { EcoFlowClient } from './lib/EcoFlowClient';
 import { createSupportSnapshot } from './lib/supportSnapshot';
 import { streamCoordinationPreview } from './lib/streamCoordinationPreview';
@@ -65,12 +66,16 @@ module.exports = {
     }
     return createSupportSnapshot(homey);
   },
+  async developerConnection({ homey, body }: { homey: any; body: unknown }) {
+    return developerConnection(homey, body);
+  },
   async validateCredentials({ body }: { body: Record<string, unknown> }): Promise<{ ok: true }> {
-    const accessKey = typeof body.accessKey === 'string' ? body.accessKey.trim() : '';
-    const secretKey = typeof body.secretKey === 'string' ? body.secretKey.trim() : '';
-    const host = typeof body.host === 'string' ? body.host : undefined;
-    const client = new EcoFlowClient({ accessKey, secretKey, host });
-    await client.getDeviceList();
+    const client = new EcoFlowClient(developerKeys(body));
+    try {
+      await client.getDeviceList({ fresh: true });
+    } catch {
+      throw Error('Developer sign-in failed.');
+    }
     return { ok: true };
   },
 };

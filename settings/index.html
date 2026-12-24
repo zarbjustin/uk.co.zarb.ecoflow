@@ -6,7 +6,10 @@
   <script type="text/javascript" src="/homey.js" data-origin="settings"></script>
   <style>
     body { font-family: -apple-system, system-ui, sans-serif; padding: 20px; max-width: 520px; margin: 0 auto; }
-    h1 { font-size: 22px; }
+    .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .settings-heading h1 { min-width: 0; margin: 0; font-size: 22px; overflow-wrap: anywhere; }
+    .settings-heading picture { flex: 0 0 min(27%, 98px); padding: 4px; color-scheme: light dark; background: Canvas; border-radius: 8px; }
+    .settings-heading img { display: block; width: 100%; height: auto; }
     h2 { font-size: 17px; }
     details.settings-section { border-top: 1px solid #e3e3e3; margin-top: 24px; padding-top: 18px; }
     details.settings-section > summary { font-size: 17px; font-weight: 600; cursor: pointer; padding: 6px 0; }
@@ -35,13 +38,20 @@
   </style>
 </head>
 <body>
-  <h1>EcoFlow STREAM</h1>
+  <header class="settings-heading">
+    <h1>EcoFlow STREAM</h1>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="branding/blue-green-logo-for-dark.svg" />
+      <img src="branding/blue-green-logo-for-light.svg" width="276" height="133" alt="Zarb Limited" />
+    </picture>
+  </header>
   <p class="help" id="connectionIntro">Connect your devices using the account requested during pairing.</p>
   <details class="settings-section" id="developerConnection">
     <summary id="developerConnectionTitle">Developer API connection</summary>
     <p class="help" id="developerConnectionHelp">For devices paired with EcoFlow Developer API keys. Updating these keys applies to devices using this connection.</p>
+    <p id="developerState" role="status"></p>
     <label for="accessKey">Access Key</label>
-    <input id="accessKey" type="text" autocomplete="off" spellcheck="false" />
+    <input id="accessKey" type="password" autocomplete="off" spellcheck="false" />
     <label for="secretKey">Secret Key</label>
     <input id="secretKey" type="password" autocomplete="off" spellcheck="false" />
     <label for="host" id="regionLabel">Region</label>
@@ -53,7 +63,8 @@
       <input id="mqtt" type="checkbox" checked />
       <span id="mqttLabel">Realtime updates</span>
     </label>
-    <button id="save" type="button">Save</button>
+    <button id="save" type="button" disabled>Save</button>
+    <button id="disconnectDeveloper" class="secondary-action" type="button" hidden disabled>Disconnect Developer API</button>
     <div class="saved" id="saved" role="status" aria-live="polite"></div>
   </details>
 
@@ -227,7 +238,7 @@
     function onHomeyReady(Homey) {
       Homey.ready();
       [
-        'connectionIntro', 'developerConnectionTitle', 'developerConnectionHelp', 'regionLabel', 'mqttLabel',
+        'connectionIntro', 'developerConnectionTitle', 'developerConnectionHelp', 'disconnectDeveloper', 'regionLabel', 'mqttLabel',
         'appConnectionTitle', 'appConnectionHelp', 'accountManagementTitle', 'accountManagementHelp',
         'energySetupTitle', 'energyGridHelp', 'energyBatteryHelp', 'energyAvailability', 'aggregatePairingLabel',
         'aggregatePairingHelp', 'stream5000PairingHelp', 'supportTitle', 'supportIntro',
@@ -236,10 +247,6 @@
         document.getElementById(id).textContent = Homey.__('settings.setup.' + id);
       });
       if (window.EcoFlowCoordinationSettings) window.EcoFlowCoordinationSettings.mount(document.getElementById('coordinationWorkspace'), Homey);
-      Homey.get('accessKey', function (err, v) { if (!err && v) document.getElementById('accessKey').value = v; });
-      Homey.get('secretKey', function (err, v) { if (!err && v) document.getElementById('secretKey').value = v; });
-      Homey.get('host', function (err, v) { if (!err && v) document.getElementById('host').value = v; });
-      Homey.get('mqtt_enabled', function (err, v) { if (!err && v === false) document.getElementById('mqtt').checked = false; });
       document.getElementById('stream5000AggregatePairingEnabled').checked = false;
       var aggregatePairingTouched = false;
       Homey.get('stream5000AggregatePairingEnabled', function (err, v) {
@@ -924,14 +931,6 @@
         });
       }
 
-      function validateCredentials(Homey, accessKey, secretKey, host) {
-        return new Promise(function (resolve, reject) {
-          Homey.api('POST', '/validate-credentials', { accessKey: accessKey, secretKey: secretKey, host: host }, function (err, result) {
-            if (err) reject(err); else resolve(result);
-          });
-        });
-      }
-
       function confirmAggregateEnable(Homey) {
         return new Promise(function (resolve) {
           if (typeof Homey.confirm !== 'function') {
@@ -988,25 +987,73 @@
         refreshAppAuthState();
       });
 
-      document.getElementById('save').addEventListener('click', async function () {
-        var a = document.getElementById('accessKey').value.trim();
-        var s = document.getElementById('secretKey').value.trim();
-        var h = document.getElementById('host').value;
-        var m = document.getElementById('mqtt').checked;
-        var status = document.getElementById('saved');
-        if (!a || !s) { status.textContent = 'Access Key and Secret Key are required.'; return; }
-        invalidateDualCtView();
-        status.textContent = 'Saving...';
-        try {
-          await validateCredentials(Homey, a, s, h);
-          await saveSetting(Homey, 'accessKey', a);
-          await saveSetting(Homey, 'secretKey', s);
-          await saveSetting(Homey, 'host', h);
-          await saveSetting(Homey, 'mqtt_enabled', m);
-          status.textContent = 'Saved. Running devices will apply the new connection settings.';
-        } catch (err) {
-          status.textContent = Homey.__('settings.setup.connectionSaveFailed');
-        }
+      var connection;
+      var busy = false;
+      var section = document.getElementById('developerConnection');
+      var access = document.getElementById('accessKey');
+      var secret = document.getElementById('secretKey');
+      var region = document.getElementById('host');
+      var realtime = document.getElementById('mqtt');
+      var save = document.getElementById('save');
+      var disconnect = document.getElementById('disconnectDeveloper');
+      var saved = document.getElementById('saved');
+      function connectionText(key) { return Homey.__('settings.setup.' + key); }
+      function lockDeveloper(locked) {
+        busy = locked;
+        [access, secret, region, realtime, save, disconnect].forEach(function (el) {
+          el.disabled = locked || !connection;
+        });
+      }
+      function connectionRequest(body) {
+        if (busy) return;
+        lockDeveloper(true);
+        saved.textContent = body.action === 'status' ? '' : connectionText('developerSaving');
+        access.value = ''; secret.value = '';
+        if (body.action !== 'status') invalidateDualCtView();
+        Homey.api('POST', '/developer-connection', body, function (err, result) {
+          if (err || !result || !result.revision) {
+            connection = null;
+            document.getElementById('developerState').textContent = '';
+            saved.textContent = connectionText('connectionSaveFailed');
+          } else {
+            connection = result;
+            region.value = result.host;
+            realtime.checked = result.mqtt;
+            disconnect.hidden = !result.present;
+            document.getElementById('developerState').textContent = connectionText(
+              result.configured ? 'developerConnected' : result.present ? 'developerIncomplete' : 'developerEmpty');
+            if (body.action !== 'status') saved.textContent = connectionText(
+              body.action === 'disconnect' ? 'developerDisconnected' : 'developerSaved');
+          }
+          lockDeveloper(false);
+        });
+      }
+      lockDeveloper(false);
+      section.addEventListener('toggle', function () {
+        if (section.open) connectionRequest({ action: 'status' });
+        else { access.value = ''; secret.value = ''; }
+      });
+      save.addEventListener('click', function () {
+        if (busy || !connection) return;
+        var a = access.value.trim();
+        var s = secret.value.trim();
+        var h = region.value;
+        var m = realtime.checked;
+        if (!a && !s && connection.configured && h === connection.host) {
+          connectionRequest({ action: 'realtime', revision: connection.revision, mqtt: m });
+        } else if (!a || !s) saved.textContent = connectionText('developerBoth');
+        else connectionRequest({ action: 'replace', revision: connection.revision, accessKey: a, secretKey: s, host: h, mqtt: m });
+      });
+      disconnect.addEventListener('click', function () {
+        if (busy || !connection || !connection.present || typeof Homey.confirm !== 'function') return;
+        var revision = connection.revision;
+        lockDeveloper(true);
+        Homey.confirm(connectionText('developerConfirm'), 'warning', function (err, accepted) {
+          lockDeveloper(false);
+          if (!err && accepted === true && section.open) {
+            connectionRequest({ action: 'disconnect', revision: revision, confirm: true });
+          }
+        });
       });
     }
   </script>

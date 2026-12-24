@@ -119,10 +119,10 @@ module.exports = class StreamDriver extends Homey.Driver {
   }
 
   async onPair(session: any): Promise<void> {
-    registerCredentialHandlers(this, session);
+    const account = registerCredentialHandlers(this, session);
 
-    session.setHandler('list_devices', async () => {
-      const client = clientFromSettings(this);
+    account.bind(async () => {
+      const client = account.pendingClient() ?? clientFromSettings(this);
       const units = await collectStreamUnits(client, { homey: this.homey, role: 'system' });
       const paired = observedAggregateSerials(this, 'Home Battery inventory could not be checked. Reopen pairing; existing devices are unchanged.');
       // A multi-unit STREAM installation is one household battery addressed by

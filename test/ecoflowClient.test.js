@@ -279,3 +279,19 @@ test('the control main lookup has one attempt and its total deadline is not exte
   }
   assert.equal(requests, 1);
 });
+
+test('developer error envelopes never coerce objects or reflect private fields', async (t) => {
+  for (const code of [['0'], { toString: null }, 'PRIVATE', '123456789', 1006]) {
+    response(t, JSON.stringify({ code, message: 'PRIVATE', data: {} }));
+    const safe = (e) => {
+      assert.equal(e.code, code === 1006 ? '1006' : 'INVALID_STATUS');
+      assert.doesNotMatch(e.message, /PRIVATE/);
+      return true;
+    };
+    await assert.rejects(client().requestOnce('GET', '/test'), safe);
+    const c = client();
+    c.request = async () => ({ code, data: [] });
+    await assert.rejects(c.getHistory('SYNTHETIC', 'metric', 'start', 'end'), safe);
+    t.mock.restoreAll();
+  }
+});

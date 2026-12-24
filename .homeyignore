@@ -4,3 +4,14 @@
 /disabled-drivers/
 /AGENTS.md
 /README.md
+
+/env.json
+.env
+.env.*
+*.log
+*.har
+*.dump
+*.crash
+/private-captures/
+/private-diagnostics/
+/local-dumps/

@@ -3,3 +3,14 @@
 /.homeybuild/
 # macOS
 .DS_Store
+
+.env
+.env.*
+!.env.example
+*.log
+*.har
+*.dump
+*.crash
+/private-captures/
+/private-diagnostics/
+/local-dumps/

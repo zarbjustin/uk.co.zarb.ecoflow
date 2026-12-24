@@ -17,10 +17,10 @@ module.exports = class StreamUnitDriver extends Homey.Driver {
   }
 
   async onPair(session: any): Promise<void> {
-    registerCredentialHandlers(this, session);
+    const account = registerCredentialHandlers(this, session);
 
-    session.setHandler('list_devices', async () => {
-      const client = clientFromSettings(this);
+    account.bind(async () => {
+      const client = account.pendingClient() ?? clientFromSettings(this);
       // Each physical STREAM inverter/battery unit becomes its own device.
       const units = await collectStreamUnits(client, { homey: this.homey, role: 'unit' });
       const paired = new Set(this.getDevices().map((device) => String(device.getData().sn).trim().toUpperCase()));

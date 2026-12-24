@@ -15,11 +15,9 @@ module.exports = class StreamSolarDriver extends Homey.Driver {
   }
 
   async onPair(session: any): Promise<void> {
-    registerCredentialHandlers(this, session);
-    const selection = solarSelection(this, 'original');
-    session.setHandler('list_devices', selection.list);
-    session.setHandler('add_device', selection.add);
-    session.setHandler('disconnect', selection.cancel);
+    const account = registerCredentialHandlers(this, session);
+    const selection = solarSelection(this, 'original', undefined, account.pendingClient);
+    account.bind(selection.list, selection.add, selection.cancel);
   }
 
   async onRepair(session: any, device: any): Promise<void> {

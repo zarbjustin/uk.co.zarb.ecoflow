@@ -12,7 +12,7 @@ try {
   Module._load = function load(request, ...args) {
     if (request === 'homey') return { Driver: class { getDevices() { return this.existing; } } };
     if (request === '../../lib/pairing') return {
-      registerCredentialHandlers() {},
+      registerCredentialHandlers(_driver, session) { return { pendingClient: () => undefined, bind: list => session.setHandler('list_devices', list) }; },
       clientFromSettings: driver => driver.client,
     };
     return originalLoad.call(this, request, ...args);

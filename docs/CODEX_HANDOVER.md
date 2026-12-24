@@ -1,5 +1,36 @@
 # Codex cross-machine handover
 
+## 24 December 2026 — 2.8.1 settings wordmark · local review
+
+The uncommitted worktree on `candidate/stream-281-security-reliability`
+now includes the supplied blue and green Zarb Limited wordmark at the top
+right of Settings. Both outlined SVGs are bundled under `settings/branding/`.
+The previous 2.8.1 archive remains separate. For the branded candidate use
+archive SHA-256 `9c4db89f8026706d1a51db5c044c5107e05aeefa6d1680353aa60bbc4096c5e9`
+and source fingerprint `8c5e9432dfbb4583cea9b68d18ffb3356bc184f8cd1587123efb617b73b582d5`.
+
+All 2,427 tests passed. Chromium checked light and dark media, enlarged text
+and narrow layouts. Verified packaging changed only the settings HTML and
+added two SVGs. Lint has five existing timer warnings. Structural checks
+passed. Native rendering, CI and hardware acceptance remain separate.
+No commit, deployment, publication, monitoring or battery changes.
+
+## 24 December 2026 — Sprints 66–71 · 2.8.1 prepared locally
+
+The separate worktree on `candidate/stream-281-security-reliability` contains
+uncommitted 2.8.1 changes based on Sprint 64 at
+`225ee517e96f9f8c1ab685a23f7909630d908efb`. Locate it with
+`git worktree list`. Read `docs/STREAM_281_SECURITY_REVIEW.md` there.
+Sprint 65 and the scheduled 2.7.1 comparison, monitoring and soak stay separate.
+
+Bounded sign-in, broker and topic restrictions, realtime recovery, session-only
+pairing until Add, guarded key replacement and removal, error sanitisation and
+repository safeguards are ready for review. All 2,426 tests passed. Lint has
+five existing timer warnings, npm audit reported zero vulnerabilities, and
+structural checks and verified package validation passed. Full release remains
+blocked on hardware evidence. No 2.8.1 commit, push, CI, installation, hardware
+check, setting change or store action. Review source before committing.
+
 ## 24 December 2026 — Sprint 64 · Modbus stop timing and recovery
 
 The earlier local-only 2.8.0 checkpoint is superseded. Branch

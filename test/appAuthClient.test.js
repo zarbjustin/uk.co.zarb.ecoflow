@@ -311,3 +311,61 @@ test('transport failure logs never include arbitrary upstream exception text', a
   await assert.rejects(client.getSession());
   assert.doesNotMatch(JSON.stringify(logs), /PRIVATE|token|household/);
 });
+
+test('login requires both HTTP success and a bounded scalar success code', async () => {
+  for (const [status, code] of [[401, '0'], [403, 0], [503, '0'], [302, '0'], [undefined, 0],
+    [200, ['0']], [200, { toString: null }], [200, 'PRIVATE'], [200, '1001']]) {
+    const transport = async () => ({ status, body: { ...loginOk().body, code, message: 'PRIVATE' } });
+    const client = new EcoFlowAppAuthClient({ email: EMAIL, password: PASSWORD, transport });
+    await assert.rejects(client.getSession(), (e) => {
+      assert.ok(e instanceof EcoFlowAppAuthError);
+      assert.strictEqual(e.authFailure, status === 401 || status === 403 || code === '1001');
+      assert.doesNotMatch(e.message, /PRIVATE/);
+      return true;
+    });
+    assert.strictEqual(client.host, undefined);
+  }
+});
+
+for (const fault of ['close', 'aborted', 'error', 'overflow', 'incomplete', 'timeout', 'deadline', 'bad-json']) {
+  test('bounded shared login recovers after ' + fault, async (t) => {
+    const { EventEmitter } = require('node:events');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let attempts = 0; let destroyed = 0;
+    t.mock.method(require('node:https'), 'request', (_opts, callback) => {
+      const req = new EventEmitter();
+      req.write = () => {};
+      req.destroy = () => { destroyed++; };
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        if (++attempts <= 2 && fault === 'deadline') return;
+        callback(res);
+        if (attempts <= 2) {
+          if (fault === 'overflow') res.emit('data', Buffer.alloc(4194305));
+          else if (fault === 'timeout') req.emit('timeout');
+          else if (fault === 'incomplete') res.complete = false;
+          else if (fault === 'bad-json') res.emit('data', 'PRIVATE');
+          else res.emit(fault, new Error('PRIVATE'));
+        }
+        res.emit('data', Buffer.from(JSON.stringify(loginOk().body)));
+        res.emit('end');
+        res.emit('close');
+      };
+      return req;
+    });
+    const client = new EcoFlowAppAuthClient({ email: EMAIL, password: PASSWORD });
+    const pending = Promise.all([client.getSession(), client.getSession()].map((p) =>
+      assert.rejects(p, (e) => !e.message.includes('PRIVATE'))));
+    if (fault === 'deadline') {
+      t.mock.timers.tick(15000);
+      await new Promise(setImmediate);
+      t.mock.timers.tick(15000);
+    }
+    await pending;
+    assert.strictEqual(attempts, 2);
+    assert.strictEqual(destroyed, 2);
+    assert.strictEqual((await client.getSession()).token, TOKEN);
+    assert.strictEqual(attempts, 3);
+  });
+}

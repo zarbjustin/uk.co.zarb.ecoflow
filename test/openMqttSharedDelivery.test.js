@@ -15,7 +15,7 @@ try {
       clients.push(c); queueMicrotask(() => c.emit('connect')); return c;
     } };
     if (name === './EcoFlowClient') return { EcoFlowClient: class {
-      async getCertification() { return { certificateAccount: 'synthetic', certificatePassword: 'fake', protocol: 'mqtts', url: 'example.invalid', port: 8883 }; }
+      async getCertification() { return { certificateAccount: 'synthetic', certificatePassword: 'fake', protocol: 'mqtts', url: 'mqtt-e.ecoflow.com', port: 8883 }; }
     } };
     return original.call(this, name, ...args);
   };

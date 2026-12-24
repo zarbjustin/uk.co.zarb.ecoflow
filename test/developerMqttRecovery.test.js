@@ -39,7 +39,7 @@ async function rig(t) {
   });
   t.mock.method(global, 'clearTimeout', timer => { if (!timers.delete(timer)) realClear(timer); });
   t.mock.method(EcoFlowClient.prototype, 'getCertification', async () => ({
-    protocol: 'mqtts', url: 'example.invalid', port: 8883, certificateAccount: 'example', certificatePassword: 'fake',
+    protocol: 'mqtts', url: 'mqtt-e.ecoflow.com', port: 8883, certificateAccount: 'example', certificatePassword: 'fake',
   }));
   const sockets = [], log = [];
   connect = (_, options) => {
@@ -319,4 +319,61 @@ test('Solar support follows the verified reporter and never borrows the retired 
   assert.equal(report.developerDelivery.length, 1);
   assert.equal(report.developerDelivery[0].connected, true);
   assert.doesNotMatch(JSON.stringify(report.developerDelivery), /new-main|retired-host|paired-anchor/);
+});
+
+test('only exact TLS developer brokers receive the certificate and errors stay private', async t => {
+  const r = await rig(t);
+  const valid = { protocol: 'mqtts', url: 'mqtt.ecoflow.com', port: '8883', certificateAccount: 'example', certificatePassword: 'fake' };
+  const cert = EcoFlowClient.prototype.getCertification.mock;
+  for (const value of [null, {}, ...[
+    { protocol: 'mqtt' }, { protocol: 'ws' }, { url: 'mqtt.ecoflow.com.example.invalid' },
+    { url: 'mqtt-e.ecoflow.com@invalid' }, { url: ['mqtt.ecoflow.com'] }, { port: '8883/' }, { port: 1883 },
+    { certificateAccount: 'test/#' }, { certificateAccount: 1 }, { certificatePassword: [] }, { certificatePassword: ' ' },
+  ].map(patch => ({ ...valid, ...patch }))]) {
+    cert.mockImplementationOnce(async () => value);
+    const broker = new EcoFlowMqtt({ accessKey: 'fake', secretKey: 'fake' });
+    try {
+      await assert.rejects(broker.connect(), /Invalid developer MQTT certification/);
+      assert.equal(broker.account, '');
+      assert.equal(r.sockets.length, 1);
+    } finally { await broker.end(); }
+  }
+  cert.mockImplementationOnce(async () => valid);
+  await r.broker.reconnect();
+  assert.equal(r.socket().client.options.rejectUnauthorized, true);
+  r.socket().client.emit('error', new Error('PRIVATE BROKER MESSAGE'));
+  assert.doesNotMatch(JSON.stringify(r.log), /PRIVATE/);
+});
+
+test('revocation during certification aborts the old HTTP request and ignores late credentials', async t => {
+  const r = await rig(t);
+  let signal; let release;
+  EcoFlowClient.prototype.getCertification.mock.mockImplementationOnce(s => {
+    signal = s;
+    return new Promise(resolve => { release = resolve; });
+  });
+  const broker = new EcoFlowMqtt({ accessKey: 'fake', secretKey: 'fake' });
+  const connecting = broker.connect();
+  const done = broker.end();
+  release({ protocol: 'mqtts', url: 'mqtt.ecoflow.com', port: '8883', certificateAccount: 'example', certificatePassword: 'fake' });
+  await assert.rejects(connecting);
+  await done;
+  assert.equal(signal?.aborted, true);
+  assert.equal(r.sockets.length, 1);
+  assert.equal(broker.recovering, false);
+  await assert.rejects(broker.connect(), /ended/);
+});
+
+test('developer delivery is limited to the current account and exact registered route', async t => {
+  const r = await rig(t);
+  let count = 0;
+  r.broker.subscribe(sn, () => count++);
+  await r.ready(); await r.ack('quota');
+  for (const target of [topic('quota').replace('example', 'retired'), topic('quota') + '/extra',
+    topic('quota').replace('/open/', '/other/')]) {
+    r.socket().client.emit('message', target, Buffer.from('{"w":1}'));
+  }
+  assert.equal(count, 0);
+  r.socket().client.emit('message', topic('quota'), Buffer.from('{"w":1}'));
+  assert.equal(count, 1);
 });

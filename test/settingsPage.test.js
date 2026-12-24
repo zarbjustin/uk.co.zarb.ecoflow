@@ -754,8 +754,12 @@ test('account and Developer connection failures cannot expose private exception 
   assert.match(status, /Could not remove/);
   assert.doesNotMatch(status, /PRIVATE_PASSWORD/);
   const context = loadSettingsScript(); const saving = fakeHomey();
-  saving.api = (_method, _url, _body, cb) => cb(new Error('PRIVATE_ACCESS_KEY'));
+  saving.api = (_method, _url, body, cb) => body.action === 'status'
+    ? cb(null, { configured: true, present: true, revision: 'test', mqtt: true, host: 'https://api.ecoflow.com' })
+    : cb(new Error('PRIVATE_ACCESS_KEY'));
   context.onHomeyReady(saving);
+  const section = context.document.getElementById('developerConnection');
+  section.open = true; section.handlers.toggle();
   context.document.getElementById('accessKey').value = 'synthetic-access';
   context.document.getElementById('secretKey').value = 'synthetic-secret';
   context.document.getElementById('host').value = 'https://api.ecoflow.com';

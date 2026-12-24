@@ -15,10 +15,8 @@ module.exports = class StreamMicroDriver extends Homey.Driver {
   }
 
   async onPair(session: any): Promise<void> {
-    registerCredentialHandlers(this, session);
-    const selection = solarSelection(this, 'micro');
-    session.setHandler('list_devices', selection.list);
-    session.setHandler('add_device', selection.add);
-    session.setHandler('disconnect', selection.cancel);
+    const account = registerCredentialHandlers(this, session);
+    const selection = solarSelection(this, 'micro', undefined, account.pendingClient);
+    account.bind(selection.list, selection.add, selection.cancel);
   }
 };
