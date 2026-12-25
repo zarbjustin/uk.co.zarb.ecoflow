@@ -1,4 +1,9 @@
 {
+  "2.10.0": {
+    "en": "Check paired devices, local and cloud reading ages, meter roles and Flow permissions in settings. Account removal now asks for confirmation.",
+    "de": "Prüfen Sie gekoppelte Geräte, das Alter lokaler und Cloud-Messwerte, Zählerrollen und Flow-Berechtigungen in den Einstellungen. Das Entfernen eines Kontos erfordert eine Bestätigung.",
+    "nl": "Bekijk gekoppelde apparaten, de ouderdom van lokale en cloudmetingen, meterrollen en Flow-machtigingen in de instellingen. Bevestig voortaan het verwijderen van een account."
+  },
   "2.9.1": {
     "en": "Corrected STREAM 5000 battery and grid calculations when solar readings change. Diagnostics now explain why local and cloud readings could not be compared.",
     "de": "Berechnung der Batterie- und Netzleistung bei wechselnden Solarwerten der STREAM 5000 korrigiert. Die Diagnose erklärt jetzt, warum lokale und Cloud-Messwerte nicht verglichen werden konnten.",

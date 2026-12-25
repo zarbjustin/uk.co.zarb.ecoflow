@@ -9,8 +9,7 @@
       const node = document.createElement(tag); node.textContent = value;
       if (id) node.id = id; container.appendChild(node); return node;
     }
-    text('h3', t('external_title'), 'coord-external-notice');
-    text('p', t('external_help'));
+    text('p', t('external_help'), 'coord-external-notice');
     const status = text('p', t('external_checking'), 'coord-status');
     status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     // Read presence only; no device catalog, token, automatic monitor, or settings write.

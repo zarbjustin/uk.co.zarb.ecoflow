@@ -1,5 +1,6 @@
 'use strict';
 
+import { settingsOverview } from './lib/settingsOverview';
 import { developerConnection, developerKeys } from './lib/developerConnection';
 import { EcoFlowClient } from './lib/EcoFlowClient';
 import { createSupportSnapshot } from './lib/supportSnapshot';
@@ -51,6 +52,9 @@ module.exports = {
       bydBatteryW: input?.bydBatteryW,
       streamBatteryW: input?.streamBatteryW,
     }, body?.previous, body?.policy);
+  },
+  async settingsOverview({ homey }: { homey: unknown }) {
+    return settingsOverview(homey);
   },
   async supportSnapshot({ homey }: { homey: unknown }): Promise<Record<string, unknown>> {
     return createSupportSnapshot(homey);

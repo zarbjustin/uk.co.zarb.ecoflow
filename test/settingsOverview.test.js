@@ -1,0 +1,175 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const api = require('../.homeybuild/api');
+const app = require('../app.json');
+const pair = { localAgeMs: 0, cloudAgeMs: 5000, gapMs: 5000,
+  localStatus: 'ready', cloudStatus: 'ready', result: 'timing' };
+const system = { driver: 'stream_5000_system', available: true, local: true,
+  cloudOnly: false, reserve: false, preview: true, comparison: pair };
+const data = { version: '2.10.0', partial: false, devices: [system,
+  { ...system, available: false, comparison: null },
+  { driver: 'smartmeter', available: true, role: 'included' },
+  { driver: 'smartmeter_dual_ct_energy', available: true, role: 'unreviewed' }] };
+
+test('private overview reads only fixed device settings, never identifiers, network or commands', async () => {
+  assert.deepEqual(app.api.settingsOverview, { method: 'GET', path: '/settings-overview' });
+  const keys = [], ids = [];
+  const d = {
+    getSetting(k) { keys.push(k); return ['local_monitoring_enabled','local_power_preview'].includes(k); },
+    getAvailable() { return true; },
+    getPowerComparisonDiagnostics() { return { ...pair, raw: 'PRIVATE', watts: 123456 }; },
+  };
+  const homey = { manifest: app, drivers: { getDriver(id) {
+    ids.push(id);
+    return { getDevices() { return id === system.driver ? [d] : []; } };
+  } } };
+  const result = await api.settingsOverview({ homey, body: { target: 'PRIVATE' } });
+  assert.deepEqual(result, { version: app.version, partial: false, devices: [system] });
+  assert.deepEqual(keys, ['local_monitoring_enabled','local_widget_cloud_only','local_power_preview','reserve_request_enabled']);
+  assert.deepEqual(ids.sort(),app.drivers.map(x=>x.id).sort());
+});
+
+test('partial inventories, malformed readings and disabled or unavailable systems fail closed', async () => {
+  let reads = 0;
+  const device = (available, local) => ({ getAvailable: () => available,
+    getSetting: () => local, getPowerComparisonDiagnostics() { reads++; return { ...pair, result: 'PRIVATE' }; } });
+  const homey = { drivers: { getDriver(id) {
+    if (id === 'stream') throw Error('PRIVATE');
+    return { getDevices: () => id === system.driver ? [device(false,true),device(true,false),device(true,true)] : [] };
+  } } };
+  const result = await api.settingsOverview({ homey });
+  assert.equal(result.partial, true);
+  assert.equal(reads, 1);
+  assert.equal(result.devices.length,3);
+  assert.ok(result.devices.every(d => d.comparison === null));
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+});
+
+async function open(browser, lang = 'en', width = 390, colorScheme = 'light') {
+  const page = await browser.newPage({ viewport: {width,height:844}, colorScheme });
+  await page.goto(pathToFileURL(path.join(__dirname,'..','settings','index.html')).href);
+  await page.evaluate(({text,data}) => {
+    window.events = []; window.reply = data;
+    window.onHomeyReady({
+      ready() {},
+      get(k,cb) { cb(null, k==='appAuthEmail' ? 'x'.repeat(60)+'@example.invalid' : null); },
+      set(k) { events.push(['write',k]); },
+      unset(k,cb) { events.push(['remove',k]); cb(null); },
+      confirm(_message,kind,cb) { events.push(['confirm',kind]); window.answer = cb; },
+      __(k) { return k.split('.').reduce((v,s)=>v?.[s],text) || k; },
+      api(method,url,body,cb) {
+        events.push([method,url,body]);
+        if (window.defer) window.pending = cb;
+        else cb(null,window.reply);
+      },
+    });
+  }, {text:require('../locales/'+lang+'.json'),data});
+  return page;
+}
+
+test('overview on mobile in both themes and three languages keeps controls separate and does not auto-poll',async t=>{
+  const b = await chromium.launch();
+  t.after(()=>b.close());
+  for (const lang of ['en','nl','de']) for (const theme of ['light','dark']) {
+    const page = await open(b,lang,320,theme);
+    const labels = require('../locales/'+lang+'.json').overview;
+    assert.deepEqual(Object.keys(labels).sort(),Object.keys(require('../locales/en.json').overview).sort());
+    assert.deepEqual(await page.evaluate(()=>window.events),[]);
+    await page.click('#checkOverview');
+    for(const id of ['connections','modbusPanel','energySetup','automationPanel','supportPanel']) await page.click('#'+id+' > summary');
+    assert.equal(await page.textContent('#appVersion'),'v2.10.0');
+    const local = await page.innerText('#localRows');
+    for (const text of [labels.timing,labels.unavailable,'0 ms','5000 ms']) assert.ok(local.includes(text));
+    assert.ok((await page.innerText('#energyRows')).includes(labels.overlap));
+    assert.ok((await page.innerText('#flowRows')).includes(labels.preview));
+    assert.doesNotMatch(await page.innerText('body'),/@example|overview\./);
+    await page.click('#revealEmail');
+    assert.match(await page.innerText('#appAuthState'),/@example.invalid/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+    assert.deepEqual(await page.evaluate(()=>window.events),[['GET','/settings-overview',null]]);
+    await page.close();
+  }
+});
+
+test('cancel and failed confirmations preserve the account and double taps cannot duplicate removal', async t=>{
+  const b=await chromium.launch(); t.after(()=>b.close());
+  const p=await open(b);
+  await p.click('#connections > summary');
+  await p.click('#accountManagementTitle');
+  for (const decision of ['cancel','error','approve']) {
+    await p.click('#clearAppAuth');
+    assert.equal(await p.isDisabled('#clearAppAuth'),true);
+    await p.evaluate(d => {
+      document.getElementById('clearAppAuth').click();
+      window.answer(d==='error' ? Error('PRIVATE') : null,d!=='cancel');
+    },decision);
+    if(decision!=='approve') assert.equal(await p.evaluate(()=>events.some(e=>e[0]==='remove')),false);
+  }
+  assert.deepEqual(await p.evaluate(()=>events),[...Array(3).fill(['confirm','warning']),
+    ['remove','appAuthPassword'],['remove','appAuthEmail'],['remove','appAuthHost']]);
+});
+
+test('status timeout clears prior results, ignores late callbacks and supports manual recovery',async t=>{
+  const b=await chromium.launch(); t.after(()=>b.close());
+  const p=await open(b);
+  await p.clock.install();
+  await p.click('#checkOverview');
+  await p.evaluate(()=>{window.defer=true;});
+  await p.click('#checkOverview');
+  await p.clock.fastForward(11000);
+  await p.evaluate(()=>window.pending(null,window.reply));
+  assert.equal(await p.textContent('#localRows'),'');
+  assert.match(await p.textContent('#overviewMessage'),/unavailable/);
+  await p.evaluate(()=>{
+    window.defer=false;
+    window.reply.devices[0].comparison={localAgeMs:20000,cloudAgeMs:100,localStatus:'expired',cloudStatus:'ready',result:'local'};
+    window.reply.devices[2].role='not_included';
+  });
+  await p.click('#checkOverview');
+  assert.match(await p.textContent('#localRows'),/Only the cloud/);
+  assert.doesNotMatch(await p.textContent('#energyRows'),/Multiple grid/);
+});
+
+test('leaving the settings page masks email and invalidates any pending overview without a new request',async t=>{
+  const b=await chromium.launch(); t.after(()=>b.close());
+  const p=await open(b);
+  assert.equal(await p.evaluate(()=>new Set([...document.querySelectorAll('[id]')].map(e=>e.id)).size === document.querySelectorAll('[id]').length),true);
+  await p.click('#connections > summary');
+  await p.click('#revealEmail');
+  await p.evaluate(()=>{window.defer=true;});
+  await p.click('#checkOverview');
+  await p.evaluate(()=>{
+    dispatchEvent(new Event('pagehide'));
+    window.pending(null,window.reply);
+    dispatchEvent(new Event('pageshow'));
+  });
+  assert.equal(await p.textContent('#overviewRows'),'');
+  assert.doesNotMatch(await p.textContent('#appAuthState'),/@example.invalid/);
+  assert.deepEqual(await p.evaluate(()=>events),[['GET','/settings-overview',null]]);
+  assert.equal(await p.isEnabled('#checkOverview'),true);
+});
+
+test('mixed systems count each Home Battery once and keep unit monitors separate', async t => {
+  const b = await chromium.launch();
+  t.after(() => b.close());
+  const page = await open(b);
+  const present = new Set(['stream', 'stream_5000_system', 'stream_unit', 'stream_5000_unit']);
+  const homey = { manifest: app, drivers: { getDriver(id) {
+    return { getDevices: () => present.has(id) ? [{ getAvailable: () => true, getSetting: () => false }] : [] };
+  } } };
+  const snapshot = await api.settingsOverview({ homey });
+  assert.equal(snapshot.partial, false);
+  await page.evaluate(value => { window.reply = value; }, snapshot);
+  await page.click('#checkOverview');
+  await page.click('#energySetupTitle');
+  const rows = await page.locator('#energyRows .overview-line').evaluateAll(elements =>
+    Object.fromEntries(elements.map(row => [row.firstChild.textContent, row.lastChild.textContent])));
+  assert.equal(rows['Home batteries'], '2');
+  assert.equal(rows['Unit monitors'], '2');
+  assert.equal(rows['Solar systems'], '0');
+});

@@ -1,5 +1,17 @@
 # Codex cross-machine handover
 
+## 25 December 2026 — 2.10.0 settings candidate (Sprints 79–85)
+
+Source candidate on candidate/stream-210-settings from
+2.9.1 (85b7770). Review docs/STREAM_210_SETTINGS_REVIEW.md in that tree.
+The private, on-demand overview uses cached data only. Meter roles are
+user selections. No change to devices, battery controls, Test or Live.
+The initial 2,483 tests passed alongside verified Homey validation, package
+checks, structural release checks and a clean audit. Five existing timer
+warnings remain. A mixed-system count regression was added during review.
+Verify CI against the pushed SHA. No installation or native acceptance for 2.10.0.
+Keep the active Development 2.9.0 soak and its evidence separate.
+
 ## 25 December 2026 — Comparison receipt diagnostics
 
 Combined in 2.9.1 on candidate/stream-290-power-review from 38ea388.

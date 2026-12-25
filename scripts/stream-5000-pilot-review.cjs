@@ -8,7 +8,7 @@ const hash=v=>typeof v==='string'&&/^(?!0{64}$)[a-f0-9]{64}$/.test(v);
 const validMs=v=>Number.isSafeInteger(v)&&v>0;
 function review(candidate, receipt, now) {
   if(!hash(candidate?.archive)||!hash(candidate?.source)||candidate.archive===candidate.source
-    ||candidate.version!=='2.9.1'||!validMs(now))throw Error('candidate');
+    ||candidate.version!=='2.10.0'||!validMs(now))throw Error('candidate');
   const pinned=receipt?.version===candidate.version&&receipt.origin==='devkit_install'
     &&receipt.running===true&&receipt.installAcknowledged===true&&receipt.archive===candidate.archive
     &&receipt.source===candidate.source&&hash(receipt.scope)&&validMs(receipt.installedAt)

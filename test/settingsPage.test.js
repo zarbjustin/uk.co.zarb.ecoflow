@@ -416,6 +416,8 @@ function fakeDocument() {
           appendChild(child) { this.children.push(child); },
           style: {},
           handlers: {},
+          setAttribute(key, value) { this[key] = value; },
+          getAttribute(key) { return this[key]; },
           addEventListener(event, handler) {
             this.handlers[event] = handler;
           },
@@ -847,4 +849,17 @@ test('comparison failure does not advance phase and late callbacks cannot replac
  await context.document.getElementById('copySupportSnapshot').click();
  const report=JSON.parse(copied);assert.equal(report.snapshots.length,1);assert.equal(report.snapshots[0].phase,'baseline');
  assert.equal(report.snapshots[0].report.appVersion,'1.11.18');
+});
+
+test('missing or throwing confirmation preserves credentials and releases the removal button', async () => {
+  for (const confirm of [undefined, () => { throw Error('PRIVATE'); }, (_m,_k,cb)=>cb(null,'true')]) {
+    const homey = fakeHomey({ values: storedAccount() });
+    homey.confirm = confirm;
+    const context = loadSettingsScript();
+    context.onHomeyReady(homey);
+    const button = context.document.getElementById('clearAppAuth');
+    await button.click();
+    assert.equal(button.disabled,false);
+    assert.deepEqual(Object.fromEntries(homey.store),storedAccount());
+  }
 });

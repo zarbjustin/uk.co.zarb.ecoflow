@@ -1,6 +1,6 @@
 {
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.9.1",
+  "version": "2.10.0",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -109,6 +109,10 @@
     "coordinationPreview": {
       "method": "POST",
       "path": "/coordination-preview"
+    },
+    "settingsOverview": {
+      "method": "GET",
+      "path": "/settings-overview"
     },
     "supportSnapshot": {
       "method": "GET",

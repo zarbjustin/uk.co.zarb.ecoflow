@@ -29,6 +29,7 @@ test('release settings separate connections, Energy consent and Support without 
         assert.equal(await page.locator('#developerConnection').getAttribute('open'), null);
         assert.equal(await page.locator('#startDualCtResearch').isVisible(), false);
         assert.equal(await page.locator('#clearAppAuth').isVisible(), false);
+        await page.locator('#connections > summary').click();
         assert.equal(await page.locator('#appConnectionTitle').innerText(), translations.settings.setup.appConnectionTitle);
         assert.equal(await page.locator('#supportTitle').innerText(), translations.settings.setup.supportTitle);
         await page.locator('#energySetupTitle').click();
@@ -75,6 +76,7 @@ test('Developer settings load on demand, keep stored keys out of the page, and r
           },
         });
       }, translations);
+      await page.locator('#connections > summary').click();
       await page.locator('#developerConnectionTitle').click();
       await page.waitForFunction(() => !document.getElementById('save').disabled);
       assert.equal(await page.locator('#developerState').innerText(), translations.settings.setup.developerConnected);

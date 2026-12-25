@@ -50,7 +50,7 @@ test('desktop/mobile unit pairing needs no gate; Energy pairing fails closed and
 
       await page.setContent(mock + html('stream_5000_system', 'energy_access'));
       assert.equal(await page.locator('#energy-continue').isVisible(), false);
-      assert.match(await page.locator('#energy-status').innerText(), /Allow Home Battery \(5000\) Energy pairing/);
+      assert.match(await page.locator('#energy-status').innerText(), /Allow STREAM 5000 Home Battery pairing/);
       assert.deepEqual(await page.evaluate(() => window.pairCalls), ['check_stream_5000_aggregate_access']);
       assert.deepEqual(await page.evaluate(() => window.views), []);
       await page.evaluate(() => { window.energyAccess = 'true'; });
