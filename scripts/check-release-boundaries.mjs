@@ -111,10 +111,10 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
     }
   }
   const simulations = {
-    simulate_plan: ['actions', 'scenario', ['clear','scheduled','lost','reserve','limited','other']],
-    simulate_return: ['actions', 'scenario', ['confirmed','lost']],
-    simulation_event: ['triggers', 'event', ['ready','interrupted','restored','unknown']],
-    simulation_check: ['conditions', 'check', ['ready','native','capacity','reserve']],
+    simulate_plan: ['actions', 'scenario', ['clear','scheduled','lost','reserve','limited','other','target','expired','conflict','offline','noSurplus']],
+    simulate_return: ['actions', 'scenario', ['confirmed','lost','cancelled','stopped']],
+    simulation_event: ['triggers', 'event', ['ready','interrupted','restored','unknown','target','expired','conflict','cancelled','stopped']],
+    simulation_check: ['conditions', 'check', ['ready','native','capacity','reserve','healthy','exclusive','surplus','chargeOK','dischargeOK']],
   };
   for (const [suffix, [kind, name, choices]] of Object.entries(simulations)) {
     const id = 'stream_5000_' + suffix;

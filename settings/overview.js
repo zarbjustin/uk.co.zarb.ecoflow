@@ -55,6 +55,12 @@
         [local, flows].forEach(box => add(box, 'h3', label));
         line(flows, t('preview'), flag(d.preview));
         line(flows, t('reserve'), flag(d.reserve));
+        line(flows, t('pilot_practice'), flag(d.practice));
+        line(flows, t('pilot_control'), t('pilot_disabled'));
+        for (const key of ['permission','limits','ownership','stopPath']) {
+          line(flows, t('pilot_' + key), t('unknown'));
+        }
+        add(flows, 'p', t('pilot_note'), 'help');
         line(local, t('modbus'), flag(d.local));
         if (d.local !== true) return;
         line(local, t('widget'), typeof d.cloudOnly === 'boolean' ? t(d.cloudOnly ? 'cloudOnly' : 'prefer') : t('unknown'));

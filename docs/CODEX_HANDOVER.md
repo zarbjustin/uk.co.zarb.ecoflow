@@ -1,5 +1,15 @@
 # Codex cross-machine handover
 
+## 25 December 2026 — 2.11.0 simulation review (Sprints 86–94)
+
+Source candidate/stream-211-readiness from 2.10.0 cb93be8f6feceda638e105e19c6a0aa0a1aa3269.
+See docs/STREAM_211_CONTROL_REVIEW.md in the candidate. Offline scope, authority,
+timing and soak checks, simulation Flow extensions and settings overview.
+2,497 tests passed locally, verified package and structural checks passed.
+Five existing timer warnings. Physical Modbus commands disabled. Verify CI
+on the exact push. No install, hardware acceptance or store change. Keep the 2.9.0 soak and scheduled 2.10.0
+installation separate. Never transfer evidence between runtimes.
+
 ## 25 December 2026 — 2.10.0 settings candidate (Sprints 79–85)
 
 Source candidate on candidate/stream-210-settings from

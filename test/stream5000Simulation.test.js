@@ -154,3 +154,15 @@ test('known owner can still stop once if a pending renewal or reduction becomes 
     }
   }
 });
+
+test('London clock changes never open the evening charging window twice',t=>{
+  for(const iso of ['2026-03-29T00:59:59Z','2026-03-29T01:00:00Z',
+    '2026-10-25T00:30:00Z','2026-10-25T01:30:00Z']){
+    for(const mode of ['charge','solar']){
+      const s=study(t,{},Date.parse(iso));
+      assert.equal(s.begin({...fixed,mode}).reason,'outside-window');
+      assert.deepEqual(s.peer.events,[]);
+      assert.equal(s.journal.size,0);
+    }
+  }
+});

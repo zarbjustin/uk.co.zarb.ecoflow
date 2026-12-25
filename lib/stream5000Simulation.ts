@@ -3,9 +3,11 @@ import { randomUUID } from 'crypto';
 
 // These cards operate on a fictional battery only. Never pass live power,
 // limits, targets, device identities or settings into the scenario itself.
-type Outcome = 'ready' | 'interrupted' | 'restored' | 'unknown';
+type Outcome = 'ready' | 'interrupted' | 'restored' | 'unknown'
+  | 'target' | 'expired' | 'conflict' | 'cancelled' | 'stopped';
 type Result = {
   event: Outcome; native: boolean | null; above: boolean | null; capacity: boolean | null;
+  strategy?: string; exclusive?: boolean; healthy?: boolean; surplus?: boolean;
   watts: number | null; minutes: number | null;
 };
 type Ticket = { result: Result; id: string; epoch: number; at: number };
@@ -21,6 +23,7 @@ export function example(args: any, returning: boolean): Result {
   } = args ?? {};
   if (returning) {
     if (scenario === 'lost') return { ...uncertain };
+    if (scenario === 'cancelled' || scenario === 'stopped') return { ...uncertain, event: scenario };
     if (scenario !== 'confirmed') throw Error('scenario');
     return {
       event: 'restored', native: true, above: null, capacity: null, watts: null, minutes: null,
@@ -28,14 +31,22 @@ export function example(args: any, returning: boolean): Result {
   }
   if (!['charge', 'discharge', 'solar'].includes(strategy)
     || !within(watts, 500) || !within(minutes, 30)
-    || !['clear', 'scheduled', 'lost', 'reserve', 'limited', 'other'].includes(scenario)) throw Error('scenario');
+    || !['clear', 'scheduled', 'lost', 'reserve', 'limited', 'other', 'target', 'expired', 'conflict', 'offline', 'noSurplus'].includes(scenario)) throw Error('scenario');
   if (scenario === 'lost') return { ...uncertain };
+  if (scenario === 'target' || scenario === 'expired') return { ...uncertain, event: scenario };
+  if (scenario === 'conflict') return { ...uncertain, event: 'conflict', exclusive: false };
+  if (scenario === 'offline') return { ...uncertain, event: 'interrupted', healthy: false };
+  if (scenario === 'noSurplus' && strategy !== 'solar') throw Error('scenario');
   const scheduled = scenario === 'scheduled';
   const above = scenario !== 'reserve';
   const capacity = watts <= (scenario === 'limited' ? 50 : 500);
-  const ready = !scheduled && scenario !== 'other' && capacity && (strategy !== 'discharge' || above);
+  const ready = scenario !== 'noSurplus' && !scheduled && scenario !== 'other' && capacity && (strategy !== 'discharge' || above);
   return {
     event: ready ? 'ready' : 'interrupted',
+    strategy,
+    healthy: true,
+    surplus: strategy === 'solar' ? scenario !== 'noSurplus' : undefined,
+    exclusive: !scheduled && scenario !== 'other',
     native: scheduled,
     capacity,
     above,
@@ -99,6 +110,13 @@ export function registerBatterySimulation(homey: Homey.App['homey']) {
     if (!r || r.event === 'unknown') throw error('expired');
     let value: boolean | null = null;
     if (check === 'ready') value = r.event === 'ready';
+    if (check === 'exclusive') value = r.exclusive ?? null;
+    if (check === 'healthy') value = r.healthy ?? null;
+    if (check === 'surplus') value = r.surplus ?? null;
+    if (r.strategy) {
+      if (check === 'chargeOK' && r.strategy === 'charge') value = r.event === 'ready';
+      if (check === 'dischargeOK' && r.strategy === 'discharge') value = r.event === 'ready';
+    }
     if (check === 'native') value = r.native;
     if (check === 'capacity') value = r.capacity;
     if (check === 'reserve') value = r.above;

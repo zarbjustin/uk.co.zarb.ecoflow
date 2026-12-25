@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -2124,6 +2124,46 @@
                   "de": "Ergebnis unklar",
                   "nl": "Resultaat onzeker"
                 }
+              },
+              {
+                "id": "target",
+                "title": {
+                  "en": "Target reached",
+                  "de": "Ziel erreicht",
+                  "nl": "Doel bereikt"
+                }
+              },
+              {
+                "id": "expired",
+                "title": {
+                  "en": "Plan expired",
+                  "de": "Plan abgelaufen",
+                  "nl": "Plan verlopen"
+                }
+              },
+              {
+                "id": "conflict",
+                "title": {
+                  "en": "Another controller detected",
+                  "de": "Anderer Controller erkannt",
+                  "nl": "Andere controller gedetecteerd"
+                }
+              },
+              {
+                "id": "cancelled",
+                "title": {
+                  "en": "Plan cancelled",
+                  "de": "Plan abgebrochen",
+                  "nl": "Plan geannuleerd"
+                }
+              },
+              {
+                "id": "stopped",
+                "title": {
+                  "en": "Stopped, handback unconfirmed",
+                  "de": "Gestoppt, Rückgabe nicht bestätigt",
+                  "nl": "Gestopt, teruggave niet bevestigd"
+                }
               }
             ]
           }
@@ -3988,6 +4028,46 @@
                   "de": "Über der Reserve",
                   "nl": "Boven de reserve"
                 }
+              },
+              {
+                "id": "healthy",
+                "title": {
+                  "en": "Local connection healthy",
+                  "de": "Lokale Verbindung intakt",
+                  "nl": "Lokale verbinding werkt"
+                }
+              },
+              {
+                "id": "exclusive",
+                "title": {
+                  "en": "No other controller",
+                  "de": "Kein anderer Controller",
+                  "nl": "Geen andere controller"
+                }
+              },
+              {
+                "id": "surplus",
+                "title": {
+                  "en": "Solar surplus available",
+                  "de": "Solarüberschuss verfügbar",
+                  "nl": "Zonneoverschot beschikbaar"
+                }
+              },
+              {
+                "id": "chargeOK",
+                "title": {
+                  "en": "Charging possible",
+                  "de": "Laden möglich",
+                  "nl": "Laden mogelijk"
+                }
+              },
+              {
+                "id": "dischargeOK",
+                "title": {
+                  "en": "Discharging possible",
+                  "de": "Entladen möglich",
+                  "nl": "Ontladen mogelijk"
+                }
               }
             ]
           }
@@ -5062,6 +5142,46 @@
                   "de": "Andere Steuerung",
                   "nl": "Andere regelaar"
                 }
+              },
+              {
+                "id": "target",
+                "title": {
+                  "en": "Target reached",
+                  "de": "Ziel erreicht",
+                  "nl": "Doel bereikt"
+                }
+              },
+              {
+                "id": "expired",
+                "title": {
+                  "en": "Plan expired",
+                  "de": "Plan abgelaufen",
+                  "nl": "Plan verlopen"
+                }
+              },
+              {
+                "id": "conflict",
+                "title": {
+                  "en": "Another controller detected",
+                  "de": "Anderer Controller erkannt",
+                  "nl": "Andere controller gedetecteerd"
+                }
+              },
+              {
+                "id": "offline",
+                "title": {
+                  "en": "Local link down",
+                  "de": "Lokale Verbindung getrennt",
+                  "nl": "Lokale verbinding verbroken"
+                }
+              },
+              {
+                "id": "noSurplus",
+                "title": {
+                  "en": "No surplus (solar only)",
+                  "de": "Kein Überschuss (nur Solar)",
+                  "nl": "Geen overschot (alleen zonne-energie)"
+                }
               }
             ]
           }
@@ -5113,6 +5233,22 @@
                   "en": "Missing confirmation",
                   "de": "Keine Bestätigung",
                   "nl": "Bevestiging ontbreekt"
+                }
+              },
+              {
+                "id": "cancelled",
+                "title": {
+                  "en": "Plan cancelled",
+                  "de": "Plan abgebrochen",
+                  "nl": "Plan geannuleerd"
+                }
+              },
+              {
+                "id": "stopped",
+                "title": {
+                  "en": "Stopped, handback unconfirmed",
+                  "de": "Gestoppt, Rückgabe nicht bestätigt",
+                  "nl": "Gestopt, teruggave niet bevestigd"
                 }
               }
             ]

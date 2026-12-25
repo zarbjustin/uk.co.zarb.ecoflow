@@ -131,6 +131,46 @@
             "de": "Andere Steuerung",
             "nl": "Andere regelaar"
           }
+        },
+        {
+          "id": "target",
+          "title": {
+            "en": "Target reached",
+            "de": "Ziel erreicht",
+            "nl": "Doel bereikt"
+          }
+        },
+        {
+          "id": "expired",
+          "title": {
+            "en": "Plan expired",
+            "de": "Plan abgelaufen",
+            "nl": "Plan verlopen"
+          }
+        },
+        {
+          "id": "conflict",
+          "title": {
+            "en": "Another controller detected",
+            "de": "Anderer Controller erkannt",
+            "nl": "Andere controller gedetecteerd"
+          }
+        },
+        {
+          "id": "offline",
+          "title": {
+            "en": "Local link down",
+            "de": "Lokale Verbindung getrennt",
+            "nl": "Lokale verbinding verbroken"
+          }
+        },
+        {
+          "id": "noSurplus",
+          "title": {
+            "en": "No surplus (solar only)",
+            "de": "Kein Überschuss (nur Solar)",
+            "nl": "Geen overschot (alleen zonne-energie)"
+          }
         }
       ]
     }

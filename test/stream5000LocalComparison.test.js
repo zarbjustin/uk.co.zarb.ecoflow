@@ -286,3 +286,16 @@ test('automatic comparison discards a changed pairing and sanitises unexpected f
   fail = true;
   await assert.rejects(read(''), { message: 'unavailable' });
 });
+
+test('a corrupted power or energy response after a valid identity cannot produce a partial comparison',async t=>{
+  for(const badStage of [2,3])for(const byte of [0,1,2,3,4,5,6,7,8]){
+    const h=await exchange(t,(socket,frame,stage)=>{
+      if(stage!==badStage)return socket.write(frame);
+      frame[byte]^=1;
+      socket.end(frame);
+    },sn,502,true);
+    await assert.rejects(h.run(),/protocol|unavailable/);
+    assert.equal(h.requests.length,badStage);
+    assert.ok(h.requests.every(req=>req[7]===3));
+  }
+});

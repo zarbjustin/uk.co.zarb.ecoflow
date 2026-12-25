@@ -35,6 +35,8 @@ export function settingsOverview(homey: any) {
             row.cloudOnly = flag('local_widget_cloud_only');
             row.preview = flag('local_power_preview');
             row.reserve = flag('reserve_request_enabled');
+            const practice = device.simulationAvailable?.();
+            row.practice = typeof practice === 'boolean' ? practice && row.available === true && row.preview === true : null;
             row.comparison = row.local && row.available ? receiptSummary(device) : null;
           }
         } catch {

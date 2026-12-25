@@ -10,9 +10,9 @@ const app = require('../app.json');
 const pair = { localAgeMs: 0, cloudAgeMs: 5000, gapMs: 5000,
   localStatus: 'ready', cloudStatus: 'ready', result: 'timing' };
 const system = { driver: 'stream_5000_system', available: true, local: true,
-  cloudOnly: false, reserve: false, preview: true, comparison: pair };
-const data = { version: '2.10.0', partial: false, devices: [system,
-  { ...system, available: false, comparison: null },
+  cloudOnly: false, reserve: false, preview: true, practice: true, comparison: pair };
+const data = { version: '2.11.0', partial: false, devices: [system,
+  { ...system, practice: false, available: false, comparison: null },
   { driver: 'smartmeter', available: true, role: 'included' },
   { driver: 'smartmeter_dual_ct_energy', available: true, role: 'unreviewed' }] };
 
@@ -20,6 +20,7 @@ test('private overview reads only fixed device settings, never identifiers, netw
   assert.deepEqual(app.api.settingsOverview, { method: 'GET', path: '/settings-overview' });
   const keys = [], ids = [];
   const d = {
+    simulationAvailable(){return true;},
     getSetting(k) { keys.push(k); return ['local_monitoring_enabled','local_power_preview'].includes(k); },
     getAvailable() { return true; },
     getPowerComparisonDiagnostics() { return { ...pair, raw: 'PRIVATE', watts: 123456 }; },
@@ -82,11 +83,15 @@ test('overview on mobile in both themes and three languages keeps controls separ
     assert.deepEqual(await page.evaluate(()=>window.events),[]);
     await page.click('#checkOverview');
     for(const id of ['connections','modbusPanel','energySetup','automationPanel','supportPanel']) await page.click('#'+id+' > summary');
-    assert.equal(await page.textContent('#appVersion'),'v2.10.0');
+    assert.equal(await page.textContent('#appVersion'),'v2.11.0');
     const local = await page.innerText('#localRows');
     for (const text of [labels.timing,labels.unavailable,'0 ms','5000 ms']) assert.ok(local.includes(text));
     assert.ok((await page.innerText('#energyRows')).includes(labels.overlap));
     assert.ok((await page.innerText('#flowRows')).includes(labels.preview));
+    const flowText=await page.innerText('#flowRows');
+    for(const key of ['practice','control','disabled','limits','stopPath','permission','ownership','note']){
+      assert.ok(flowText.includes(labels['pilot_'+key]),key);
+    }
     assert.doesNotMatch(await page.innerText('body'),/@example|overview\./);
     await page.click('#revealEmail');
     assert.match(await page.innerText('#appAuthState'),/@example.invalid/);

@@ -1,5 +1,13 @@
 {
   "overview": {
+    "pilot_control": "Physical Modbus commands",
+    "pilot_disabled": "Disabled in this build",
+    "pilot_limits": "Verified power limits",
+    "pilot_note": "Monitoring and simulation do not grant control. Simulation events can start other Flows.",
+    "pilot_ownership": "Exclusive control",
+    "pilot_permission": "EcoFlow permission",
+    "pilot_practice": "Simulation available",
+    "pilot_stopPath": "Independent stop",
     "removeButton": "Remove stored EcoFlow account",
     "access": "Access Key",
     "secret": "Secret Key",
@@ -79,6 +87,11 @@
     "emailError": "Account status unavailable. Reopen settings to try again."
   },
   "battery_simulation": {
+    "target": "Target reached",
+    "expired": "Plan expired",
+    "conflict": "Another controller detected",
+    "cancelled": "Plan cancelled",
+    "stopped": "Stopped, handback unconfirmed",
     "simulated": "Simulation",
     "ready": "Control available",
     "interrupted": "Control interrupted",

@@ -56,6 +56,46 @@
             "de": "Ergebnis unklar",
             "nl": "Resultaat onzeker"
           }
+        },
+        {
+          "id": "target",
+          "title": {
+            "en": "Target reached",
+            "de": "Ziel erreicht",
+            "nl": "Doel bereikt"
+          }
+        },
+        {
+          "id": "expired",
+          "title": {
+            "en": "Plan expired",
+            "de": "Plan abgelaufen",
+            "nl": "Plan verlopen"
+          }
+        },
+        {
+          "id": "conflict",
+          "title": {
+            "en": "Another controller detected",
+            "de": "Anderer Controller erkannt",
+            "nl": "Andere controller gedetecteerd"
+          }
+        },
+        {
+          "id": "cancelled",
+          "title": {
+            "en": "Plan cancelled",
+            "de": "Plan abgebrochen",
+            "nl": "Plan geannuleerd"
+          }
+        },
+        {
+          "id": "stopped",
+          "title": {
+            "en": "Stopped, handback unconfirmed",
+            "de": "Gestoppt, Rückgabe nicht bestätigt",
+            "nl": "Gestopt, teruggave niet bevestigd"
+          }
         }
       ]
     }

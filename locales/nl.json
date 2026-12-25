@@ -1,5 +1,13 @@
 {
   "overview": {
+    "pilot_control": "Fysieke Modbus-opdrachten",
+    "pilot_disabled": "Uitgeschakeld in deze build",
+    "pilot_limits": "Geverifieerde vermogenslimieten",
+    "pilot_note": "Monitoring en simulatie verlenen geen controle. Simulatiegebeurtenissen kunnen andere Flows starten.",
+    "pilot_ownership": "Exclusieve controle",
+    "pilot_permission": "EcoFlow-toestemming",
+    "pilot_practice": "Simulatie beschikbaar",
+    "pilot_stopPath": "Onafhankelijke stop",
     "removeButton": "Opgeslagen EcoFlow-account verwijderen",
     "access": "Toegangssleutel",
     "secret": "Geheime sleutel",
@@ -79,6 +87,11 @@
     "emailError": "Accountstatus niet beschikbaar. Open de instellingen opnieuw om het te proberen."
   },
   "battery_simulation": {
+    "target": "Doel bereikt",
+    "expired": "Plan verlopen",
+    "conflict": "Andere controller gedetecteerd",
+    "cancelled": "Plan geannuleerd",
+    "stopped": "Gestopt, teruggave niet bevestigd",
     "simulated": "Simulatie",
     "ready": "Bediening beschikbaar",
     "interrupted": "Bediening onderbroken",

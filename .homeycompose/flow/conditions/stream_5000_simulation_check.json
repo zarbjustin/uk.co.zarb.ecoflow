@@ -56,6 +56,46 @@
             "de": "Über der Reserve",
             "nl": "Boven de reserve"
           }
+        },
+        {
+          "id": "healthy",
+          "title": {
+            "en": "Local connection healthy",
+            "de": "Lokale Verbindung intakt",
+            "nl": "Lokale verbinding werkt"
+          }
+        },
+        {
+          "id": "exclusive",
+          "title": {
+            "en": "No other controller",
+            "de": "Kein anderer Controller",
+            "nl": "Geen andere controller"
+          }
+        },
+        {
+          "id": "surplus",
+          "title": {
+            "en": "Solar surplus available",
+            "de": "Solarüberschuss verfügbar",
+            "nl": "Zonneoverschot beschikbaar"
+          }
+        },
+        {
+          "id": "chargeOK",
+          "title": {
+            "en": "Charging possible",
+            "de": "Laden möglich",
+            "nl": "Laden mogelijk"
+          }
+        },
+        {
+          "id": "dischargeOK",
+          "title": {
+            "en": "Discharging possible",
+            "de": "Entladen möglich",
+            "nl": "Ontladen mogelijk"
+          }
         }
       ]
     }

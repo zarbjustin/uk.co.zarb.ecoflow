@@ -474,6 +474,10 @@ export class Stream5000UnitDevice extends Homey.Device {
       && this.getSetting(previewSetting) === true ? this.deliveryGeneration : null;
   }
 
+  simulationAvailable() {
+    return this.simulationEpoch() !== null;
+  }
+
   currentSimulation() {
     return this.simulation.current(this.simulationEpoch());
   }

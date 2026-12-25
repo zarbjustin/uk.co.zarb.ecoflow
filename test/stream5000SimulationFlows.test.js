@@ -85,3 +85,49 @@ test('failed dispatch, clock reversal, lifecycle changes and loops cannot revive
   await sim.run(defaults,false,1,async()=>{});
   sim.clear();a.equal(sim.current(1),undefined);
 });
+
+test('fictional outcomes never imply confirmed handback or authority',async()=>{
+  for(const event of ['target','expired','conflict','stopped','cancelled']){
+    const f=setup();
+    if(['cancelled','stopped'].includes(event))await f.back(event);
+    else await f.plan({scenario:event});
+    const {state}=f.signals[0];
+    a.equal(f.when(event,state),true);
+    a.equal(f.when('restored',state),false);
+    a.equal(f.when(event,state,f.create()),false);
+    a.equal(f.check('ready'),false);
+    for(const key of ['native','healthy','chargeOK','dischargeOK','capacity','reserve','surplus'])a.throws(()=>f.check(key));
+    if(event==='conflict')a.equal(f.check('exclusive'),false);
+    else a.throws(()=>f.check('exclusive'));
+  }
+});
+test('simulated conditions require evidence for the requested strategy',async()=>{
+  for(const strategy of ['charge','discharge','solar']){
+    for(const scenario of ['clear','other','limited','scheduled','lost','reserve']){
+      const f=setup();
+      await f.plan({strategy,scenario});
+      if(scenario==='lost'){
+        for(const key of ['healthy','exclusive','chargeOK','dischargeOK','surplus'])a.throws(()=>f.check(key));
+        continue;
+      }
+      a.equal(f.check('exclusive'),!['other','scheduled'].includes(scenario));
+      a.equal(f.check('healthy'),true);
+      for(const [plan,condition] of [['charge','chargeOK'],['discharge','dischargeOK'],['solar','surplus']]){
+        if(plan!==strategy)a.throws(()=>f.check(condition));
+        else a.equal(f.check(condition),plan==='solar'||scenario==='clear'||(plan==='charge'&&scenario==='reserve'));
+      }
+    }
+  }
+});
+test('a known outage or zero surplus differs from missing evidence',async()=>{
+  const f=setup();
+  await f.plan({scenario:'offline'});
+  a.equal(f.check('healthy'),false);
+  a.throws(()=>f.check('exclusive'));
+  const s=setup();
+  await a.rejects(s.plan({scenario:'noSurplus'}));
+  await s.plan({scenario:'noSurplus',strategy:'solar'});
+  a.equal(s.check('surplus'),false);
+  a.equal(s.check('ready'),false);
+  a.equal(s.device.currentSimulation().result.watts,null);
+});

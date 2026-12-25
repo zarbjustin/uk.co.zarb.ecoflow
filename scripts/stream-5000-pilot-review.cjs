@@ -8,7 +8,7 @@ const hash=v=>typeof v==='string'&&/^(?!0{64}$)[a-f0-9]{64}$/.test(v);
 const validMs=v=>Number.isSafeInteger(v)&&v>0;
 function review(candidate, receipt, now) {
   if(!hash(candidate?.archive)||!hash(candidate?.source)||candidate.archive===candidate.source
-    ||candidate.version!=='2.10.0'||!validMs(now))throw Error('candidate');
+    ||candidate.version!=='2.11.0'||!validMs(now))throw Error('candidate');
   const pinned=receipt?.version===candidate.version&&receipt.origin==='devkit_install'
     &&receipt.running===true&&receipt.installAcknowledged===true&&receipt.archive===candidate.archive
     &&receipt.source===candidate.source&&hash(receipt.scope)&&validMs(receipt.installedAt)
@@ -25,7 +25,9 @@ function review(candidate, receipt, now) {
       else if(r.result==='failed')status='failed';
       else if(r.result==='passed'){
         status='recorded';
-        if(key==='soak'&&(!validMs(r.start)||r.start<receipt.installedAt||r.at-r.start<172800000
+        if(key==='soak'&&(!validMs(r.start)||r.start<receipt.installedAt||r.at-r.start!==172800000
+          ||r.fullCoverage!==true||r.quality?.integrityOK!==true||r.terminalPreserved!==true
+          ||r.firstSlot!==0||r.lastSlot!==2880
           ||r.slots!==2881||r.missed!==0||r.counterDrops!==0||r.missingCounters!==0
           ||r.drift!==0||r.availabilityReviewed!==true))status='incomplete';
         if(['members','exclusiveOwner','nativeTasks','retainedTarget','backup','chargeLimits','dischargeLimits']

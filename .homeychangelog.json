@@ -1,4 +1,9 @@
 {
+  "2.11.0": {
+    "en": "Check Modbus readiness in settings and rehearse more Flow scenarios with fictional readings. Physical Modbus commands remain disabled.",
+    "de": "Modbus-Status prüfen und weitere Flows mit Beispieldaten simulieren. Physische Modbus-Befehle bleiben deaktiviert.",
+    "nl": "Bekijk de Modbus-status en oefen meer Flows met voorbeeldgegevens. Fysieke Modbus-opdrachten blijven uitgeschakeld."
+  },
   "2.10.0": {
     "en": "Check paired devices, local and cloud reading ages, meter roles and Flow permissions in settings. Account removal now asks for confirmation.",
     "de": "Prüfen Sie gekoppelte Geräte, das Alter lokaler und Cloud-Messwerte, Zählerrollen und Flow-Berechtigungen in den Einstellungen. Das Entfernen eines Kontos erfordert eine Bestätigung.",
