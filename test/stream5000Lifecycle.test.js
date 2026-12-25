@@ -3578,3 +3578,24 @@ test('settings read is cached and follows a verified main across relink, expiry 
   assert.equal(b.device.settingsEvidence(now),undefined);
   assert.equal(requests,0);
 });
+
+test('aggregate re-anchors both directions when a small late correction arrives before the maintenance tick', async t => {
+  let now=100000;
+  t.mock.method(Date,'now',()=>now);
+  for (const [key,cap,watts] of [['chargedWh','meter_power.charged',300],['dischargedWh','meter_power.discharged',-300]]) {
+    const {device} = await harness(classes.Stream5000UnitDevice, {chargedWh:1250,dischargedWh:1250});
+    try {
+      await device.queueTelemetry({measure_power:watts},now,true);
+      device.values[cap] = 1.251;
+      now += 60000;
+      await device.queueTelemetry({measure_power:watts},now,true);
+      assert.equal(device.values[cap],1.251);
+      assert.equal(device.ignoredEnergyGaps,1);
+      assert.equal(device.coveredEnergyMs,0);
+      now += 60000;
+      await device.queueTelemetry({measure_power:watts},now,true);
+      assert.equal(device.values[cap],1.256);
+    } finally { await device.onUninit(); }
+    assert.equal(device.store[key],1256);
+  }
+});

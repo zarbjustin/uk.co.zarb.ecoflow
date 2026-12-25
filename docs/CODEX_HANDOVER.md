@@ -1,5 +1,11 @@
 # Codex cross-machine handover
 
+## 25 December 2026 — 2.16.2 startup visibility and counter recovery
+
+- Candidate on `candidate/stream-startup-visibility`, based on 2.16.1 at `7e5bcc0`. Read `docs/STREAM_COUNTER_VISIBILITY_REVIEW.md`. Three archived updates lost visibility at poll three and returned at poll four without an observed decrease. The responsible layer remains open.
+- Protect delayed totals on both meters, the microinverter, 5000 Solar and Home Battery. The startup probe now separates missing keys, empty maps and declarations. Keep all missing readings as continuity failures. All 2,620 tests passed. Audit, release boundary, verified package and bundled content checks passed. Lint retained five timer warnings.
+- Verify exact CI, Development and Test separately. Use the enhanced probe from dispatch, a fresh preservation baseline and a new 48-hour observation. Keep the previous run separate. Live and battery settings stay unchanged.
+
 ## 25 December 2026 — 2.16.1 System overview and counter recovery ready for local review
 
 - Combined uncommitted worktree `candidate/stream-216-startup`, based on 2.16.0 at `78e8f3a`. Locate with `git worktree list`. Read `docs/STREAM_216_1_OVERVIEW_REVIEW.md` and `docs/STREAM_216_STARTUP_REVIEW.md` there. The canonical checkout retains its unrelated work.

@@ -4,7 +4,7 @@ import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevi
 import { METER_DETAIL_FRESH_MS, METER_FRESH_MS, SmartMeterTelemetry } from '../../lib/smartMeterTelemetry';
 import { accumulateEnergy, splitGridPower } from '../../lib/smartMeterMapping';
 import { toFiniteNumber } from '../../lib/quota';
-import { needsCounterRecovery } from '../../lib/energyIntegration';
+import { higherCounterWh, needsCounterRecovery } from '../../lib/energyIntegration';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { migrateReadingTitle } from '../../lib/streamReadingScopes';
 
@@ -216,6 +216,10 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
 
     if (typeof gridW === 'number') {
       const now = context.receivedAt;
+      if (!this.accountingReadOnly) {
+        this.retainFloor('importWh', this.getCapabilityValue('meter_power.imported'));
+        this.retainFloor('exportWh', this.getCapabilityValue('meter_power.exported'));
+      }
       // Switching sources anchors a new interval; never fill an unseen gap.
       if (this.powerSource !== context.source) this.lastTs = 0;
       this.powerSource = context.source;
@@ -239,6 +243,14 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     }
   }
 
+  private retainFloor(key: 'importWh' | 'exportWh', current: unknown): void {
+    const higher = higherCounterWh(current, this[key]);
+    if (higher === undefined) return;
+    this[key] = higher;
+    this.lastTs = 0;
+    this.energyCheckpoint.mark();
+  }
+
   private async projectEnergyCapabilities(phase: 'startup' | 'retry' | 'sample' = 'sample'): Promise<void> {
     for (const [cap, wh, key] of [
       ['meter_power.imported', this.importWh, 'importWh'],
@@ -246,6 +258,8 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     ] as const) {
       if (this.isShuttingDown()) return;
       const current = this.getCapabilityValue(cap);
+      // Recheck after awaited SDK writes and on the silent-meter maintenance tick.
+      this.retainFloor(key, current);
       if (phase === 'startup' && current === Math.round(wh) / 1000) continue;
       if (phase === 'retry' && !needsCounterRecovery(current, wh, wh === 0 && this.getStoreValue(key) === 0)) continue;
       if (typeof current === 'number' && Number.isFinite(current) && current >= wh / 1000) continue;

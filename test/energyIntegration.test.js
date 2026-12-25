@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
+  higherCounterWh,
   needsCounterRecovery,
   integrateSignedPower,
   integrateTimedSignedPower,
@@ -145,4 +146,15 @@ test('counter recovery respects whole Wh rounding, higher tiles and explicit zer
   for (const broken of [NaN, Infinity, -1, '0', undefined]) {
     assert.equal(needsCounterRecovery(null, broken, true), false);
   }
+});
+
+test('late cumulative floors ignore rounding, invalid values and unit conversion overflow', () => {
+  for (const n of [0,0.125,0.6,1000.2,1000.6,1234.5,67890.321]) {
+    for (const shown of [n/1000, Math.round(n)/1000, null, undefined, -1, 0, '3', NaN, Infinity, Number.MAX_VALUE]) {
+      assert.equal(higherCounterWh(shown,n),undefined);
+    }
+  }
+  assert.equal(higherCounterWh(1.235,1234.2),1235);
+  assert.equal(higherCounterWh(1.235125,1234.5),1235.125);
+  for (const bad of [NaN,Infinity,-1]) assert.equal(higherCounterWh(2,bad),undefined);
 });

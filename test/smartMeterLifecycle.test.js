@@ -431,3 +431,22 @@ test('original meter startup avoids rewriting a matching rounded tile', async t 
   assert.equal(meter.importWh,1250.2);
   assert.equal(meter.exportWh,500.8);
 });
+
+test('meter retains both late Homey floors through a second blank and breaks the interval at correction', async () => {
+  const d = new TestMeter();
+  Object.assign(d.store, {importWh:1250, exportWh:500});
+  await d.onReady();
+  try {
+    d.lastTs = Date.now() - 1000;
+    d.values.set('meter_power.imported', 1.5);
+    d.values.set('meter_power.exported', 0.625);
+    await d.projectEnergyCapabilities('retry');
+    d.values.clear();
+    await d.projectEnergyCapabilities('retry');
+    assert.equal(d.values.get('meter_power.imported'), 1.5);
+    assert.equal(d.values.get('meter_power.exported'), 0.625);
+    assert.equal(d.lastTs, 0);
+  } finally { await d.onUninit(); }
+  assert.equal(d.store.importWh, 1500);
+  assert.equal(d.store.exportWh, 625);
+});

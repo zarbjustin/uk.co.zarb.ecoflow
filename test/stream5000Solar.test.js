@@ -732,3 +732,74 @@ test('verified independent local watts warn once for persistent zero, clear on g
   r.advance(10000);await r.packet(A,r.q);
   assert.equal(warnings.at(-1),'cleared');
 });
+
+test('system Solar retains a late higher total across a blank and requires a new power anchor', async t => {
+  const r = await systemRig(t);
+  try {
+    await r.packet(A,r.q);
+    r.advance(10000);
+    r.values.meter_power = 0.75;
+    await r.tick();
+    r.values.meter_power = null;
+    await r.tick();
+    assert.equal(r.values.meter_power, 0.75);
+    assert.equal(r.values.measure_power, 600);
+    assert.equal(r.device.getAvailable(), true);
+    assert.equal(r.device.getSolarComparison(A,Date.now()),null);
+    r.advance(10000); await r.packet(A,r.q);
+    assert.equal(r.values.meter_power, 0.75);
+    r.advance(30000); await r.packet(A,r.q);
+    assert.equal(r.values.meter_power, 0.755);
+  } finally { await r.device.onUninit(); }
+  assert.equal(r.store.solarGeneration.wh, 755);
+});
+
+test('a late Solar floor smaller than the next interval is seen before the new PV sample is integrated', async t => {
+  const r = await systemRig(t);
+  t.after(() => r.device.onUninit());
+  await r.packet(A,r.q);
+  const first = r.device.getSolarComparison(A,Date.now());
+  r.values.meter_power = 0.501;
+  r.advance(30000);
+  await r.packet(A,r.q);
+  assert.equal(r.values.meter_power,0.501);
+  const anchored = r.device.getSolarComparison(A,Date.now());
+  assert.notEqual(first.epoch,anchored.epoch);
+  assert.equal(anchored.coveredMs,0);
+  r.advance(30000);
+  await r.packet(A,r.q);
+  assert.equal(r.values.meter_power,0.506);
+});
+
+test('a restored Solar tile neither invites a relayed duplicate nor renews the power lifetime', () => {
+  const g = new SolarGeneration(500);
+  assert.equal(g.observe(A,600,receipt(1000),1000),true);
+  const epoch = g.automationSession();
+  assert.equal(g.retainFloor(0.501),true);
+  assert.equal(g.observe(B,1200,receipt(2000),2000),false);
+  assert.equal(g.power(3000),600);
+  assert.equal(g.comparison(A,3000),null);
+  assert.equal(g.observe(A,600,receipt(31000),31000),true);
+  assert.equal(g.wh,501);
+  assert.notEqual(g.automationSession(),epoch);
+  assert.equal(g.observe(A,600,receipt(61000),61000),true);
+  assert.equal(g.wh,506);
+  assert.equal(g.retainFloor(0.507),true);
+  assert.equal(g.power(241000),null);
+});
+
+test('Solar rejects an unreadable tile on receipt and does not fill its missing interval', async t => {
+  const r = await systemRig(t);
+  t.after(() => r.device.onUninit());
+  await r.packet(A,r.q);
+  const read = r.device.getCapabilityValue;
+  r.device.getCapabilityValue = k => {
+    if (k === 'meter_power') throw Error('synthetic read failure');
+    return read(k);
+  };
+  r.advance(30000); await r.packet(A,r.q);
+  r.device.getCapabilityValue = read;
+  r.advance(30000); await r.packet(A,r.q);
+  assert.equal(r.values.meter_power,0.5);
+  assert.equal(r.values.measure_power,600);
+});

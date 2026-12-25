@@ -33,9 +33,16 @@ function counterAudit(baseline) {
   return { counts, observe };
 }
 
+// Optional evidence from the five-device probe. Count polls, not counter
+// fields. Legacy rows have no map/declaration evidence. Never infer it.
+const allEight = (values, expected) => Array.isArray(values) && values.length === 8
+  && Array.from(values).every(value => value === expected);
+
 function startup(baseline, polls) {
   if (!Array.isArray(polls) || !polls.length || polls.length > 10000) throw Error('startup');
   const audit = counterAudit(baseline);
+  const evidence = {};
+  const record = key => { evidence[key] = (evidence[key] || 0) + 1; };
   let last = 0, firstMissing = 0, lastReturnMs = null, returns = 0, failedReads = 0;
   for (const p of polls) {
     if (!clock(p?.at) || p.at <= last) throw Error('clock');
@@ -46,6 +53,13 @@ function startup(baseline, polls) {
     const failed = p.counters == null;
     if (failed) failedReads++;
     audit.observe(p.counters, failed);
+    if (!failed && Array.isArray(p.states) && p.states.includes('read-error')) record('fieldErrorPolls');
+    if (allEight(p.counters,null) && allEight(p.states,'counter-missing') && allEight(p.available,false)) {
+      record('unavailableKeyGaps');
+      if (allEight(p.maps,'empty')) record('emptyMapGaps');
+      if (allEight(p.maps,'populated')) record('populatedMapGaps');
+      if (allEight(p.declared,true)) record('stillDeclaredGaps');
+    }
     if (!complete(p.counters)) {
       if (!firstMissing) firstMissing = last;
     } else if (firstMissing) {
@@ -55,7 +69,7 @@ function startup(baseline, polls) {
     }
   }
   const { drops, missing } = audit.counts;
-  return { ...audit.counts, ...(failedReads ? {failedReads} : {}), returns, lastReturnMs, pending:!!firstMissing,
+  return { ...audit.counts, ...evidence, ...(failedReads ? {failedReads} : {}), returns, lastReturnMs, pending:!!firstMissing,
     status:drops ? 'decrease' : firstMissing ? 'missing' : missing ? 'returned-with-gap' : 'continuous' };
 }
 

@@ -625,6 +625,8 @@ test('the first labelled receipt after an uncovered interval still reports loss 
 test('a stalled swap is bounded to one tick even with a fresh fallback', async t => {
   const { h } = handoverHarness(t);
   await h.adapter.start(); await h.sample(2000, 100);
+  // A matching counter no longer needs a write. Exercise the stalled recovery write.
+  h.caps.delete('meter_power.imported');
   const entered = deferred(); const release = deferred(); const write = h.port.setCapabilityValue;
   h.port.setCapabilityValue = async (id, value) => {
     if (id === 'meter_power.imported') { entered.resolve(); await release.promise; }
@@ -700,4 +702,67 @@ test('single phase splits CT1 at zero across midnight and never bills a relay-on
   assert.equal(h.caps.get('meter_power.imported'),0.002);
   assert.equal(h.caps.get('meter_power.exported'),0.003);
   assert.deepEqual([...h.caps.keys()].filter(k=>k.includes('ct2') && h.caps.get(k)!=null),[]);
+});
+
+test('a counter restored after admission must not be rolled back when Energy configuration completes', async t => {
+  for (const id of ['meter_power.imported', 'meter_power.exported']) {
+    const h = harness();
+    t.after(() => h.adapter.close());
+    h.port.getCapabilityValue = key => h.caps.get(key) ?? null;
+    const setEnergy = h.port.setEnergy;
+    h.port.setEnergy = async config => { await setEnergy(config); h.caps.set(id, 2); };
+    await h.adapter.start();
+    assert.equal(h.caps.get(id), 2);
+    assert.equal(h.events.some(([op,key]) => op === 'cap' && key.startsWith('meter_power.')), false);
+    assert.equal(h.adapter.diagnostics().active, false);
+    assert.equal(h.available(), false);
+    assert.equal(h.saved().importedWh, 0);
+    assert.equal(h.saved().exportedWh, 0);
+  }
+});
+
+test('a late export floor between ordered counter writes is protected even when import was missing', async t => {
+  const h = harness();
+  t.after(() => h.adapter.close());
+  h.port.getCapabilityValue = key => h.caps.get(key) ?? null;
+  const write = h.port.setCapabilityValue;
+  h.port.setCapabilityValue = async (id,v) => {
+    await write(id,v);
+    if (id === 'meter_power.imported') h.caps.set('meter_power.exported', 2);
+  };
+  await h.adapter.start();
+  assert.equal(h.caps.get('meter_power.exported'), 2);
+  assert.equal(h.adapter.diagnostics().active, false);
+  assert.equal(h.available(), false);
+});
+
+test('Dual CT restores only missing cumulative keys, including known zero, and never rewrites a matching pair', async t => {
+  const h = harness();
+  t.after(() => h.adapter.close());
+  h.port.getCapabilityValue = key => h.caps.get(key) ?? null;
+  await h.adapter.start();
+  await h.sample(1000,3600);
+  await h.sample(2000,3600);
+  h.events.length = 0;
+  h.caps.delete('meter_power.exported');
+  await h.adapter.refresh();
+  await h.adapter.refresh();
+  assert.deepEqual(h.events.filter(([op,key]) => op === 'cap' && key.startsWith('meter_power.')),
+    [['cap','meter_power.exported',0]]);
+  assert.equal(h.caps.get('meter_power.imported'),0.001);
+  assert.equal(h.available(),true);
+});
+
+test('Dual CT does not replace an invalid late counter or grant it authority', async t => {
+  for (const value of [-1, NaN, Infinity, '2']) {
+    const h = harness();
+    t.after(() => h.adapter.close());
+    h.caps.set('meter_power.exported',value);
+    h.port.getCapabilityValue = key => h.caps.get(key);
+    await h.adapter.start();
+    assert.equal(h.adapter.diagnostics().status,'projection_failed');
+    assert.equal(h.caps.get('meter_power.exported'),value);
+    assert.equal(h.caps.has('meter_power.imported'),false);
+    assert.equal(h.saved().exportedWh,0);
+  }
 });

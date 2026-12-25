@@ -40,7 +40,7 @@ import { STREAM_5000_UNIT_DRIVER_IDS, stream5000ModelFromSn } from './stream5000
 import { hasOtherAppAuthDevices } from './appAuthConsumers';
 import { stream5000PhysicalCapabilityValues } from './stream5000Roles';
 import {
-  EnergyAccountingDiagnostic, integrateTimedSignedPower, MAX_GAP_MS, needsCounterRecovery,
+  EnergyAccountingDiagnostic, higherCounterWh, integrateTimedSignedPower, MAX_GAP_MS, needsCounterRecovery,
 } from './energyIntegration';
 import { EnergyCheckpoint } from './EnergyCheckpoint';
 import { Stream5000CapabilityCandidates } from './stream5000Capabilities';
@@ -1558,12 +1558,26 @@ export class Stream5000UnitDevice extends Homey.Device {
     }
   }
 
+  private retainEnergyFloor(key: 'chargedWh' | 'dischargedWh', projected: unknown): boolean {
+    const higher = higherCounterWh(projected, this[key]);
+    if (higher === undefined) return false;
+    this[key] = higher;
+    if (this.lastEnergySampleAt > 0) this.ignoredEnergyGaps += 1;
+    this.lastEnergySampleAt = 0;
+    this.energyCheckpoint?.mark();
+    return true;
+  }
+
   private async updateEnergy(batteryPowerW: number, sampleAt: number): Promise<void> {
     if (this.energyReadOnly) {
       this.lastEnergySampleAt = 0;
       this.skippedEnergySamples += 1;
       return;
     }
+    // Check before integrating. A normal interval can exceed a small correction
+    // and make the higher Homey floor undetectable at projection time.
+    this.retainEnergyFloor('chargedWh', this.getCapabilityValue('meter_power.charged'));
+    this.retainEnergyFloor('dischargedWh', this.getCapabilityValue('meter_power.discharged'));
     this.energySamples += 1;
     if (this.lastEnergySampleAt > 0
       && sampleAt - this.lastEnergySampleAt > Math.min(MAX_GAP_MS, stream5000ReadingLimitMs('measure_power', this.unavailableAfterMs()))) {
@@ -1601,15 +1615,8 @@ export class Stream5000UnitDevice extends Homey.Device {
       const kWh = wh / 1000;
       const projected = this.getCapabilityValue(capability);
       if (matchesEnergyTile(projected, wh)) continue;
-      // A higher same-device tile can arrive after the initial store read.
-      // Retain that floor and discard the interval crossing the correction.
-      if (typeof projected === 'number' && projected > kWh && Number.isFinite(projected * 1000)) {
-        this[key] = projected * 1000;
-        if (this.lastEnergySampleAt > 0) this.ignoredEnergyGaps += 1;
-        this.lastEnergySampleAt = 0;
-        this.energyCheckpoint?.mark();
-        continue;
-      }
+      // Recheck on maintenance and after any intervening SDK await.
+      if (this.retainEnergyFloor(key, projected)) continue;
       if (recovery && !needsCounterRecovery(projected, wh, wh === 0 && this.getStoreValue(key) === 0)) continue;
       try {
         // eslint-disable-next-line no-await-in-loop

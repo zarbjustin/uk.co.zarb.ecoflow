@@ -2,7 +2,7 @@
 
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { perPvWatts } from '../../lib/streamMapping';
-import { integratePositivePower, needsCounterRecovery } from '../../lib/energyIntegration';
+import { higherCounterWh, integratePositivePower, needsCounterRecovery } from '../../lib/energyIntegration';
 import { toFiniteNumber } from '../../lib/quota';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
@@ -121,6 +121,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       this.lastReceiptTs = now;
       if (!completePv) this.lastTs = 0;
       else if (!this.energyReadOnly) {
+        this.retainFloor(this.getCapabilityValue('meter_power'));
         const dtMs = this.lastTs > 0 && now - this.lastTs <= STREAM_LIVE_TTL_MS ? now - this.lastTs : 0;
         this.lastTs = now;
         const wasKnown = this.energyKnown;
@@ -164,13 +165,15 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   protected async expireLiveReadings(): Promise<void> {
     await super.expireLiveReadings();
     // A sleeping inverter may not send another PV report until morning.
-    if (this.isShuttingDown() || this.energyReadOnly || !this.energyKnown
+    if (this.isShuttingDown() || this.energyReadOnly
       || sourceSn(this.getData().sn) !== this.energySourceSn) return;
     const state = this.getStoreValue('microEnergyState');
     const mirror = this.getStoreValue('generatedWh');
     if ((state != null && (state.version !== 1 || sourceSn(state.sourceSn) !== this.energySourceSn))
       || (mirror != null && typeof mirror === 'object')) return;
-    if (needsCounterRecovery(this.getCapabilityValue('meter_power'), this.generatedWh, true)) await this.projectEnergy();
+    const tile = this.getCapabilityValue('meter_power');
+    this.retainFloor(tile);
+    if (this.energyKnown && needsCounterRecovery(tile, this.generatedWh, true)) await this.projectEnergy();
   }
 
   protected async onTeardown(): Promise<void> {
@@ -180,8 +183,18 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     await this.energyCheckpoint?.close();
   }
 
+  private retainFloor(tile: unknown): void {
+    const higher = higherCounterWh(tile, this.generatedWh);
+    if (higher === undefined) return;
+    this.energyKnown = true;
+    this.generatedWh = higher;
+    this.lastTs = 0;
+    this.energyCheckpoint?.mark();
+  }
+
   private async projectEnergy(): Promise<void> {
     const projection = this.getCapabilityValue('meter_power');
+    this.retainFloor(projection);
     const total = this.generatedWh / 1000;
     const next = validTotal(projection) ? Math.max(projection, total) : total;
     if (projection !== next) await this.setCapabilityValue('meter_power', next).catch((e) => this.error('meter_power', e));

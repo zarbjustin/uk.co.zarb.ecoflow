@@ -389,3 +389,19 @@ test('microinverter startup avoids rewriting a matching rounded tile', async t =
   assert.equal(device.writes.filter(w => w.k === 'meter_power').length,0);
   assert.equal(device.generatedWh,1250.2);
 });
+
+test('sleeping micro retains a higher late tile if the next maintenance read is blank', async () => {
+  const {device} = harness({generatedWh:1250}, {});
+  await device.onInit();
+  try {
+    device.lastTs = Date.now() - 1000;
+    device.values.meter_power = 2;
+    await device.expireLiveReadings();
+    device.values.meter_power = null;
+    await device.expireLiveReadings();
+    assert.equal(device.values.meter_power, 2);
+    assert.equal(device.lastTs, 0);
+  } finally { await device.onUninit(); }
+  assert.equal(device.store.microEnergyState.generatedWh, 2000);
+  assert.equal(device.store.generatedWh, 2000);
+});

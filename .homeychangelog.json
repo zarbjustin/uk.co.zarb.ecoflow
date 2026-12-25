@@ -1,4 +1,9 @@
 {
+  "2.16.2": {
+    "en": "Protect energy totals when readings return after a restart. Battery and Solar calculations now skip the interval across a counter correction.",
+    "nl": "Energiestanden blijven beter behouden als metingen na een herstart terugkomen. Bij een correctie van de tellerstand slaan de batterij en de zonnepanelen het betreffende meetinterval over.",
+    "de": "Energiezähler werden besser geschützt, wenn Messwerte nach einem Neustart zurückkehren. Bei einer Zählerkorrektur wird das betroffene Intervall für Batterie und Solar übersprungen."
+  },
   "2.16.1": {
     "en": "Check each Home Battery’s settings, reading sources and available energy counters in System overview. Recover saved totals after a missed startup update.",
     "nl": "Bekijk de instellingen, meetbronnen en beschikbare energietellers per thuisbatterij in het systeemoverzicht. Opgeslagen totalen worden na een gemiste update bij het opstarten hersteld.",

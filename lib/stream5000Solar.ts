@@ -1,5 +1,6 @@
 import type { AppDevice } from './appDevices';
 import type { AppFrameDelivery } from './EcoFlowAppMqtt';
+import { higherCounterWh } from './energyIntegration';
 import { es21SolarTotals } from './streamAc5000Protocol';
 import { STREAM_5000_POWER_FRESH_MS as TTL } from './stream5000Readings';
 
@@ -49,6 +50,7 @@ export function offerSolarFrame(homey: object, frame: Buffer, topic: string, rec
 type Sample = { reporter: string; watts: number; receipt: Delivery };
 export class SolarGeneration {
   private previous?: Sample;
+  private needsAnchor = false;
   private session = {};
 
   automationSession() {
@@ -62,7 +64,7 @@ export class SolarGeneration {
 
   comparison(main: string, now: number) {
     const sample = this.previous;
-    if (!sample || sample.reporter !== main || !sample.receipt.isCurrent?.()
+    if (this.needsAnchor || !sample || sample.reporter !== main || !sample.receipt.isCurrent?.()
       || !Number.isFinite(now) || sample.receipt.receivedAt > now || now - sample.receipt.receivedAt >= TTL) return null;
     return {
       watts: sample.watts,
@@ -77,6 +79,16 @@ export class SolarGeneration {
 
   constructor(restoredWh: number) {
     this.wh = restoredWh;
+  }
+
+  /** A restored total breaks integration, but cannot renew or displace a
+   * current reporter. Keep its original power deadline and duplicate checks. */
+  retainFloor(tile: unknown): boolean {
+    const higher = higherCounterWh(tile, this.wh);
+    if (higher === undefined) return false;
+    this.wh = higher;
+    this.needsAnchor = true;
+    return true;
   }
 
   invalidate(reporter?: string): void {
@@ -107,14 +119,15 @@ export class SolarGeneration {
       this.invalidate();
       return true;
     }
-    if (continuous) {
+    if (continuous && !this.needsAnchor) {
       const dt = receipt.receivedMonoMs - previous.receipt.receivedMonoMs;
       if (dt < TTL && at > previous.receipt.receivedAt) {
         this.wh += ((previous.watts + watts) * dt) / 7200000;
         this.coveredMs += dt;
       }
     }
-    if (!continuous) this.session = {};
+    if (!continuous || this.needsAnchor) this.session = {};
+    this.needsAnchor = false;
     this.samples += 1;
     this.previous = { reporter, watts, receipt };
     return true;

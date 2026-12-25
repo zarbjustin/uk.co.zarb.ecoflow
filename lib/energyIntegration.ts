@@ -35,6 +35,16 @@ export function needsCounterRecovery(tileKWh: unknown, totalWh: number, knownZer
     && tileKWh !== Math.round(totalWh) / 1000;
 }
 
+/** A restored tile can arrive after the first checkpoint read. Never turn
+ * Homey's whole-Wh rounding or a floating point round-trip into new energy. */
+export function higherCounterWh(tileKWh: unknown, totalWh: number): number | undefined {
+  if (typeof tileKWh !== 'number' || !Number.isFinite(tileKWh * 1000)
+    || !Number.isFinite(totalWh) || totalWh < 0 || tileKWh <= totalWh / 1000
+    || tileKWh === Math.round(totalWh) / 1000) return undefined;
+  const wh = tileKWh * 1000;
+  return wh > totalWh ? wh : undefined;
+}
+
 function validInterval(powerW: number, dtMs: number): boolean {
   return Number.isFinite(powerW) && Number.isFinite(dtMs) && dtMs > 0 && dtMs <= MAX_GAP_MS;
 }

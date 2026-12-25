@@ -75,3 +75,73 @@ test('transport errors and eight blank readings remain distinct gaps, neither ma
   devices.privateD.capabilitiesObj.meter_power.value = 0;
   assert.equal(startup(initial,[...samples,read(devices,10000)]).status,'decrease');
 });
+
+test('an unavailable response can omit every counter without omitting the device or its declarations', () => {
+  const devices = fixture();
+  const {read,initial} = createStartupProbe(devices);
+  for (const d of Object.values(devices)) {
+    d.capabilities = Object.keys(d.capabilitiesObj);
+    d.available = false;
+    d.capabilitiesObj = {};
+  }
+  const empty = read(devices,3000);
+  assert.deepEqual(empty.maps,Array(8).fill('empty'));
+  assert.deepEqual(empty.declared,Array(8).fill(true));
+  assert.deepEqual(empty.states,Array(8).fill('counter-missing'));
+  assert.deepEqual(empty.counters,Array(8).fill(null));
+  for (const d of Object.values(devices)) d.capabilitiesObj = {privateOther:{value:0}};
+  devices.privateA.capabilities = ['privateOther','meter_power.imported'];
+  const partial = read(devices,6000);
+  assert.deepEqual(partial.maps,Array(8).fill('populated'));
+  assert.deepEqual(partial.declared,[true,true,true,true,true,true,true,false]);
+  assert.doesNotMatch(JSON.stringify([empty,partial]), /private|meter_power|driverId|ecoflow/i);
+  const old = {at:9000,counters:empty.counters,states:empty.states,available:empty.available};
+  const result = startup(initial,[empty,partial,old,read(fixture(),12000)]);
+  assert.equal(result.unavailableKeyGaps,3);
+  assert.equal(result.emptyMapGaps,1);
+  assert.equal(result.populatedMapGaps,1);
+  assert.equal(result.stillDeclaredGaps,1);
+  assert.equal(result.status,'returned-with-gap');
+  assert.equal(result.lastReturnMs,9000);
+});
+
+test('invalid maps, entries and throwing metadata stay separate from lost keys and valid zero', () => {
+  const devices = fixture();
+  const {read,initial} = createStartupProbe(devices);
+  devices.privateC.capabilitiesObj = [];
+  devices.privateD.capabilitiesObj.meter_power = Object.assign([], {value:0});
+  Object.defineProperty(devices.privateB,'capabilities',{get(){throw Error('private metadata');}});
+  devices.privateE.capabilities = ['meter_power.charged',null];
+  devices.privateA.capabilities = new Array(2);
+  const sample = read(devices,1);
+  assert.deepEqual(sample.maps,['populated','populated','populated','populated','populated','unknown','populated','populated']);
+  assert.deepEqual(sample.states,['present','present','present','present','invalid-counter','invalid-capabilities','present','present']);
+  assert.deepEqual(sample.declared,Array(8).fill(null));
+  assert.deepEqual(sample.counters,[0,1,2,3,null,null,6,7]);
+  assert.doesNotMatch(JSON.stringify(sample), /private|meter_power/);
+  assert.equal(read(Object.create(devices),2).states[0],'device-missing');
+  const back = fixture();
+  back.privateD.capabilitiesObj.meter_power.value = 0;
+  assert.equal(startup(initial,[sample,read(back,3)]).status,'decrease');
+});
+
+test('incomplete metadata, failed reads, nulls and device replacements never prove an unavailable key gap', () => {
+  const {initial,read} = createStartupProbe(fixture());
+  const missing = {states:Array(8).fill('counter-missing'),available:Array(8).fill(false),counters:Array(8).fill(null)};
+  for (const patch of [{states:new Array(8)}, {available:new Array(8)}, {available:[false]}, {states:Array(8).fill('null')},
+    {states:Array(8).fill('identity-changed')}, {counters:initial}, {counters:null,readFailed:true}]) {
+    const r = startup(initial,[{...missing,...patch,at:1}]);
+    assert.equal(r.unavailableKeyGaps,undefined);
+  }
+  const devices = fixture();
+  for (const d of Object.values(devices)) {
+    d.available = false;
+    Object.defineProperty(d,'capabilitiesObj',{get(){throw Error('private metadata');}});
+  }
+  const row = read(devices,1);
+  const result = startup(initial,[row]);
+  assert.equal(result.unavailableKeyGaps,undefined);
+  assert.equal(result.fieldErrorPolls,1);
+  assert.equal(result.status,'missing');
+  assert.doesNotMatch(JSON.stringify([row,result]),/private/);
+});

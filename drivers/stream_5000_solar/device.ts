@@ -136,6 +136,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
           if (!active() || !this.generation) return;
           this.expireRelay();
           if (reporter !== sn && reporter !== this.relay) return;
+          if (!this.checkMeterBeforeSample()) return;
           const before = this.generation.wh;
           if (!this.generation.observe(reporter, watts, receipt, Date.now())) return;
           if (this.generation.wh !== before) this.checkpoint?.mark();
@@ -257,6 +258,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       if (!this.systemCheck) return;
       const watts = systemSolarWatts(main, quota);
       if (watts === undefined) return;
+      if (!this.checkMeterBeforeSample()) return;
       const before = this.generation.wh;
       if (this.generation.observe(main, watts, { ...delivery, receivedMonoMs: performance.now() }, Date.now())) {
         this.lastSystemPvAt = watts === null ? undefined : delivery.receivedAt;
@@ -381,6 +383,18 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
     this.relayCheckedAt = started;
   }
 
+  private checkMeterBeforeSample(): boolean {
+    try {
+      if (this.generation?.retainFloor(this.getCapabilityValue('meter_power'))) this.checkpoint?.mark();
+      return true;
+    } catch {
+      // A failed SDK read must not escape a synchronous subscription callback.
+      this.generation?.invalidate();
+      this.refresh();
+      return false;
+    }
+  }
+
   /** Account every accepted receipt synchronously. Coalesce only SDK projections. */
   private refresh(): void {
     if (this.stopped || !this.generation) return;
@@ -389,9 +403,10 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
     this.projecting = (async () => {
       while (this.dirty && !this.stopped) {
         this.dirty = false;
+        const old = this.getCapabilityValue('meter_power');
+        if (this.generation!.retainFloor(old)) this.checkpoint?.mark();
         const watts = this.generation!.power(Date.now());
         const kWh = this.generation!.wh / 1000;
-        const old = this.getCapabilityValue('meter_power');
         if (typeof old !== 'number' || (old < kWh && old !== Math.round(this.generation!.wh) / 1000)) {
           await this.setCapabilityValue('meter_power', kWh);
         }

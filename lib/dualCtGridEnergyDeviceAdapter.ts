@@ -340,7 +340,23 @@ export class DualCtGridEnergyDeviceAdapter {
         if (id === 'measure_power') powerWriteClearRevision = this.powerClearRevision;
         try {
           if (id !== 'measure_power') {
-            await this.port.setCapabilityValue(id, dualCtHomeyEnergyKwh(values[id]! * 1000));
+            // Admission checked the tile before asynchronous Energy setup. Recheck
+            // both keys immediately before each write. Only the bound checkpoint
+            // can authorise a Dual CT total, never an unexpected higher projection.
+            let unchanged = false;
+            for (const key of ['meter_power.imported', 'meter_power.exported'] as const) {
+              const shown = this.port.getCapabilityValue?.(key);
+              if (shown == null) continue;
+              const next = dualCtHomeyEnergyKwh(values[key]! * 1000);
+              if (typeof shown !== 'number' || !Number.isFinite(shown) || shown < 0) {
+                await this.fail('projection_failed'); return;
+              }
+              if (shown > next + 1e-9) {
+                await this.fail('checkpoint_rollback'); return;
+              }
+              if (key === id && shown >= next) unchanged = true;
+            }
+            if (!unchanged) await this.port.setCapabilityValue(id, dualCtHomeyEnergyKwh(values[id]! * 1000));
           } else if (view.host) {
             try {
               await this.port.setCapabilityValue(LINKED_GRID_CAPABILITY, values[id]);
