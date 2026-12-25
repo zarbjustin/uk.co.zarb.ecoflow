@@ -401,12 +401,16 @@ test('direct loss, linked export and zero, stale expiry and direct return preser
   const checkpoint = { ...h.saved() }; const writes = h.storeWrites();
   sample = { host: 'ES21HOUSE0001', watts: -400, receivedAt: 6999, until: 11999 };
   h.now(6999); await h.adapter.refresh(); assert.equal(h.adapter.currentPower(), 3600);
+  assert.equal(h.adapter.publishedSource(6999), 'direct');
   h.now(7000); await h.adapter.refresh();
+  assert.equal(h.adapter.publishedSource(7000), 'linked');
+  assert.equal(h.adapter.publishedSource(11999), null);
   assert.equal(h.available(), true); assert.equal(h.caps.get(id), -400); assert.equal(h.caps.get('measure_power'), null);
   assert.throws(() => h.adapter.currentPower()); assert.equal(h.adapter.currentPowerObservation(7000), null);
   h.now(11999); await h.adapter.refresh(); assert.equal(h.available(), false); assert.equal(h.caps.get(id), null);
   sample = { host: 'ES21HOUSE0001', watts: 0, receivedAt: 12000, until: 17000 };
-  h.now(12000); await h.adapter.refresh(); assert.equal(h.caps.get(id), 0); assert.equal(h.available(), true);
+  h.now(12000); await h.adapter.refresh();
+  assert.equal(h.adapter.publishedSource(12000), 'linked'); assert.equal(h.caps.get(id), 0); assert.equal(h.available(), true);
   assert.deepEqual(h.saved(), checkpoint); assert.equal(h.storeWrites(), writes);
   await h.sample(13000, 0);
   assert.equal(h.caps.get(id), null); assert.equal(h.adapter.currentPower(), 0);

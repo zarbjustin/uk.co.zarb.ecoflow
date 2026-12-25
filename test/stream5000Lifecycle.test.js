@@ -3508,3 +3508,73 @@ test('replacing the local monitor retires pending votes and needs new cloud powe
   d.localSession.onRouteChange();
   assert.equal(d.systemAlertCurrent('disagreement', {}, h.events[0].state), false);
 });
+
+test('aggregate restores a rejected startup total without a battery report', async t => {
+  let attempts = 0;
+  const cap = 'meter_power.charged';
+  const {device} = await harness(classes.Stream5000UnitDevice, {chargedWh:1250, dischargedWh:500}, undefined, {}, d => {
+    const write = d.setCapabilityValue.bind(d);
+    d.setCapabilityValue = async (key,value) => {
+      if (key === cap && ++attempts === 1) throw Error('SDK not ready');
+      return write(key,value);
+    };
+  });
+  t.after(() => device.onUninit());
+  assert.equal(attempts,1);
+  assert.equal(device.values['meter_power.discharged'],0.5);
+  await device.queueReadingExpiry();
+  assert.equal(device.values[cap],1.25);
+  assert.equal(device.values.measure_power,null);
+  assert.equal(device.getAvailable(),false);
+  await device.queueReadingExpiry();
+  assert.equal(attempts,2);
+  assert.equal(device.energyProjectionFailures,1);
+});
+
+test('a newer Homey battery floor appearing after initial restore cannot be lowered by a later packet', async t => {
+  let now=100000;
+  t.mock.method(Date,'now',()=>now);
+  const {device} = await harness(classes.Stream5000UnitDevice, {chargedWh:1250,dischargedWh:500});
+  await device.queueTelemetry({measure_power:300},now,true);
+  device.values['meter_power.charged']=1.5;
+  await device.queueReadingExpiry();
+  now += 60000;
+  await device.queueTelemetry({measure_power:300},now,true);
+  assert.equal(device.values['meter_power.charged'],1.5,'no fill across the correction');
+  assert.equal(device.ignoredEnergyGaps,1);
+  now += 60000;
+  await device.queueTelemetry({measure_power:300},now,true);
+  assert.equal(device.values['meter_power.charged'],1.505);
+  await device.onUninit();
+  assert.equal(device.store.chargedWh,1505);
+  assert.equal(device.store.dischargedWh,500);
+});
+
+test('settings read is cached and follows a verified main across relink, expiry and account changes', async t => {
+  let now=100000, requests=0;
+  t.mock.method(Date,'now',()=>now);
+  const main='ES21TEST1111',member='ES21TEST2222';
+  const api={epoch:1, read:async()=>{requests++;throw Error('unexpected remote action');}};
+  const units=[];
+  const u=await overviewHarness(classes.Stream5000PhysicalUnitDevice,main,api,units);
+  units.push(u.device);
+  const b=await overviewHarness(classes.Stream5000UnitDevice,member,api,units);
+  t.after(async()=>{await b.device.onUninit();await u.device.onUninit();});
+  const limit=n=>frame(group(10,Buffer.concat([varint(8),varint(n),varint(16),varint(5000)])));
+  await u.emit(limit(1200)); await b.emit(limit(77));
+  b.device.available=u.device.available=true;
+  const read=()=>b.device.settingsEvidence(now)?.configuration?.values.maxGridOutputW?.value;
+  assert.equal(read(),undefined);
+  api.report={main,fields:{systemSoc:{value:0,receivedAt:now}}};
+  assert.equal(read(),1200);
+  assert.equal(b.device.settingsEvidence(now).anchor,member);
+  api.report.main=member;
+  assert.equal(read(),77);
+  api.epoch++;
+  assert.equal(read(),undefined);
+  api.report.main=main;
+  assert.equal(read(),undefined);
+  now+=30000;
+  assert.equal(b.device.settingsEvidence(now),undefined);
+  assert.equal(requests,0);
+});

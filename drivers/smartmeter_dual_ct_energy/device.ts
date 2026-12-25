@@ -113,6 +113,10 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     return this.advice.compare(args, this.meterView(now).direct, now, kind);
   }
 
+  settingsMeterSource(now: number) {
+    return this.getAvailable() ? this.adapter?.publishedSource(now) : null;
+  }
+
   private meterView(now: number): View {
     if (!this.getAvailable() || !this.meterSourceCurrent?.() || this.gridNotificationAnchorPending
       || this.getStoreValue('dualCtEnergyConsent') !== 1 || this.credentialRevision !== dualCtCredentialsRevision(this.homey)) return {};

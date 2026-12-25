@@ -807,3 +807,26 @@ test('optional health address is one shot, needs the exact pin and a matching me
  await assert.rejects(s.healthSample(signal,address),/scope/);
  assert.equal(calls,1);
 });
+
+test('settings firmware is from a prior health check only, stops at role, time or account boundary',async t=>{
+ const rig=localRig(t),s=rig.make(rig.member);
+ const local=require('../.homeybuild/lib/stream5000LocalComparison');
+ let checks=0;
+ t.mock.method(local,'readLocalHealth',async()=>{
+   checks++;
+   return {groupKey:'linked',summary:{firmware:'1.2.3.4'}};
+ });
+ s.resume();await rig.step(0);
+ const time=Date.now();
+ assert.equal(s.cachedFirmware(rig.main,time),undefined);
+ await s.healthSample(new AbortController().signal,'');
+ assert.equal(s.cachedFirmware(rig.main,time),'1.2.3.4');
+ assert.equal(s.cachedFirmware(rig.member,time),undefined);
+ assert.equal(s.cachedFirmware(rig.main,time-1),undefined);
+ assert.equal(s.cachedFirmware(rig.main,time+300000),undefined);
+ s.device.homey.settings.get=()=> 'changed';
+ assert.equal(s.cachedFirmware(rig.main,time),undefined);
+ s.stop();
+ assert.equal(s.cachedFirmware(rig.main,time),undefined);
+ assert.equal(checks,1);
+});

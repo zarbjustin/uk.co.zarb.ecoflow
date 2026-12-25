@@ -1,4 +1,7 @@
 import { receiptSummary } from './receiptSummary';
+import {
+  counterVisibility, displayName, projectSystems, type SettingsInventory,
+} from './settingsSystems';
 
 // Owner-facing projection. No discovery, transport, raw identifiers or account settings.
 const ids = [
@@ -10,6 +13,11 @@ const ids = [
 export function settingsOverview(homey: any) {
   const version = homey.manifest?.version ?? homey.app?.manifest?.version;
   let partial = false;
+  const incomplete = () => {
+    partial = true;
+  };
+  const inventory: SettingsInventory = [];
+  const now = Date.now();
   const devices: Record<string, unknown>[] = [];
   for (const driver of ids) {
     try {
@@ -19,12 +27,27 @@ export function settingsOverview(homey: any) {
       for (const device of rows.slice(0, 64)) {
         const row: Record<string, unknown> = { driver };
         devices.push(row);
+        inventory.push({ device, row });
+        try {
+          const counters = counterVisibility(driver, device, incomplete);
+          if (counters) {
+            row.counters = counters;
+            const label = displayName(device);
+            if (label) row.label = label;
+          }
+        } catch {
+          partial = true;
+        }
         try {
           const available = device.getAvailable();
           row.available = typeof available === 'boolean' ? available : null;
           if (driver === 'smartmeter' || driver === 'smartmeter_dual_ct_energy') {
             const role = device.getSetting('property_meter_role');
             row.role = ['included', 'not_included'].includes(role) ? role : 'unreviewed';
+          }
+          if (driver === 'smartmeter_dual_ct_energy' && available === true) {
+            const source = device.settingsMeterSource?.(now);
+            if (source === 'direct' || source === 'linked') row.source = source;
           }
           if (driver === 'stream_5000_system') {
             const flag = (key: string) => {
@@ -47,6 +70,7 @@ export function settingsOverview(homey: any) {
       partial = true;
     }
   }
+  projectSystems(inventory, now, incomplete);
   return {
     version: typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : null,
     devices,

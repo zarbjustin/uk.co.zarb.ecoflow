@@ -4,6 +4,7 @@ import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevi
 import { METER_DETAIL_FRESH_MS, METER_FRESH_MS, SmartMeterTelemetry } from '../../lib/smartMeterTelemetry';
 import { accumulateEnergy, splitGridPower } from '../../lib/smartMeterMapping';
 import { toFiniteNumber } from '../../lib/quota';
+import { needsCounterRecovery } from '../../lib/energyIntegration';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { migrateReadingTitle } from '../../lib/streamReadingScopes';
 
@@ -152,7 +153,7 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     await this.ensureCapabilities(SmartMeterDevice.LIVE_POWER_CAPS);
     await this.removeCapabilities(SmartMeterDevice.LEGACY_LIVE_POWER_CAPS);
     if (!this.accountingReadOnly) {
-      await this.projectEnergyCapabilities();
+      await this.projectEnergyCapabilities('startup');
     }
     await this.applyMeterSourceTitle();
     this.detailTimer = this.homey.setInterval(() => {
@@ -171,6 +172,7 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
           && (this.lastLoadAt <= 0 || Date.now() < this.lastLoadAt || Date.now() - this.lastLoadAt > METER_DETAIL_FRESH_MS)) {
           await this.setCapabilityValue('measure_power.home_load', null).catch(() => {});
         }
+        if (!this.accountingReadOnly && !this.isShuttingDown()) await this.projectEnergyCapabilities('retry');
       }).finally(() => {
         this.detailPending = false;
       }).catch((e) => this.error('meter freshness', e));
@@ -237,9 +239,15 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     }
   }
 
-  private async projectEnergyCapabilities(): Promise<void> {
-    for (const [cap, wh] of [['meter_power.imported', this.importWh], ['meter_power.exported', this.exportWh]] as const) {
+  private async projectEnergyCapabilities(phase: 'startup' | 'retry' | 'sample' = 'sample'): Promise<void> {
+    for (const [cap, wh, key] of [
+      ['meter_power.imported', this.importWh, 'importWh'],
+      ['meter_power.exported', this.exportWh, 'exportWh'],
+    ] as const) {
+      if (this.isShuttingDown()) return;
       const current = this.getCapabilityValue(cap);
+      if (phase === 'startup' && current === Math.round(wh) / 1000) continue;
+      if (phase === 'retry' && !needsCounterRecovery(current, wh, wh === 0 && this.getStoreValue(key) === 0)) continue;
       if (typeof current === 'number' && Number.isFinite(current) && current >= wh / 1000) continue;
       await this.setCapabilityValue(cap, wh / 1000).catch(() => {
         this.projectionFailures = Math.min(65535, this.projectionFailures + 1);

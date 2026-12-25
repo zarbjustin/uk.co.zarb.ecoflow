@@ -1,4 +1,9 @@
 {
+  "2.16.1": {
+    "en": "Check each Home Battery’s settings, reading sources and available energy counters in System overview. Recover saved totals after a missed startup update.",
+    "nl": "Bekijk de instellingen, meetbronnen en beschikbare energietellers per thuisbatterij in het systeemoverzicht. Opgeslagen totalen worden na een gemiste update bij het opstarten hersteld.",
+    "de": "Prüfen Sie Einstellungen, Messquellen und verfügbare Energiezähler je Heimspeicher in der Systemübersicht. Gespeicherte Zählerstände werden nach einer verpassten Aktualisierung beim Start wiederhergestellt."
+  },
   "2.16.0": {
     "en": "See when local battery readings recover and why a Dual CT reading is missing. Power comparisons and Flow alerts handle changes of the main unit more reliably.",
     "nl": "Bekijk wanneer lokale accumetingen herstellen en waarom een Dual CT-meting ontbreekt. Vermogensvergelijkingen en Flow-meldingen gaan beter om met een wisseling van de hoofdeenheid.",

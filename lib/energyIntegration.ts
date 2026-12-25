@@ -23,6 +23,18 @@ export function batteryEnergyMode(hasCounters: boolean, countersAvailable: boole
   return 'integrate';
 }
 
+/**
+ * Retry only a known cumulative floor on an existing maintenance tick. Homey
+ * can round to whole Wh. Never replace a newer tile, treat a malformed value
+ * as a gap or turn default zero into evidence of a measured zero.
+ */
+export function needsCounterRecovery(tileKWh: unknown, totalWh: number, knownZero: boolean): boolean {
+  if (!Number.isFinite(totalWh) || totalWh < 0 || (totalWh === 0 && !knownZero)) return false;
+  if (tileKWh == null) return true;
+  return typeof tileKWh === 'number' && tileKWh >= 0 && tileKWh < totalWh / 1000
+    && tileKWh !== Math.round(totalWh) / 1000;
+}
+
 function validInterval(powerW: number, dtMs: number): boolean {
   return Number.isFinite(powerW) && Number.isFinite(dtMs) && dtMs > 0 && dtMs <= MAX_GAP_MS;
 }

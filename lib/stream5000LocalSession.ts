@@ -101,6 +101,7 @@ export class LocalSession {
   private verifying?: AbortController;
   private comparing?: AbortController;
   private liveMain?: string;
+  private healthFirmware?: { version: string; main: string; at: number; revision: string };
 
   private readonly device: Owner;
   private readonly owner = Symbol('local-monitor');
@@ -112,6 +113,7 @@ export class LocalSession {
   stop() {
     this.comparing?.abort();
     this.liveMain = undefined;
+    this.healthFirmware = undefined;
     this.verifying?.abort();
     this.monitor?.stop();
     this.monitor = undefined;
@@ -280,6 +282,7 @@ export class LocalSession {
         this.timer = undefined;
       });
     this.liveMain = main;
+    this.healthFirmware = undefined;
     this.monitor = monitor;
     this.onRouteChange?.();
     const tick = () => {
@@ -402,11 +405,27 @@ export class LocalSession {
     };
   }
 
+  /** Only reuse the last explicit health check on the same main and account. */
+  cachedFirmware(main: string, now: number) {
+    const saved = this.healthFirmware;
+    if (saved && saved.main === main && now >= saved.at && now - saved.at < 300000
+      && (!this.liveMain || this.liveMain === main)
+      && saved.revision === appAuthCredentialsRevision(this.device.homey)) return saved.version;
+    return undefined;
+  }
+
   async healthSample(signal: AbortSignal, host: unknown) {
     if (typeof host !== 'string' || /\.(?:0|255)$/.test(host)) throw Error('invalid');
-    const { result, current } = await this.explicitRead(signal,
+    this.healthFirmware = undefined;
+    const { result, current, serial } = await this.explicitRead(signal,
       (address, sn, active, port, accepts) => readLocalHealth(address, sn, active, undefined, port, accepts), host);
     if (!current() || signal.aborted) throw Error('scope');
+    const version = result.summary.firmware;
+    if (typeof version === 'string') {
+      this.healthFirmware = {
+        version, main: serial, at: Date.now(), revision: appAuthCredentialsRevision(this.device.homey),
+      };
+    }
     return result.summary;
   }
 

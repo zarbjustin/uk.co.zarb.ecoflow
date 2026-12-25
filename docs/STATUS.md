@@ -1,5 +1,17 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 25 December 2026 — 2.16.1 System overview and counter recovery ready for local review
+
+- Combined uncommitted worktree `candidate/stream-216-startup`, based on 2.16.0 at `78e8f3a`. Locate with `git worktree list`. Read `docs/STREAM_216_1_OVERVIEW_REVIEW.md` and `docs/STREAM_216_STARTUP_REVIEW.md` there. The canonical checkout retains its unrelated work.
+- The existing private settings check now shows per-battery configuration, enabled task windows, reading sources, counter visibility and passive Dual CT source. See `lib/settingsSystems.ts`, `lib/settingsOverview.ts`, `settings/systems.js` and the corresponding lifecycle tests. No additional network request or write is needed to view the snapshot.
+- Local validation passed all 2,605 tests, verified app validation, package comparison, audit and release boundary checks. Lint has five existing warnings. Synthetic UI checks covered three languages and both themes. The next step is owner review. No source commit, push, CI, installation, publication, control or settings change for this patch. The 2.16.0 soak is untouched. The simultaneous startup gap and candidate hardware checks remain open.
+
+## 25 December 2026 — Startup counter recovery under review
+
+- Separate uncommitted worktree `candidate/stream-216-startup` based on 2.16.0 at `78e8f3a`. Locate it with `git worktree list` and read `docs/STREAM_216_STARTUP_REVIEW.md` there. The running 2.16.0 soak is unchanged and cannot qualify the patch.
+- Two 40-poll startup series each had a gap at the third read and a complete return at the fourth. No decreases observed. The shared cause is unresolved. Keep both failures visible. Use the private collector with the new pre-serialisation adapter on the next separately approved update.
+- Existing timers now retry missing saved totals for the original Smart Meter, microinverter and STREAM 5000 Home Battery. Protect newer battery totals, break the interval at a correction and avoid rewriting matching rounded values on startup. Eleven additional tests, 2,592 passing in all. Lint has five existing warnings and no errors. Verified validation and release boundary checks passed. No CI, deployment, channel, settings or hardware changes for this patch.
+
 ## 25 December 2026 — 2.16.0 cumulative Development candidate
 
 This branch contains the cumulative source for 2.12.0 through 2.16.0 on top of 2.11.0. Read [the 2.16.0 review](STREAM_216_RELIABILITY_REVIEW.md) for the sprint scope and validation plan. The manifest changes only the version relative to the 2.15.0 snapshot. Treat earlier local worktree instructions as historical.

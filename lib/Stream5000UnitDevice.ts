@@ -39,7 +39,9 @@ import { selectedSolar } from './stream5000Comparison';
 import { STREAM_5000_UNIT_DRIVER_IDS, stream5000ModelFromSn } from './stream5000Models';
 import { hasOtherAppAuthDevices } from './appAuthConsumers';
 import { stream5000PhysicalCapabilityValues } from './stream5000Roles';
-import { EnergyAccountingDiagnostic, integrateTimedSignedPower, MAX_GAP_MS } from './energyIntegration';
+import {
+  EnergyAccountingDiagnostic, integrateTimedSignedPower, MAX_GAP_MS, needsCounterRecovery,
+} from './energyIntegration';
 import { EnergyCheckpoint } from './EnergyCheckpoint';
 import { Stream5000CapabilityCandidates } from './stream5000Capabilities';
 import { Stream5000TimeObserver } from './stream5000TimeObserver';
@@ -1382,6 +1384,32 @@ export class Stream5000UnitDevice extends Homey.Device {
     return this.configurationTracker?.snapshot(now, epoch, receipt);
   }
 
+  /** Private join keys. Only settingsOverview may project this cached evidence.
+   * Never invoke verifiedSystemSettings here, since that would fetch a quota. */
+  settingsEvidence(now: number) {
+    if (this.isStopped() || !this.getAvailable() || this.subscriptionState !== 'active'
+      || !this.subscribedSn || this.subscribedSn !== this.getData().sn) return undefined;
+    const anchor = this.subscribedSn;
+    const app = getApp(this.homey);
+    const epoch = app?.stream5000OverviewEpoch?.();
+    if (!Number.isSafeInteger(epoch)) return undefined;
+    if (!this.isEnergyAggregate()) {
+      const cloud = freshMain(app?.latestStream5000Report?.(anchor), now);
+      const solar = selectedSolar(this.homey, anchor, now);
+      if (cloud && solar && solar.main !== cloud) return undefined;
+      const main = cloud ?? solar?.main;
+      return main ? { main, anchor } : undefined;
+    }
+    const main = this.energyReporter(now);
+    if (!main || epoch === undefined) return undefined;
+    return {
+      main,
+      anchor,
+      configuration: this.mainSettings(main, epoch, now),
+      firmware: this.localSession?.cachedFirmware(main, now),
+    };
+  }
+
   private async verifiedSystemSettings() {
     const app = getApp(this.homey);
     const epoch = app?.stream5000OverviewEpoch?.();
@@ -1561,15 +1589,28 @@ export class Stream5000UnitDevice extends Homey.Device {
     await this.projectEnergyCapabilities();
   }
 
-  private async projectEnergyCapabilities(): Promise<void> {
+  private async projectEnergyCapabilities(recovery = false): Promise<void> {
     if (this.energyReadOnly) return;
-    for (const [capability, kWh] of [
-      ['meter_power.charged', this.chargedWh / 1000],
-      ['meter_power.discharged', this.dischargedWh / 1000],
+    for (const [capability, key] of [
+      ['meter_power.charged', 'chargedWh'],
+      ['meter_power.discharged', 'dischargedWh'],
     ] as const) {
+      if (this.isStopped()) return;
       if (!this.hasCapability(capability)) continue;
+      const wh = this[key];
+      const kWh = wh / 1000;
       const projected = this.getCapabilityValue(capability);
-      if (projected === kWh || projected === Math.round(kWh * 1000) / 1000) continue;
+      if (matchesEnergyTile(projected, wh)) continue;
+      // A higher same-device tile can arrive after the initial store read.
+      // Retain that floor and discard the interval crossing the correction.
+      if (typeof projected === 'number' && projected > kWh && Number.isFinite(projected * 1000)) {
+        this[key] = projected * 1000;
+        if (this.lastEnergySampleAt > 0) this.ignoredEnergyGaps += 1;
+        this.lastEnergySampleAt = 0;
+        this.energyCheckpoint?.mark();
+        continue;
+      }
+      if (recovery && !needsCounterRecovery(projected, wh, wh === 0 && this.getStoreValue(key) === 0)) continue;
       try {
         // eslint-disable-next-line no-await-in-loop
         await this.setCapabilityValue(capability, kWh);
@@ -1684,6 +1725,9 @@ export class Stream5000UnitDevice extends Homey.Device {
         }
       }
       await this.updateBatteryPresentation();
+      if (this.isEnergyAggregate() && !this.isStopped() && generation === this.deliveryGeneration) {
+        await this.projectEnergyCapabilities(true);
+      }
     };
     return this.queueWork('expiry', expire);
   }

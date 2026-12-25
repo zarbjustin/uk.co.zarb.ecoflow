@@ -338,3 +338,54 @@ test('micro overnight silence and a partial dawn report never contribute generat
   now += 60000; await sample(device, now);
   assert.equal(device.values.meter_power, 1.02);
 });
+
+test('sleeping microinverter recovers a rejected counter without a PV packet', async t => {
+  const {device, timers} = harness({generatedWh:1250}, {});
+  t.after(() => device.onUninit());
+  const set = device.setCapabilityValue.bind(device);
+  let calls = 0;
+  device.setCapabilityValue = async (k, v) => {
+    if (k === 'meter_power' && ++calls === 1) throw Error('SDK not ready');
+    return set(k,v);
+  };
+  await device.onInit();
+  assert.equal(calls,1);
+  const tick = [...timers.values()][0];
+  tick(); await device.applyChain;
+  assert.equal(device.values.meter_power,1.25);
+  assert.equal(device.values.measure_power,null);
+  assert.equal(device.lastTs,0);
+  await new Promise(resolve => setImmediate(resolve));
+  tick(); await device.applyChain;
+  assert.equal(calls,2);
+});
+
+test('microinverter watchdog leaves changed ownership and unfamiliar records untouched', async t => {
+  const {device} = harness({generatedWh:1250}, {});
+  t.after(() => device.onUninit());
+  await device.onInit();
+  device.values.meter_power = null;
+  device.store.microEnergyState = {version:1, sourceSn:'ANOTHERDEVICE', generatedWh:500};
+  await device.expireLiveReadings();
+  assert.equal(device.values.meter_power, null);
+  device.store.microEnergyState = {version:1, sourceSn:source, generatedWh:1250};
+  device.store.generatedWh = {version:2, total:700};
+  await device.expireLiveReadings();
+  assert.equal(device.values.meter_power, null);
+  device.store.generatedWh = 1250;
+  device.data = {sn:'ANOTHERDEVICE'};
+  await device.expireLiveReadings();
+  assert.equal(device.values.meter_power, null);
+  device.data = {sn:source};
+  await device.expireLiveReadings();
+  assert.equal(device.values.meter_power, 1.25);
+});
+
+test('microinverter startup avoids rewriting a matching rounded tile', async t => {
+  const {device} = harness({generatedWh:1250.2}, {meter_power:1.25});
+  t.after(() => device.onUninit());
+  await device.onInit();
+  await device.expireLiveReadings();
+  assert.equal(device.writes.filter(w => w.k === 'meter_power').length,0);
+  assert.equal(device.generatedWh,1250.2);
+});

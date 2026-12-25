@@ -2,7 +2,7 @@
 
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { perPvWatts } from '../../lib/streamMapping';
-import { integratePositivePower } from '../../lib/energyIntegration';
+import { integratePositivePower, needsCounterRecovery } from '../../lib/energyIntegration';
 import { toFiniteNumber } from '../../lib/quota';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
@@ -90,7 +90,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       await this.startLiveReadings(StreamMicroDevice.LIVE_POWER_CAPS);
       if (this.energyKnown) {
         this.energyCheckpoint.mark();
-        await this.projectEnergy();
+        if (projection !== Math.round(this.generatedWh) / 1000) await this.projectEnergy();
       }
     });
   }
@@ -155,10 +155,22 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       } else {
         // A sparse update is not a new total. Keep the last complete receipt's
         // original deadline; never refresh it or use it for missing energy intervals.
-        await this.expireLiveReadings();
+        await super.expireLiveReadings();
       }
       if (!this.energyReadOnly && this.energyKnown) await this.projectEnergy();
     }
+  }
+
+  protected async expireLiveReadings(): Promise<void> {
+    await super.expireLiveReadings();
+    // A sleeping inverter may not send another PV report until morning.
+    if (this.isShuttingDown() || this.energyReadOnly || !this.energyKnown
+      || sourceSn(this.getData().sn) !== this.energySourceSn) return;
+    const state = this.getStoreValue('microEnergyState');
+    const mirror = this.getStoreValue('generatedWh');
+    if ((state != null && (state.version !== 1 || sourceSn(state.sourceSn) !== this.energySourceSn))
+      || (mirror != null && typeof mirror === 'object')) return;
+    if (needsCounterRecovery(this.getCapabilityValue('meter_power'), this.generatedWh, true)) await this.projectEnergy();
   }
 
   protected async onTeardown(): Promise<void> {

@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
+  needsCounterRecovery,
   integrateSignedPower,
   integrateTimedSignedPower,
   integratePositivePower,
@@ -129,4 +130,19 @@ test('48 synthetic hours of alternating import, export and idle preserve units a
   }
   assert.deepStrictEqual(state,{posWh:9615,negWh:4827,lastSampleAt:172801000});
   assert.equal(solar,9650);
+});
+
+test('counter recovery respects whole Wh rounding, higher tiles and explicit zero only', () => {
+  for (const missing of [undefined, null]) {
+    assert.equal(needsCounterRecovery(missing, 0, false), false);
+    assert.equal(needsCounterRecovery(missing, 0, true), true);
+    assert.equal(needsCounterRecovery(missing, 1250.2, false), true);
+  }
+  assert.equal(needsCounterRecovery(1.249, 1250.2, false), true);
+  for (const shown of [1.25, 1.2502, 1.251, 2, NaN, Infinity, -Infinity, -1, '1', false]) {
+    assert.equal(needsCounterRecovery(shown, 1250.2, false), false);
+  }
+  for (const broken of [NaN, Infinity, -1, '0', undefined]) {
+    assert.equal(needsCounterRecovery(null, broken, true), false);
+  }
 });

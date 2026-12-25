@@ -28,3 +28,22 @@ h3 {font-size:15px}
 
 .control-checks dt{font-weight:600;margin-top:12px}
 .control-checks dd{margin:3px 0 0;line-height:1.45;overflow-wrap:anywhere}
+
+.system-title {margin:18px 0 8px;font-size:16px}
+.system-card {margin:10px 0 0;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--back)}
+.system-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px;margin-bottom:5px}
+.system-heading div {min-width:0;flex:1 1 115px}
+.system-heading h3 {font-size:16px;margin:0;line-height:1.35}
+.system-heading small {color:var(--muted);font-size:12px;display:block;margin-bottom:2px}
+.system-state {border-radius:8px;background:var(--surface);color:var(--muted);font-size:13px;padding:4px 8px;font-weight:600}
+.system-state.is-ready {background:var(--soft);color:var(--accent)}
+.system-card .overview-line {flex-wrap:wrap;align-items:center;row-gap:2px}
+.system-card .overview-line > * {max-width:100%;overflow-wrap:break-word}
+.system-card .overview-line strong {margin-left:auto;max-width:65%}
+.system-card summary {font-size:14px;color:var(--accent);min-height:24px;padding:8px 0 4px}
+.system-card h4 {font-size:14px;margin:12px 0 0}
+.system-group {margin:0;border-bottom:1px solid var(--line)}
+.system-group:last-child {border-bottom:0}
+.system-group[open] {padding-bottom:8px}
+.system-group .overview-line {border:0;padding:5px 0}
+.system-card .help {font-size:13px}

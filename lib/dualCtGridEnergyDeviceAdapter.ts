@@ -452,6 +452,15 @@ export class DualCtGridEnergyDeviceAdapter {
     };
   }
 
+  /** Snapshot of the displayed reading. Do not re-read the relay or renew a lease. */
+  publishedSource(now: number) {
+    if (this.hasFreshDirectProjection(now)) return 'direct';
+    const sample = this.publishedPower;
+    return this.current(this.generation) && this.status === 'linked_grid_display'
+      && !this.clearPending && !this.powerClear && sample && sample.host !== null
+      && now >= sample.at && now < sample.until ? 'linked' : null;
+  }
+
   /** Support reads only the published receipt. Rechecking session authority here can retire a session. */
   hasFreshDirectProjection(now = Date.now()): boolean {
     const published = this.publishedPower;

@@ -208,3 +208,78 @@ test('paired low-power explanation clears on fallback and on a stale refresh',as
   assert.ok(!(await p.textContent('#localRows')).includes(labels.lowOpposite));
   assert.ok((await p.textContent('#localRows')).includes(labels.fallback));
 });
+
+function systemSnapshot() {
+  const totals = {expected:2,present:2};
+  const field = (source, ageSec) => ({source,ageSec});
+  const task = {startMinute:1390,endMinute:370,chargeW:500};
+  const house = {...system,label:'House',link:'member',model:'STREAM 5000',firmware:'1.2.3.4',
+    counters:totals,monitors:[{model:'STREAM 5000',role:'main'},{model:'STREAM 5000',role:'member'}],
+    config:{settings:{mode:'custom',lower:0,upper:90,reserve:false,level:0,input:5000,output:800,tasks:[task]},oldestSec:91},
+    widget:{status:'ready',fields:{systemBatteryW:field('local',2),systemSoc:field('local',4),
+      systemGridW:field('app',1),systemLoadW:field('cloud',10),systemPvW:field('solar',0)}}};
+  const office = {driver:'stream',label:'Office',link:'main',available:true,counters:totals,
+    config:{settings:{mode:'self_powered',lower:3,upper:100}},widget:{fields:{systemBatteryW:field('cloud',2)}}};
+  return {version:'2.16.1',partial:false,devices:[house,office,
+    {driver:'smartmeter_dual_ct_energy',source:'direct',available:true,counters:totals,role:'included'},
+    {driver:'stream_5000_solar',available:true,counters:{expected:1,present:1}},
+    {driver:'stream_micro',available:false,counters:{expected:1,present:1}}]};
+}
+
+test('system cards keep main and original settings apart in mobile layouts and use one cached request',async t=>{
+  const b=await chromium.launch(); t.after(()=>b.close());
+  for(const lang of ['en','nl','de']) for(const theme of ['light','dark']) {
+    const p=await open(b,lang,320,theme);
+    const dict=require('../locales/'+lang+'.json');
+    const labels=dict.systems_panel;
+    assert.deepEqual(Object.keys(labels).sort(), Object.keys(require('../locales/en.json').systems_panel).sort());
+    await p.evaluate(snapshot=>{window.reply=snapshot;},systemSnapshot());
+    await p.click('#checkOverview');
+    const cards=p.locator('#systemRows article');
+    assert.equal(await cards.count(),2);
+    assert.match(await p.innerText('#overviewRows'),/8 \/ 8/);
+    await p.locator('#systemRows details').evaluateAll(nodes=>nodes.forEach(n=>{n.open=true;}));
+    const first=await cards.first().innerText();
+    for(const label of ['House','1.2.3.4','0%','800 W','23:10 – 06:10','500 W',
+      labels.member,labels.fallbackShort,labels.solarTile,dict.overview.local,dict.overview.pilot_disabled]) {
+      assert.ok(first.includes(label),label);
+    }
+    assert.doesNotMatch(await cards.last().innerText(),/1\.2\.3\.4|800 W|23:10|500 W/);
+    assert.ok((await p.innerText('#systemRows')).includes(labels.direct));
+    assert.doesNotMatch(await p.innerText('#systemRows'),/systems_panel\.|overview\.|undefined|null/);
+    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+    assert.deepEqual(await p.evaluate(()=>events),[['GET','/settings-overview',null]]);
+    await p.close();
+  }
+});
+
+test('overview distinguishes missing counters and schedules from zero and clears obsolete details',async t=>{
+  const b=await chromium.launch(); t.after(()=>b.close());
+  const p=await open(b);
+  const snapshot=systemSnapshot();
+  const [d]=snapshot.devices;
+  d.label='<img src=x onerror="alert(1)">';
+  d.counters={expected:2,present:1};
+  delete d.config.settings.tasks;
+  d.config.expired=true;
+  await p.evaluate(value=>{window.reply=value;},snapshot);
+  await p.click('#checkOverview');
+  assert.equal(await p.locator('#systemRows img').count(),0);
+  assert.match(await p.innerText('#overviewRows'),/7 \/ 8/);
+  assert.match(await p.innerText('#overviewRows'),/missing/);
+  const first=p.locator('#systemRows article details').first();
+  await first.locator('summary').click();
+  assert.match(await first.innerText(),/out of date/);
+  assert.match(await first.innerText(),/Enabled schedules\s+Unknown/);
+  d.config.settings.tasks=[];
+  await p.evaluate(value=>{window.reply=value;},snapshot);
+  await p.click('#checkOverview');
+  await first.locator('summary').click();
+  assert.match(await first.innerText(),/Enabled schedules\s+0/);
+  await p.evaluate(()=>{window.reply={version:'2.16.1',partial:true,devices:[]};});
+  await p.click('#checkOverview');
+  assert.doesNotMatch(await p.textContent('#systemRows'),/1\.2\.3\.4|800 W|23:10|500 W|Office/);
+  await p.evaluate(()=>dispatchEvent(new Event('pagehide')));
+  assert.equal(await p.textContent('#systemRows'),'');
+  assert.ok((await p.evaluate(()=>events)).every(([verb])=>verb==='GET'));
+});

@@ -388,3 +388,46 @@ test('grid recheck uses current applied grid watts including zero, never a load 
   now+=91000;
   assert.throws(()=>d.verifiedGridWatts());
 });
+
+test('original meter restores a failed startup projection without a power report', async t => {
+  const meter = new TestMeter();
+  t.after(() => meter.onUninit());
+  Object.assign(meter.store, { importWh: 1250, exportWh: 500 });
+  const cap = 'meter_power.imported';
+  const set = meter.setCapabilityValue.bind(meter);
+  let calls = 0;
+  meter.setCapabilityValue = async (id, value) => {
+    if (id === cap && ++calls === 1) throw Error('SDK not ready');
+    return set(id, value);
+  };
+  await meter.onReady();
+  const tick = [...meter.timers.values()][0];
+  assert.equal(calls, 1);
+  assert.equal(meter.getCapabilityValue('meter_power.exported'), 0.5);
+  tick(); await meter.applyChain;
+  assert.equal(meter.getCapabilityValue(cap), 1.25);
+  assert.equal(meter.getCapabilityValue('measure_power'), null);
+  assert.equal(meter.lastTs, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  tick(); await meter.applyChain;
+  assert.equal(calls, 2);
+  assert.equal(meter.getMeterDiagnostics().projectionFailures, 1);
+});
+
+test('original meter startup avoids rewriting a matching rounded tile', async t => {
+  const meter = new TestMeter();
+  t.after(() => meter.onUninit());
+  Object.assign(meter.store, { importWh:1250.2, exportWh:500.8 });
+  meter.values.set('meter_power.imported',1.25);
+  meter.values.set('meter_power.exported',0.501);
+  const set = meter.setCapabilityValue.bind(meter);
+  let calls = 0;
+  meter.setCapabilityValue = async (id,value) => {
+    if (id.startsWith('meter_power.')) calls++;
+    return set(id,value);
+  };
+  await meter.onReady();
+  assert.equal(calls,0);
+  assert.equal(meter.importWh,1250.2);
+  assert.equal(meter.exportWh,500.8);
+});

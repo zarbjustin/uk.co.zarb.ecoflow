@@ -6,6 +6,7 @@
     document.querySelectorAll('[data-overview]').forEach(node => { node.textContent = t(node.dataset.overview); });
     const refresh = byId('checkOverview');
     const message = byId('overviewMessage');
+    const panels = byId('systemRows');
     const targets = ['overviewRows', 'localRows', 'energyRows', 'flowRows'].map(byId);
     const flag = v => typeof v === 'boolean' ? t(v ? 'on' : 'off') : t('unknown');
     function add(parent, tag, text, style) {
@@ -38,10 +39,12 @@
       const unknown = devices.filter(d => typeof d.available !== 'boolean').length;
       if (unknown) line(summary, t('unknown'), unknown);
       if (data.partial) add(summary, 'p', t('partial'), 'connection-notice');
+      window.StreamSystems.render({ parent: panels, summary, devices, partial: data.partial,
+        t, translate: key => Homey.__(key), add, line, flag });
       line(energy, t('grid'), meters.length);
       meters.forEach((d,i) => {
         const label = d.driver === 'smartmeter' ? 'Smart Meter' : 'Dual CT';
-        line(energy, label + ' ' + (i+1), t(['included','not_included'].includes(d.role) ? d.role : 'unreviewed'));
+        line(energy, d.label || (label + ' ' + (i+1)), t(['included','not_included'].includes(d.role) ? d.role : 'unreviewed'));
       });
       if (meters.length > 1 && meters.filter(d => d.role !== 'not_included').length > 1) {
         add(energy, 'p', t('overlap'), 'connection-notice');
@@ -51,7 +54,7 @@
       line(energy, t('units'), count('stream_unit','stream_5000_unit','stream_ac5000'));
       if (!systems.length) [local, flows].forEach(box => add(box, 'p', t(data.partial ? 'partial' : 'noSystem'), 'help'));
       systems.forEach((d,i) => {
-        const label = t('system') + ' ' + (i+1);
+        const label = d.label || (t('system') + ' ' + (i+1));
         [local, flows].forEach(box => add(box, 'h3', label));
         line(flows, t('preview'), flag(d.preview));
         line(flows, t('reserve'), flag(d.reserve));
@@ -90,6 +93,7 @@
       targets.slice(1).forEach(box => add(box, 'p', message.textContent, 'help'));
     }
     function reset() {
+      panels.replaceChildren();
       targets.forEach(node => node.replaceChildren());
       byId('appVersion').textContent = '';
     }

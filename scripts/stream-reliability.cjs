@@ -15,7 +15,7 @@ function counterAudit(baseline) {
   const highs = [...baseline];
   const counts = { drops:0, missing:0, missingPolls:0, allMissingPolls:0, longestGapPolls:0 };
   let gap = 0;
-  function observe(values) {
+  function observe(values, readFailed = false) {
     if (values != null && (!Array.isArray(values) || values.length !== 8)) throw Error('counter shape');
     let missing = 0;
     for (let i=0; i<8; i++) {
@@ -26,7 +26,7 @@ function counterAudit(baseline) {
     }
     counts.missing += missing;
     if (missing) counts.missingPolls++;
-    if (missing === 8) counts.allMissingPolls++;
+    if (missing === 8 && !readFailed) counts.allMissingPolls++;
     gap = missing ? gap + 1 : 0;
     counts.longestGapPolls = Math.max(counts.longestGapPolls,gap);
   }
@@ -36,11 +36,16 @@ function counterAudit(baseline) {
 function startup(baseline, polls) {
   if (!Array.isArray(polls) || !polls.length || polls.length > 10000) throw Error('startup');
   const audit = counterAudit(baseline);
-  let last = 0, firstMissing = 0, lastReturnMs = null, returns = 0;
+  let last = 0, firstMissing = 0, lastReturnMs = null, returns = 0, failedReads = 0;
   for (const p of polls) {
     if (!clock(p?.at) || p.at <= last) throw Error('clock');
     last = p.at;
-    audit.observe(p.counters);
+    // A failed API read still breaks continuity. It does not establish that
+    // eight counters disappeared from a successful device response.
+    if (p.readFailed === true && p.counters != null) throw Error('inconsistent read');
+    const failed = p.counters == null;
+    if (failed) failedReads++;
+    audit.observe(p.counters, failed);
     if (!complete(p.counters)) {
       if (!firstMissing) firstMissing = last;
     } else if (firstMissing) {
@@ -50,7 +55,7 @@ function startup(baseline, polls) {
     }
   }
   const { drops, missing } = audit.counts;
-  return { ...audit.counts, returns, lastReturnMs, pending:!!firstMissing,
+  return { ...audit.counts, ...(failedReads ? {failedReads} : {}), returns, lastReturnMs, pending:!!firstMissing,
     status:drops ? 'decrease' : firstMissing ? 'missing' : missing ? 'returned-with-gap' : 'continuous' };
 }
 
