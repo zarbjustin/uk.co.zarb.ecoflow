@@ -2,7 +2,7 @@
 
 import Homey from 'homey';
 import {
-  comparePower, comparisonTags, DirectionAlert, pairIssue,
+  comparePower, comparisonTags, DirectionAlert, pairIssue, receiptDiagnostics,
 } from './stream5000PairDiagnostics';
 import { PowerPreview } from './stream5000Preview';
 import { BatterySimulation } from './stream5000Simulation';
@@ -537,7 +537,32 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   getLocalMonitoring(withExpiry = false) {
-    return this.localSession?.snapshot(withExpiry, this.comparisonResetAt) ?? null;
+    const view = this.localSession?.snapshot(withExpiry, this.comparisonResetAt);
+    return view ? { ...view, powerComparison: this.getPowerComparisonDiagnostics() } : null;
+  }
+
+  getPowerComparisonDiagnostics() {
+    try {
+      return this.powerComparisonSnapshot();
+    } catch {
+      return null; // Diagnostics must never break the existing monitoring view.
+    }
+  }
+
+  private powerComparisonSnapshot() {
+    if (!this.localSession || !this.isEnergyAggregate() || this.isStopped()
+      || this.getSetting(settingKey) !== true) return null;
+    const now = Date.now();
+    const active = this.getAvailable() && this.subscriptionState === 'active' && this.subscribedSn === this.getData().sn;
+    const local = this.localSession.batteryReceipt(now);
+    const cloud = this.input('measure_power', now);
+    const at = this.readingAges.receivedReceiptAt('measure_power') ?? this.readingAges.appliedReceiptAt('measure_power');
+    const reset = local && local.at <= this.comparisonResetAt;
+    const localBlock = reset ? 'reset' : undefined;
+    return receiptDiagnostics(
+      local, cloud ?? (at === null ? undefined : { at, value: NaN }), now,
+      active ? localBlock : 'inactive', cloud ? undefined : 'unapplied',
+    );
   }
 
   async onInit(): Promise<void> {

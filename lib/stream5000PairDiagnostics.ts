@@ -3,20 +3,48 @@ import { localLifetimeMs } from './stream5000Continuity';
 
 type Point = { value: number; at: number };
 
-function usable(point: Point | undefined, now: number, ttl: number): point is Point {
-  return !!point && Number.isSafeInteger(point.at) && point.at > 0 && point.at <= now && now - point.at < ttl
-    && Number.isFinite(point.value) && Math.abs(point.value) <= SYSTEM_POWER_SANITY_MAX_W;
-}
-
 export const pairWindowMs = 5000;
 export const idleBandW = 5;
 
+type Block = 'inactive' | 'reset' | 'unapplied';
+
+function describe(point: Point | undefined, now: number, ttl: number, block?: Block) {
+  if (!point) return { age: null, status: 'missing' };
+  if (!Number.isSafeInteger(now) || !Number.isSafeInteger(point.at) || point.at <= 0) {
+    return { age: null, status: 'clock' };
+  }
+  if (point.at > now) return { age: null, status: 'future' };
+  const age = now - point.at;
+  if (block) return { age, status: block };
+  if (age >= ttl) return { age, status: 'expired' };
+  const valid = Number.isFinite(point.value) && Math.abs(point.value) <= SYSTEM_POWER_SANITY_MAX_W;
+  return { age, status: valid ? 'ready' : 'invalid' };
+}
+
+// One clock for both receipts. Never expose raw timestamps or rejected watts.
+export function receiptDiagnostics(
+  local: Point | undefined, cloud: Point | undefined, now: number, localBlock?: Block, cloudBlock?: Block,
+) {
+  const a = describe(local, now, localLifetimeMs, localBlock);
+  const b = describe(cloud, now, 30000, cloudBlock);
+  const gapMs = a.age === null || b.age === null ? null : Math.abs(a.age - b.age);
+  let result = 'paired';
+  if (a.status !== 'ready') result = b.status === 'ready' ? 'local' : 'both';
+  else if (b.status !== 'ready') result = 'cloud';
+  else if (gapMs === null || gapMs >= pairWindowMs) result = 'timing';
+  return {
+    localAgeMs: a.age, cloudAgeMs: b.age, gapMs, localStatus: a.status, cloudStatus: b.status, result,
+  };
+}
+
 export function pairIssue(local: Point | undefined, cloud: Point | undefined, now: number) {
-  const a = Number.isSafeInteger(now) && usable(local, now, localLifetimeMs);
-  const b = Number.isSafeInteger(now) && usable(cloud, now, 30000);
-  if (!a) return b ? 'pairMissingLocal' : 'pairMissing';
-  if (!b) return 'pairMissingCloud';
-  return Math.abs(local.at - cloud.at) >= pairWindowMs ? 'pairMissingTiming' : undefined;
+  switch (receiptDiagnostics(local, cloud, now).result) {
+    case 'local': return 'pairMissingLocal';
+    case 'cloud': return 'pairMissingCloud';
+    case 'timing': return 'pairMissingTiming';
+    case 'paired': return undefined;
+    default: return 'pairMissing';
+  }
 }
 
 // Only the direct Modbus system observation and the independently applied

@@ -554,3 +554,15 @@ test('support includes anonymous single-phase recovery and owned SDK scan diagno
   assert.doesNotMatch(JSON.stringify(report.dualCtEnergyRecovery), /PRIVATE/);
   assert.equal(report.dualCtOwnedInventory.readOnly, true);
 });
+
+test('power comparison support is limited to system receipt ages and fixed reasons', () => {
+  const instance = homey();
+  const view = { localAgeMs: 0, cloudAgeMs: 5000, gapMs: 5000, localStatus: 'ready', cloudStatus: 'ready', result: 'timing' };
+  const rows = [{ ...view, secret: 'PRIVATE_PAIR', watts: 91234 }, { ...view, localStatus: 'PRIVATE_PAIR' },
+    { ...view, gapMs: -1 }, { ...view, cloudAgeMs: 1700000000000 }, { ...view, result: 'PRIVATE_PAIR' }, null];
+  instance.drivers.getDriver = id => ({ getDevices: () => id === 'stream_5000_system'
+    ? rows.map(row => ({ getPowerComparisonDiagnostics() { if (!row) throw Error('PRIVATE_PAIR'); return row; } })) : [] });
+  const report = createSupportSnapshot(instance);
+  assert.deepEqual(report.drivers.find(d => d.id === 'stream_5000_system').powerComparison, [{ deviceIndex: 0, ...view }]);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE_PAIR|91234|1700000000000/);
+});

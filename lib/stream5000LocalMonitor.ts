@@ -243,6 +243,15 @@ export class LocalMonitor {
     }
   }
 
+  // Preserve expiry evidence without calling valid(), which can stop a session.
+  batteryReceipt(now: number) {
+    if (this.stopped || this.status !== 'ready' || now < this.lastSeen) return undefined;
+    const current = this.scope('');
+    if (current?.target !== this.pin.target) return undefined;
+    const power = this.sample.systemBatteryW;
+    return power && { at: power.receivedAt, value: power.value };
+  }
+
   // Direct receipt only. Return a copy so consumers cannot alter monitoring.
   batteryPoint() {
     if (!this.current('systemBatteryW')) return undefined;

@@ -77,3 +77,24 @@ test('48 simulated hours retain every scheduled minute, including missed, duplic
     pairMissingLocal:1,pairMissing:1,repeated:1,duplicate:1,missed:1});
   assert.throws(()=>summarizeSoak(rows,100,1),/slot/);
 });
+
+test('matching nearest receipts cannot mask a changing five-second comparison window', () => {
+  const middle = [sample(9000), sample(11000)];
+  for (const at of [5001, 14999]) {
+    const r = summarize([...middle, sample(at, -60)]);
+    assert.deepEqual(r.rejected, { changed: 1 });
+    assert.equal(r.charge.count, 0);
+    assert.equal(r.charge.meanW, null);
+  }
+  assert.equal(summarize([...middle, sample(5000, -60), sample(15000, -60)]).charge.count, 1);
+  assert.equal(summarize([...middle, sample(5100), sample(14900)]).charge.count, 1);
+  assert.deepEqual(summarize([...middle, sample(14000, null)]).rejected, {invalidRemote:1});
+  assert.deepEqual(summarize([...middle, sample(6000, 90, 0, 2)]).rejected, {scopeChanged:1});
+});
+
+test('changes age out and early relative times never acquire a fictitious barrier', () => {
+  const r = summarize([sample(10), sample(30), sample(9000, -40), sample(9900), sample(10100),
+    sample(14000), sample(15500)], [sample(20), sample(10000), sample(15000)]);
+  assert.equal(r.charge.count, 2);
+  assert.deepEqual(r.rejected, { changed: 1 });
+});

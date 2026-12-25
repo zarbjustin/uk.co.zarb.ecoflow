@@ -59,7 +59,9 @@ An example with invented relative receipt times in milliseconds follows.
 Use a separate run for developer-report. The optional uncertaintyMs field
 extends the possible receipt time backwards. Local observations need two
 independent, unchanged remote observations strictly before and after them.
-Both worst-case gaps must be less than 5 seconds. Uncertainty, intervening
+Both worst-case gaps must be less than 5 seconds. The offline review also
+checks surrounding readings in that window. A change can rule out a
+comparison even when the two nearest values agree. Uncertainty, intervening
 changes, conflicting duplicates or reused endpoints cannot establish
 stability. Averages, ranges and maximum receipt gaps are available separately
 for charge and discharge. Compare counts against observed by direction.

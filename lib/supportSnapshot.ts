@@ -520,6 +520,25 @@ export function createSupportSnapshot(homey: any): Record<string, unknown> {
           return { deviceIndex, readings: {} }; // No private getter or exception contents.
         }
       }),
+      powerComparison: id !== 'stream_5000_system' ? [] : devices.flatMap((device, deviceIndex) => {
+        try {
+          const view = device.getPowerComparisonDiagnostics?.();
+          if (!view) return [];
+          const {
+            localAgeMs, cloudAgeMs, gapMs, localStatus, cloudStatus, result,
+          } = view;
+          const labels = ['ready', 'missing', 'clock', 'future', 'invalid', 'expired', 'reset', 'inactive', 'unapplied'];
+          if (![localStatus, cloudStatus].every((s) => labels.includes(s))
+            || !['paired', 'timing', 'local', 'cloud', 'both'].includes(result)
+            || ![localAgeMs, cloudAgeMs, gapMs].every((v) => v === null
+              || (Number.isSafeInteger(v) && v >= 0 && v <= 86400000))) return [];
+          return [{
+            deviceIndex, localAgeMs, cloudAgeMs, gapMs, localStatus, cloudStatus, result,
+          }];
+        } catch {
+          return [];
+        }
+      }),
       officialSoc: id !== 'stream_5000_system' ? [] : devices.map((device, deviceIndex) => {
         try {
           const value = device.getOfficialSocDiagnostics?.();

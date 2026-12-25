@@ -3442,3 +3442,40 @@ test('fictional battery events are default-off and never read the Modbus session
   assert.equal(d.currentSimulation(),undefined);
   await assert.rejects(d.simulateBattery(args,false,notify));
 });
+
+test('power snapshot explains rejection and recovery without reusing fallback or polling', async t => {
+  const h = await pairedFlows(t);
+  const read = () => h.device.getPowerComparisonDiagnostics();
+  await h.cloud(0);
+  h.advance(30000);
+  await h.poll(0);
+  assert.deepEqual(read(), {
+    localAgeMs: 0, cloudAgeMs: 30000, gapMs: 30000, localStatus: 'ready', cloudStatus: 'expired', result: 'cloud',
+  });
+  h.advance(5000);
+  await h.cloud(20);
+  const view = h.device.getLocalMonitoring(true);
+  assert.deepEqual(view.powerComparison, read());
+  assert.equal(view.powerComparison.result, 'timing');
+  assert.throws(h.card, /pairMissingTiming/);
+  h.advance(15000);
+  assert.equal(read().localStatus, 'expired');
+  assert.equal(read().localAgeMs, 20000);
+  assert.equal(read().result, 'local');
+  assert.throws(h.card, /pairMissingLocal/);
+  await h.poll(10);
+  await h.cloud(10);
+  assert.equal(read().result, 'paired');
+  assert.equal(read().gapMs, h.card().receipt_gap_ms);
+  h.device.comparisonResetAt = Date.now();
+  assert.equal(read().localStatus, 'reset');
+  assert.throws(h.card, /pairMissingLocal/);
+  h.device.applyingReadings.add('measure_power');
+  assert.equal(read().cloudStatus, 'unapplied');
+  assert.equal(read().result, 'both');
+  h.device.applyingReadings.delete('measure_power');
+  assert.equal(h.polls, 3);
+  assert.equal(h.events.length, 0);
+  h.device.settings.local_monitoring_enabled = false;
+  assert.equal(read(), null);
+});

@@ -326,6 +326,10 @@ export class LocalSession {
     return this.device.getSetting(settingKey) === true && this.monitor?.current(key) === true;
   }
 
+  batteryReceipt(now: number) {
+    return this.device.getSetting(settingKey) === true ? this.monitor?.batteryReceipt(now) : undefined;
+  }
+
   batteryPoint() {
     return this.device.getSetting(settingKey) === true ? this.monitor?.batteryPoint() : undefined;
   }

@@ -1,5 +1,37 @@
 # Codex cross-machine handover
 
+## 25 December 2026 — Comparison receipt diagnostics
+
+Combined in 2.9.1 on candidate/stream-290-power-review from 38ea388.
+The offline pilot review requires 2.9.1 receipts. Never apply 2.9.0
+soak evidence to this candidate. Physical controls remain disabled.
+The local monitoring and support snapshots now include powerComparison for
+enabled STREAM 5000 systems. Capture it alongside future observations.
+It reports receipt ages and absolute gap in milliseconds, both source
+statuses and a result of paired, timing, local, cloud or both. The latter
+three identify rejected inputs. Unapplied includes a cloud receipt withheld
+by application or generation checks. Missing ages are null. Support omits
+untrusted labels and ages above one day. No raw power or absolute times
+are added. A paired result alone establishes neither accuracy nor novelty.
+No new polls or Flow changes. 2,476 tests passed plus 9,409 boundary cases.
+The installed 2.9.0 soak has no such reasons and continues unchanged.
+
+## 25 December 2026 — STREAM 5000 power comparison review
+
+Separate local worktree on `candidate/stream-290-power-review` from
+`38ea388`. The active Development 2.9.0 soak continues unchanged.
+Keep the approved observation and its receipts separate from this work.
+No change to the installed app, channels, controls or battery settings.
+
+Synthetic regressions showed that an older bundled solar path could reverse
+the calculated battery direction or overstate export. The decoder now resets
+both solar paths on a replacement matrix and withholds calculations that
+depend on invalid edges. The offline review also rejects changing power
+within the comparison window. All 2,471 tests passed. No deployment or
+hardware verification of these changes. The observed low-power differences
+remain unexplained. Preserve signed values and the original timing gates.
+Future evidence needs receipt ages, reuse and comparison rejection reasons.
+
 ## 24 December 2026 — Sprints 72–78 · 2.9.0 local review
 
 This separate worktree is on `candidate/stream-290-control-readiness`,

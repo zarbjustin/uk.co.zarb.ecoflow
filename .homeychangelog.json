@@ -1,4 +1,9 @@
 {
+  "2.9.1": {
+    "en": "Corrected STREAM 5000 battery and grid calculations when solar readings change. Diagnostics now explain why local and cloud readings could not be compared.",
+    "de": "Berechnung der Batterie- und Netzleistung bei wechselnden Solarwerten der STREAM 5000 korrigiert. Die Diagnose erklärt jetzt, warum lokale und Cloud-Messwerte nicht verglichen werden konnten.",
+    "nl": "De berekening van het batterij- en netvermogen van de STREAM 5000 bij wisselende zonneproductie is verbeterd. De diagnose laat nu zien waarom lokale en cloudmetingen niet konden worden vergeleken."
+  },
   "2.9.0": {
     "en": "Try battery plans in simulated Flows and see why local control remains on hold. Modbus monitoring stays read-only.",
     "de": "Batteriepläne in Flows simulieren und erfahren, warum die lokale Steuerung gesperrt bleibt. Modbus liest weiterhin nur Daten.",

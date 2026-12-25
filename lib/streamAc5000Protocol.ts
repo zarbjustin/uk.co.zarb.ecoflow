@@ -1,5 +1,7 @@
 'use strict';
 
+import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
+
 /**
  * EXPERIMENTAL — shared corroborated STREAM AC 5000 (ES22) / STREAM 5000 (ES21) decoder.
  *
@@ -100,7 +102,7 @@ const FIELD_MAP: Record<string, Record<string, FieldSpec>> = {
  * would report its last power forever. An absent group means "unchanged".
  */
 const ZERO_FILL_PATHS: Record<string, string[]> = {
-  '254/39': ['f11.7', 'f11.9', 'f12.2', 'f12.4', 'f12.5', 'f12.6', 'f12.7', 'f12.18', 'f12.19'],
+  '254/39': ['f11.7', 'f11.9', 'f12.2', 'f12.4', 'f12.5', 'f12.6', 'f12.7', 'f12.9', 'f12.10', 'f12.18', 'f12.19'],
 };
 
 function cmdKey(cmdFunc: number, cmdId: number): string {
@@ -260,7 +262,12 @@ function walk(
 
     const spec = child as FieldSpec;
     const value = decodeScalar(wireType, field.bytes, spec.type);
-    if (value === undefined) continue;
+    if (value === undefined) {
+      // A present but unreadable edge must overwrite earlier bundle data
+      // and must not receive a proto3 default. Removed before projection.
+      if (prefix === '12.') out[spec.key] = NaN;
+      continue;
+    }
     out[spec.key] = spec.scale === 1 ? value : value * spec.scale;
   }
 }
@@ -401,6 +408,13 @@ function finalize(parsed: Record<string, number>): Es22Telemetry {
     if (Number.isFinite(value) && Math.abs(value) < FLOAT_ZERO_EPS) raw[key] = 0;
   }
 
+  // Direction comes from the edge, not the sign of its magnitude. Check
+  // before netting so cancellation cannot conceal a defective reading.
+  for (const [key] of ZERO_FILL_KEYS['254/39']['12']) {
+    const watts = raw[key];
+    if (!Number.isFinite(watts) || watts < 0 || watts > SYSTEM_POWER_SANITY_MAX_W) delete raw[key];
+  }
+
   const out: Es22Telemetry = {};
   const copy: Array<keyof Es22Telemetry> = [
     'homeW', 'solarW', 'socPct', 'socPrecisePct', 'acSocketW', 'homeFromBattW', 'homeFromGridW',
@@ -424,32 +438,31 @@ function finalize(parsed: Record<string, number>): Es22Telemetry {
   const solarToBatt = raw._solarToBattW;
   const { homeFromGridW, homeFromBattW } = out;
 
-  // Import/export come from the flow edges, so both are structurally
-  // non-negative — which is what an energy dashboard needs.
-  if (typeof gridToBatt === 'number' && typeof homeFromGridW === 'number') {
-    out.gridImportPowerW = homeFromGridW + gridToBatt + (raw._gridToSocketW ?? 0);
+  // Only an explicitly present matrix supplied the zero defaults. A missing
+  // edge here means unknown. Keep independent paths usable.
+  const { _mpptToBattW: mppt, _gridToSocketW: gridSocket, _battToSocketW: battSocket } = raw;
+  if (homeFromGridW !== undefined && gridToBatt !== undefined && gridSocket !== undefined) {
+    out.gridImportPowerW = homeFromGridW + gridToBatt + gridSocket;
   }
-  if (typeof battToGrid === 'number') {
-    out.gridExportPowerW = battToGrid + (typeof solarToGrid === 'number' ? solarToGrid : 0);
+  if (battToGrid !== undefined && solarToGrid !== undefined) {
+    out.gridExportPowerW = battToGrid + solarToGrid;
   }
 
-  // Signed battery power, positive is charge. All three zero-filled edges being
-  // numbers means this frame actually carried `f12`; an absent group leaves
-  // battW out so the caller keeps the last known value.
-  if (typeof homeFromBattW === 'number' && typeof battToGrid === 'number' && typeof gridToBatt === 'number') {
+  if (homeFromBattW !== undefined && battToGrid !== undefined && gridToBatt !== undefined
+    && mppt !== undefined && solarToBatt !== undefined && battSocket !== undefined) {
     out.batteryFlowEdges = {
-      mpptToBatteryW: raw._mpptToBattW ?? 0,
-      solarToBatteryW: solarToBatt ?? 0,
+      mpptToBatteryW: mppt,
+      solarToBatteryW: solarToBatt,
       gridToBatteryW: gridToBatt,
       batteryToHomeW: homeFromBattW,
       batteryToGridW: battToGrid,
-      batteryToSocketW: raw._battToSocketW ?? 0,
-      gridToHomeW: homeFromGridW ?? 0,
-      gridToSocketW: raw._gridToSocketW ?? 0,
-      solarToGridW: solarToGrid ?? 0,
+      batteryToSocketW: battSocket,
     };
-    const into = gridToBatt + (typeof solarToBatt === 'number' ? solarToBatt : 0) + (raw._mpptToBattW ?? 0);
-    out.battW = into - (homeFromBattW + battToGrid + (raw._battToSocketW ?? 0));
+    if (homeFromGridW !== undefined) out.batteryFlowEdges.gridToHomeW = homeFromGridW;
+    if (gridSocket !== undefined) out.batteryFlowEdges.gridToSocketW = gridSocket;
+    if (solarToGrid !== undefined) out.batteryFlowEdges.solarToGridW = solarToGrid;
+    const into = gridToBatt + solarToBatt + mppt;
+    out.battW = into - (homeFromBattW + battToGrid + battSocket);
     out.battChargePowerW = out.battW > 0 ? out.battW : 0;
     out.battDischargePowerW = out.battW < 0 ? Math.abs(out.battW) : 0;
   }

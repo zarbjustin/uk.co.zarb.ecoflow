@@ -47,6 +47,27 @@ function summarizeAccuracy({ local, remote, scope, reference, expectedEpoch }) {
   const charge = bucket(), discharge = bucket();
   const observed = { charge: 0, discharge: 0, nearIdle: 0 };
   const direction = w => Math.abs(w) <= idleBandW ? 0 : Math.sign(w);
+  // Matching nearest neighbours alone can hide a transition in the
+  // comparison window. Track the last barrier of each kind in one pass.
+  // Only non-overlapping local intervals reach this check, in time order.
+  let next = 0, changed = 0, invalid = 0, otherScope = 0, ambiguous = 0;
+  function windowIssue(r) {
+    while (next < b.sorted.length && b.sorted[next].at - r.start < pairWindowMs) {
+      const v = b.sorted[next];
+      if (!v.valid) invalid = v.at;
+      if (v.epoch !== expectedEpoch) otherScope = v.at;
+      if (v.overlap) ambiguous = v.at;
+      // A transition is relevant only while BOTH endpoints are in range.
+      if (next && v.watts !== b.sorted[next-1].watts) changed = b.sorted[next-1].at;
+      next++;
+    }
+    const cutoff = Math.max(0, r.at - pairWindowMs);
+    if (invalid > cutoff) return 'invalidRemote';
+    if (otherScope > cutoff) return 'scopeChanged';
+    if (ambiguous > cutoff) return 'ambiguous';
+    if (changed > cutoff) return 'changed';
+    return null;
+  }
   let cursor = 0;
   function match(r) {
     while (cursor < b.sorted.length && b.sorted[cursor].at < r.at) cursor++;
@@ -60,6 +81,8 @@ function summarizeAccuracy({ local, remote, scope, reference, expectedEpoch }) {
     const gap = Math.max(r.at - before.start, after.at - r.start);
     if (gap >= pairWindowMs) return 'timing';
     if (before.watts !== after.watts) return 'changed';
+    const issue = windowIssue(r);
+    if (issue) return issue;
     if (used.has(before) || used.has(after)) return 'reused';
     const sign = direction(r.watts), other = direction(before.watts);
     if (!sign || !other) return 'nearIdle';

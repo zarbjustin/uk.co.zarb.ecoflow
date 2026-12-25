@@ -508,3 +508,67 @@ test('system SOC singleton fallback clears on peer discovery until explicit syst
   assert.strictEqual(mapper({ socPct: 40 }).measure_battery, 40);
   assert.strictEqual(mapper({ unitRecordCount: 2 }).measure_battery, undefined, 'peer delta cannot clear an explicit system SOC');
 });
+
+test('a replacement flow matrix drops earlier solar charging and export in the same bundle', () => {
+  const first = lField(12, Buffer.concat([fField(9, 200), fField(10, 100)]));
+  const second = lField(12, fField(4, 17));
+  const t = parseStreamAc5000Frame(frame([first, second].map(pdata => ({ cmdFunc: 254, cmdId: 39, pdata, sn: SN }))), SN);
+  assert.equal(t.battW, -17);
+  assert.equal(t.gridExportPowerW, 0);
+});
+
+test('a later SOC-only header leaves the complete flow matrix intact', () => {
+  const first = lField(12, Buffer.concat([fField(9, 200), fField(10, 100)]));
+  const second = lField(11, vField(5, 75));
+  const t = parseStreamAc5000Frame(frame([first, second].map(pdata => ({ cmdFunc: 254, cmdId: 39, pdata, sn: SN }))), SN);
+  assert.equal(t.battW, 200);
+  assert.equal(t.gridExportPowerW, 100);
+  assert.equal(t.socPct, 75);
+});
+
+test('ES21 system power changes direction on replacement and ignores foreign solar', () => {
+  const sn = 'ES21ZEB1ABCD0001';
+  const report = (fields, source = sn) => ({ cmdFunc: 254, cmdId: 39, sn: source, pdata: lField(12, fields) });
+  const earlier = report(Buffer.concat([fField(9, 40), fField(10, 30)]));
+  const foreign = report(fField(9, 90), SN);
+  for (const w of [0, 17]) {
+    const t = parseStreamAc5000Frame(frame([earlier, report(w ? fField(4, w) : Buffer.alloc(0)), foreign]), sn);
+    const values = mapStreamAc5000(t);
+    assert.equal(values.measure_power, w ? -17 : 0);
+    assert.equal(values.battery_charging_state, w ? 'discharging' : 'idle');
+    assert.equal(values['measure_power.grid_export'], 0);
+    assert.equal(t.batteryFlowEdges.solarToBatteryW, 0);
+  }
+});
+
+test('invalid directional paths cannot become zero, reverse power or cancel a valid outflow', () => {
+  for (const edge of [sField(7, 'bad'), fField(7, -40), fField(7, Infinity), fField(7, NaN),
+    fField(7, 100001), fField(9, -20), fField(19, -20)]) {
+    const pdata = Buffer.concat([lField(12, Buffer.concat([fField(4, 17), edge])), lField(11, vField(5, 50))]);
+    const t = parseStreamAc5000Frame(frame([{ cmdFunc: 254, cmdId: 39, sn: SN, pdata }]), SN);
+    assert.equal(t.socPct, 50);
+    assert.equal(t.battW, undefined);
+    assert.equal(t.batteryFlowEdges, undefined);
+    assert.equal(mapStreamAc5000(t).measure_power, undefined);
+  }
+});
+
+test('invalid replacements do not revive previous flows or suppress independent readings', () => {
+  const bundle = (...edges) => parseStreamAc5000Frame(frame(edges.map(parts => ({
+    cmdFunc: 254, cmdId: 39, pdata: lField(12, Buffer.concat(parts)), sn: SN,
+  }))), SN);
+  for (const field of [2, 4, 5, 7, 9, 19]) {
+    const t = bundle([fField(7, 40)], [sField(field, 'bad'), fField(6, 34), fField(10, 10)]);
+    assert.equal(t.battW, undefined);
+    assert.equal(t.gridImportPowerW, field === 7 ? undefined : 34);
+    assert.equal(t.gridExportPowerW, field === 5 ? undefined : 10);
+  }
+  const t = bundle([fField(10, 10)], [fField(4, 17), fField(10, -5), fField(18, Infinity)]);
+  assert.equal(t.battW, -17);
+  assert.equal(t.gridImportPowerW, undefined);
+  assert.equal(t.gridExportPowerW, undefined);
+  assert.equal(t.batteryFlowEdges.solarToGridW, undefined);
+  assert.equal(t.batteryFlowEdges.gridToSocketW, undefined);
+  const recovery = bundle([fField(9, NaN)], [fField(7, 40), fField(4, 17)]);
+  assert.equal(recovery.battW, 23);
+});
