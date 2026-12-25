@@ -26,6 +26,7 @@ import {
 } from './streamReporterEvidence';
 import { reporterShadowSnapshot } from './streamReporterShadow';
 import { monitoringTrialSnapshot } from './streamMonitoringTrial';
+import { reliabilitySummary } from './streamReliability';
 import { receiptSummary } from './receiptSummary';
 import { powerHistorySnapshot } from './streamPowerHistory';
 import {
@@ -152,7 +153,10 @@ function developerDelivery(homey: any) {
             sn = linked || (typeof device.getOriginalSolarReporter === 'function'
               ? device.getOriginalSolarReporter() : device.getStoreValue('mainSn') || sn);
           }
-          if (driverId === 'stream_5000_solar') sn = device.getStoreValue('solarSystemMain');
+          if (driverId === 'stream_5000_solar') {
+            sn = typeof device.currentSolarReporter === 'function'
+              ? device.currentSolarReporter() : device.getStoreValue('solarSystemMain');
+          }
           if (!sn) return []; // Legacy unit Solar uses the app-account broker.
           const info = homey.app?.getDeveloperDelivery?.(sn);
           const source = driverId === 'stream_5000_solar' && device.getSystemSolarDiagnostics?.();
@@ -271,6 +275,12 @@ export function createSupportSnapshot(homey: any): Record<string, unknown> {
       deprecated: entry?.deprecated === true,
       registered,
       pairedCount: devices.length,
+      ...(id === 'stream_5000_system' ? {
+        batteryReliability: devices.flatMap((device, deviceIndex) => {
+          const stats = reliabilitySummary(device);
+          return stats ? [{ deviceIndex, ...stats }] : [];
+        }),
+      } : {}),
       reporting,
       readingExplanations: devices.map((device, deviceIndex) => {
         let freshness = {};

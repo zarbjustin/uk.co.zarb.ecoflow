@@ -1,5 +1,45 @@
 # Codex cross-machine handover
 
+## 25 December 2026 — 2.16.0 cumulative Development candidate
+
+This branch contains the cumulative source for 2.12.0 through 2.16.0 on top of 2.11.0. Read [the 2.16.0 review](STREAM_216_RELIABILITY_REVIEW.md) for the sprint scope and validation plan. The manifest changes only the version relative to the 2.15.0 snapshot. Treat earlier local worktree instructions as historical.
+
+- A monitor replacement retires partial disagreement votes and earlier cloud references. Missing battery fields, partial returns, meter availability and missing watts are tracked separately. Energy residuals require matching windows. No physical Modbus control path is enabled.
+- Preserve all identities, counter history, roles and Flow definitions. An interrupted run cannot satisfy the 48-hour gate. Require evidence from the exact installed build, including the final preservation check, before drawing hardware conclusions. Store and installation receipts are independent of a source push.
+
+## 25 December 2026 — 2.15.0 Flow review candidate
+
+The latest local candidate is the existing worktree candidate/stream-215-flows on 90b9e156cd5ba860c06fa98445a3a6a54d9fe805. Use git worktree list and read docs/STREAM_215_FLOW_REVIEW.md in that worktree. It contains the full uncommitted 2.14.0 working tree and inherited changes plus the Flow review. The base commit alone cannot reproduce the candidate. Review 215-review.patch beside the candidate source against the complete 2.14.0 working tree only.
+
+- All 97 earlier explicit Flow cards are unchanged in the generated manifest. Four new When, nine And and three read-only Advanced Flow actions bring the total to 113. These cover grid headroom and CT2 health, spare Solar, physical unit activity, temperature, battery limits and runtime estimates.
+- Pending events lose eligibility after a break in evidence or a dispatch read error. Surplus timing resets independently on a Solar session or battery route change. No relay readings qualify as direct CT1.
+- Local checks passed with 2,564 tests, no skips, verified Homey validation, package checks, release boundaries, lint with five inherited warnings and zero known audit vulnerabilities. Local candidate fingerprint d80c4d1811a1f6409088923cc20a4461af63abfbd7425f64cdea09ed37696f28.
+- Review only. No commit, push, CI, installation, household query, Flow execution, schedule, soak, Test, Live or battery change. Keep existing diagnostics work intact. Physical Modbus control remains disabled. Hardware, saved Flow migration, real card rendering and release approval are separate gates.
+
+## 25 December 2026 — Sprints 105–116, separate local review candidates
+
+Both worktrees have uncommitted source on 90b9e156cd5ba860c06fa98445a3a6a54d9fe805. Use the existing working directories from git worktree list, not a fresh checkout of HEAD. Preserve the diagnostic checkout and the pre-existing 2.12.0 work. Do not stage the entire tree.
+
+- candidate/stream-213-monitoring includes the 2.12.0 candidate plus Sprints 105–108. Read docs/STREAM_213_MONITORING_REVIEW.md there. Six STREAM limits, linked reporter recovery, independent Solar tracking and daily observed Energy comparisons. 2,529 tests passed.
+- candidate/stream-214-insights includes that exact local work plus Sprints 109–116. Read docs/STREAM_214_INSIGHTS_REVIEW.md there. Schedule windows, on-demand health and a one-use address, direct CT1 comparison, EV and peak advice, hourly original STREAM Solar, offline wider-model qualification and independent release checks. 2,545 tests passed.
+- Both passed local structural, audit and verified Homey checks. The runtime versions and soak evidence of earlier candidates do not transfer. A clock match cannot confirm task execution. ES61 is research only. No new Energy roles or control authority.
+- Next step is review of the incremental source changes. No commit, push, CI, deployment, household access, publication, scheduling or battery changes were made. Existing soak and installation plans stay separate. Do not activate Modbus controls.
+
+## 25 December 2026 — 2.13.0 monitoring candidate
+
+Sprints 105–108 are local in candidate/stream-213-monitoring, based on the full uncommitted 2.12.0 tree. Review docs/STREAM_213_MONITORING_REVIEW.md. All 2,529 software tests and Homey verified passed. Physical acceptance is open. No installation, publication, hardware or scheduling change.
+
+## 25 December 2026 — 2.12.0 quality candidate (Sprints 95–104)
+
+Separate uncommitted candidate/stream-212-quality from 90b9e156cd5ba860c06fa98445a3a6a54d9fe805.
+Review docs/STREAM_212_QUALITY_REVIEW.md in that worktree for changes, evidence
+and the pilot checklist. Expiry translations, simulation clock reversal, polling
+teardown, Energy overflow, power direction, readiness evidence and upgrade tests.
+2,517 local tests passed. Verified validation and packaged reader checks passed.
+Five existing timer warnings. Full release and physical Modbus controls held.
+No commit, push, CI, installation or hardware acceptance. Leave the 2.9.0 soak,
+scheduled 2.10.0 update and release channels untouched.
+
 ## 25 December 2026 — 2.11.0 simulation review (Sprints 86–94)
 
 Source candidate/stream-211-readiness from 2.10.0 cb93be8f6feceda638e105e19c6a0aa0a1aa3269.

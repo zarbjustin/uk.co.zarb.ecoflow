@@ -7,10 +7,11 @@ const os = require('node:os');
 const { check, inspect, checkFrame } = require('../scripts/check-stream-5000-modbus-package.cjs');
 test('compiled Modbus reader uses only reviewed FC03 spans', async () => {
   const counts = await check(path.join(__dirname,'../.homeybuild'));
-  assert.equal(counts.snapshot,29);
+  assert.equal(counts.snapshot,27);
   assert.equal(counts.target,11);
   assert.equal(counts.fallback,10);
-  assert.equal(Object.keys(counts).length,12);
+  assert.equal(counts.health,21);
+  assert.equal(Object.keys(counts).length,13);
 });
 test('package gate detects study leakage, another TCP entry point, writes and oversize reads', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'study-check-'));

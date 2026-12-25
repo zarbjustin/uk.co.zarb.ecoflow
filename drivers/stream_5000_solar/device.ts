@@ -1,5 +1,6 @@
 import Homey from 'homey';
 import { performance } from 'node:perf_hooks';
+import { LinkedSolarTracking } from '../../lib/linkedSolarTracking';
 import { EnergyWatch, View } from '../../lib/energyFlows';
 import { solarSupply } from '../../lib/energyAdvice';
 import { STREAM_5000_POWER_FRESH_MS } from '../../lib/stream5000Readings';
@@ -19,6 +20,7 @@ const RELAY_RECHECK_MS = 60000;
 const RELAY_MAX_AGE_MS = 2 * RELAY_RECHECK_MS;
 
 module.exports = class Stream5000SolarDevice extends Homey.Device {
+  private readonly linkedTracking = new LinkedSolarTracking();
   private generation?: SolarGeneration;
   private checkpoint?: EnergyCheckpoint;
   private timer?: NodeJS.Timeout;
@@ -33,12 +35,16 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   private systemOff?: () => void;
   private lastSystemPvAt?: number;
   private systemCheck?: { at: number; contributors: string; members: string[]; main: string; scope: object };
+  private lastMembers: string[] = [];
+  private pendingReporter?: { main: string; at: number; membership: string; owners: string };
+  private reason?: 'confirming' | 'changed';
   private relay?: string;
   private relayCheckedAt = 0;
   // Each tile owns just its handlers; MQTT shares the broker subscriptions.
   private readonly topicOwner = () => {};
 
   private waitingMessage(): string {
+    if (this.reason) return this.homey.__(`solar5000.${this.reason}`);
     return this.homey.__(this.getStoreValue('solarSystemMain') ? 'solar5000.systemWaiting' : 'solar5000.waiting');
   }
 
@@ -139,7 +145,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       await this.refreshRelay(client, sn, active);
     })().catch(() => {
       if (active()) {
-        this.releaseSystem(); this.releaseRelay();
+        this.pendingReporter = undefined; this.releaseSystem(); this.releaseRelay();
       }
       this.error('Solar source connection unavailable');
     }).finally(() => {
@@ -152,7 +158,10 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   // and the existing Wh checkpoint. Never pool counters from other paired tiles.
   async adoptSystemSolar(): Promise<void> {
     if (this.stopped || this.adopting || !this.generation) throw Error(this.homey.__('solar5000.selection'));
-    if (this.getStoreValue('solarSystemMain')) return;
+    if (this.getStoreValue('solarSystemMain')) {
+      if (this.reason) throw Error(this.waitingMessage());
+      return;
+    }
     this.adopting = true;
     const { revision } = this;
     try {
@@ -162,6 +171,9 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       const groups = await solarSystems(this, await client.getDeviceList(), this);
       const group = groups.find((g) => g.units.includes(this.getData().sn));
       if (!group || group.occupied || this.stopped || revision !== this.revision || key !== solarContributorKey(this, this)) throw Error();
+      if (!group.membership) throw Error(this.homey.__('solar5000.topology'));
+      await this.setStoreValue('solarMembershipV1', group.membership);
+      if (this.stopped || revision !== this.revision || key !== solarContributorKey(this, this)) throw Error();
       await this.setStoreValue('solarSystemMain', group.main);
       this.detach();
       await this.attaching;
@@ -176,16 +188,52 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   private async attachSystem(client: EcoFlowAppAuthClient, active: () => boolean): Promise<void> {
     const at = Date.now();
     const key = solarContributorKey(this, this);
-    const main = this.getStoreValue('solarSystemMain');
+    const saved = this.getStoreValue('solarSystemMain');
     const groups = await solarSystems(this, await client.getDeviceList(), this);
     if (!active()) return;
-    const group = groups.find((g) => g.main === main && g.units.includes(this.getData().sn));
-    if (!group || group.occupied || solarContributorKey(this, this) !== key
-      || Date.now() < at || Date.now() - at >= RELAY_RECHECK_MS) {
+    const matches = groups.filter((g) => g.units.includes(this.getData().sn));
+    const group = matches[0];
+    const current = () => active() && solarContributorKey(this, this) === key
+      && saved === this.getStoreValue('solarSystemMain') && Date.now() >= at && Date.now() - at < RELAY_RECHECK_MS;
+    const prior = this.getStoreValue('solarMembershipV1');
+    if (matches.length !== 1 || group.occupied || !group.membership || !current()
+      || (prior == null ? saved !== group.main : prior !== group.membership)) {
+      this.pendingReporter = undefined;
+      this.reason = 'changed';
       this.releaseSystem();
+      await this.setUnavailable(this.waitingMessage());
       return;
     }
+    const { main, membership } = group;
     const members = group.units.slice().sort();
+    // Bootstrap an old tile only while its saved reporter still matches.
+    if (prior == null) {
+      await this.setStoreValue('solarMembershipV1', membership);
+      if (!current() || this.getStoreValue('solarMembershipV1') !== membership) return;
+    }
+    this.lastMembers = members;
+    const previous = this.systemCheck?.main ?? saved;
+    if (main !== previous) {
+      this.releaseSystem();
+      const pending = this.pendingReporter;
+      if (!members.includes(previous) || !members.includes(main)) {
+        this.reason = 'changed';
+        this.pendingReporter = undefined;
+        await this.setUnavailable(this.waitingMessage());
+        return;
+      }
+      if (!pending || pending.main !== main || pending.owners !== key || pending.membership !== membership
+        || at - pending.at < RELAY_RECHECK_MS || at - pending.at >= RELAY_MAX_AGE_MS) {
+        this.pendingReporter = {
+          main, at, membership, owners: key,
+        };
+        this.reason = 'confirming';
+        await this.setUnavailable(this.waitingMessage());
+        return;
+      }
+    }
+    this.pendingReporter = undefined;
+    this.reason = undefined;
     const old = this.systemCheck;
     const scope = old && old.main === main && old.contributors === key && old.members.join(',') === members.join(',')
       ? old.scope : {};
@@ -233,15 +281,44 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   getSolarComparison(address: string, now: number) {
     const check = this.systemCheck;
     if (!check || !this.systemOff || this.stopped || !this.getAvailable() || !check.members.includes(address)
-      || check.main !== this.getStoreValue('solarSystemMain') || now < check.at || now - check.at >= RELAY_MAX_AGE_MS
+      || now < check.at || now - check.at >= RELAY_MAX_AGE_MS
       || check.contributors !== solarContributorKey(this, this)) return null;
     const sample = this.generation?.comparison(check.main, now);
     const tileKwh = this.getCapabilityValue('meter_power');
     if (!sample || this.getCapabilityValue('measure_power') !== sample.watts
       || (tileKwh !== sample.wh / 1000 && tileKwh !== Math.round(sample.wh) / 1000)) return null;
     return {
-      ...sample, tileKwh, main: check.main, scope: check.scope,
+      ...sample, tileKwh, epoch: this.generation?.automationSession(), main: check.main, scope: check.scope,
     };
+  }
+
+  // Runtime proof only. The paired identity and the saved reporter stay immutable.
+  blocksReporter(anchor: string) {
+    return Boolean(this.reason && !this.stopped && (this.lastMembers.includes(anchor)
+      || this.getData().sn === anchor || this.getStoreValue('solarSystemMain') === anchor));
+  }
+
+  verifiedReporter(anchor: string, saved: string, now: number) {
+    const check = this.systemCheck;
+    if (!check || this.stopped || !this.systemOff || now < check.at || now - check.at >= RELAY_MAX_AGE_MS
+      || ![anchor, saved, check.main].every((id) => check.members.includes(id))
+      || check.contributors !== solarContributorKey(this, this)) return undefined;
+    return check.main;
+  }
+
+  solarRouteStatus() {
+    if (!this.getStoreValue('solarSystemMain')) return 'unit';
+    if (this.reason) return this.reason;
+    if (!this.systemCheck || !this.systemOff) return 'systemWaiting';
+    const report = this.getSolarComparison(this.getData().sn, Date.now());
+    if (!report) return 'waitingPv';
+    if (this.linkedTracking.warning) return 'disagreement';
+    if (report.watts === 0) return 'zero';
+    return this.systemCheck.main === this.getStoreValue('solarSystemMain') ? 'generating' : 'switched';
+  }
+
+  currentSolarReporter() {
+    return this.systemCheck?.main;
   }
 
   // Read-only support evidence. A grant or an unrelated quota is not a PV sample.
@@ -267,6 +344,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
 
   private releaseSystem(): void {
     if (!this.systemCheck && !this.systemOff) return;
+    this.linkedTracking.reset(this);
     this.systemCheck = undefined;
     this.lastSystemPvAt = undefined;
     this.systemOff?.();
@@ -320,6 +398,13 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
         if (this.getCapabilityValue('measure_power') !== watts) await this.setCapabilityValue('measure_power', watts);
         if (watts === null && this.getAvailable()) await this.setUnavailable(this.waitingMessage());
         if (watts !== null && this.generation!.power(Date.now()) === watts && !this.getAvailable()) await this.setAvailable();
+        const check = this.systemCheck;
+        const point = check && this.generation?.comparison(check.main, Date.now());
+        if (check && point && this.systemOff && this.getAvailable() && this.getCapabilityValue('measure_power') === point.watts) {
+          this.linkedTracking.observe(this, check.main, {
+            watts: point.watts, at: point.receivedAt, epoch: this.generation!.automationSession(),
+          }, Date.now());
+        } else this.linkedTracking.reset(this);
         this.energyWatch.tick(true);
       }
     })().catch(async () => {
@@ -347,6 +432,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   private detach(): void {
     this.releaseSystem();
     this.releaseRelay();
+    this.pendingReporter = undefined;
     this.revision++;
     if (this.unlisten) {
       this.unlisten();

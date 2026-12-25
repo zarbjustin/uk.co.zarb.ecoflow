@@ -1,0 +1,63 @@
+{
+  "id": "stream_hourly_yield",
+  "title": {
+    "en": "Compare last hour’s solar yield",
+    "de": "Solarertrag der letzten Stunde vergleichen",
+    "nl": "Zonneopbrengst van vorig uur vergelijken"
+  },
+  "hint": {
+    "en": "Compares integrated PV with the weather estimate for the last complete daylight hour. Missing readings stop the comparison.",
+    "de": "Vergleicht PV-Ertrag und Wetterprognose der letzten vollen Stunde bei Tageslicht. Messlücken stoppen den Vergleich.",
+    "nl": "Vergelijkt PV met de weersverwachting voor het laatste volle uur bij daglicht. Bij ontbrekende metingen stopt de vergelijking."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "expected_wh",
+      "type": "number",
+      "title": {
+        "en": "Forecast (Wh)",
+        "de": "Prognose (Wh)",
+        "nl": "Verwachting (Wh)"
+      },
+      "example": 1
+    },
+    {
+      "name": "measured_wh",
+      "type": "number",
+      "title": {
+        "en": "Observed (Wh)",
+        "de": "Beobachtet (Wh)",
+        "nl": "Waargenomen (Wh)"
+      },
+      "example": 1
+    },
+    {
+      "name": "difference_wh",
+      "type": "number",
+      "title": {
+        "en": "Observed minus forecast (Wh)",
+        "de": "Ertrag minus Prognose (Wh)",
+        "nl": "Opbrengst min verwachting (Wh)"
+      },
+      "example": 1
+    },
+    {
+      "name": "hour_start",
+      "type": "number",
+      "title": {
+        "en": "Hour start (Unix seconds)",
+        "de": "Stundenbeginn (Unix-Sekunden)",
+        "nl": "Begin uur (Unix-seconden)"
+      },
+      "example": 1
+    }
+  ],
+  "advanced": true
+}

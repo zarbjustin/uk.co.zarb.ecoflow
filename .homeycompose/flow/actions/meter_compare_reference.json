@@ -1,0 +1,183 @@
+{
+  "id": "meter_compare_reference",
+  "title": {
+    "en": "Compare an independent property meter",
+    "de": "Unabhängigen Hauszähler vergleichen",
+    "nl": "Onafhankelijke huismeter vergelijken"
+  },
+  "hint": {
+    "en": "Use a different meter on the same incoming supply. Never use this app’s tags as the source. Direct CT1 minus the reference, within five seconds. No Energy changes.",
+    "de": "Anderen Zähler am selben Hausanschluss verwenden. Keine Werte aus dieser App. Direktes CT1 minus Referenz innerhalb von fünf Sekunden. Keine Energy-Änderung.",
+    "nl": "Gebruik een andere meter op dezelfde aansluiting. Geen tags uit deze app. Directe CT1 min referentie binnen vijf seconden. Geen wijziging in Energy."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "type": "dropdown",
+      "name": "source",
+      "title": {
+        "en": "Source",
+        "de": "Quelle",
+        "nl": "Bron"
+      },
+      "values": [
+        {
+          "id": "p1",
+          "title": {
+            "en": "P1",
+            "de": "P1",
+            "nl": "P1"
+          }
+        },
+        {
+          "id": "tibber",
+          "title": {
+            "en": "Tibber",
+            "de": "Tibber",
+            "nl": "Tibber"
+          }
+        },
+        {
+          "id": "utility",
+          "title": {
+            "en": "Other meter",
+            "de": "Anderer Zähler",
+            "nl": "Andere meter"
+          }
+        }
+      ]
+    },
+    {
+      "type": "dropdown",
+      "name": "scope",
+      "title": {
+        "en": "Scope",
+        "de": "Bereich",
+        "nl": "Bereik"
+      },
+      "values": [
+        {
+          "id": "unconfirmed",
+          "title": {
+            "en": "Confirm scope",
+            "de": "Bereich bestätigen",
+            "nl": "Bevestig bereik"
+          }
+        },
+        {
+          "id": "whole_property",
+          "title": {
+            "en": "Same property",
+            "de": "Gleicher Hausanschluss",
+            "nl": "Zelfde aansluiting"
+          }
+        }
+      ]
+    },
+    {
+      "type": "dropdown",
+      "name": "sign",
+      "title": {
+        "en": "Sign",
+        "de": "Vorzeichen",
+        "nl": "Teken"
+      },
+      "values": [
+        {
+          "id": "import_positive",
+          "title": {
+            "en": "Positive import",
+            "de": "Bezug positiv",
+            "nl": "Positieve afname"
+          }
+        },
+        {
+          "id": "export_positive",
+          "title": {
+            "en": "Positive export",
+            "de": "Einspeisung positiv",
+            "nl": "Positieve teruglevering"
+          }
+        }
+      ]
+    },
+    {
+      "name": "watts",
+      "type": "number",
+      "title": {
+        "en": "Meter (W)",
+        "de": "Zähler (W)",
+        "nl": "Meter (W)"
+      },
+      "min": -100000,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "name": "observed",
+      "type": "number",
+      "title": {
+        "en": "Observation time (Unix seconds)",
+        "de": "Messzeit (Unix-Sekunden)",
+        "nl": "Meettijd (Unix-seconden)"
+      },
+      "min": 1,
+      "max": 4102444800,
+      "step": 1
+    },
+    {
+      "name": "expires",
+      "type": "number",
+      "title": {
+        "en": "Valid for (s)",
+        "de": "Gültig für (s)",
+        "nl": "Geldig voor (s)"
+      },
+      "min": 1,
+      "max": 30,
+      "step": 1
+    }
+  ],
+  "tokens": [
+    {
+      "name": "direct_w",
+      "type": "number",
+      "title": {
+        "en": "Direct CT1 (W)",
+        "de": "Direktes CT1 (W)",
+        "nl": "Directe CT1 (W)"
+      },
+      "example": 1
+    },
+    {
+      "name": "reference_w",
+      "type": "number",
+      "title": {
+        "en": "Reference (W)",
+        "de": "Referenz (W)",
+        "nl": "Referentie (W)"
+      },
+      "example": 1
+    },
+    {
+      "name": "difference_w",
+      "type": "number",
+      "title": {
+        "en": "Difference (W)",
+        "de": "Differenz (W)",
+        "nl": "Verschil (W)"
+      },
+      "example": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Compare [[source]] at [[scope]], [[sign]], [[watts]] W at [[observed]] for [[expires]] s",
+    "de": "Vergleiche [[source]] am [[scope]], [[sign]], [[watts]] W um [[observed]] für [[expires]] s",
+    "nl": "Vergelijk [[source]] op [[scope]], [[sign]], [[watts]] W om [[observed]] voor [[expires]] s"
+  },
+  "advanced": true
+}

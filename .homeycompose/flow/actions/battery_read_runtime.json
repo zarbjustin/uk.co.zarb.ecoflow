@@ -1,0 +1,72 @@
+{
+  "id": "battery_read_runtime",
+  "title": {
+    "en": "Estimate battery runtime",
+    "de": "Akkulaufzeit schätzen",
+    "nl": "Gebruiksduur van batterij schatten"
+  },
+  "titleFormatted": {
+    "en": "Estimate runtime at [[watts]] W and [[efficiency]]% efficiency",
+    "de": "Laufzeit bei [[watts]] W und [[efficiency]] % Wirkungsgrad schätzen",
+    "nl": "Gebruiksduur bij [[watts]] W en [[efficiency]]% rendement schatten"
+  },
+  "hint": {
+    "en": "Uses configured capacity and current limits. Assumes a constant load. It does not check whether the battery can deliver this power.",
+    "de": "Nutzt eingestellte Kapazität und aktuelle Grenzen bei konstanter Last. Prüft die lieferbare Leistung nicht.",
+    "nl": "Gebruikt ingestelde capaciteit en actuele grenzen bij constante belasting. Controleert het leverbare vermogen niet."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream|stream_5000_system"
+    },
+    {
+      "type": "number",
+      "name": "watts",
+      "title": {
+        "en": "Load (W)",
+        "de": "Last (W)",
+        "nl": "Belasting (W)"
+      },
+      "min": 1,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "efficiency",
+      "title": {
+        "en": "Efficiency (%)",
+        "de": "Wirkungsgrad (%)",
+        "nl": "Rendement (%)"
+      },
+      "min": 1,
+      "max": 100,
+      "step": 1
+    }
+  ],
+  "advanced": true,
+  "tokens": [
+    {
+      "name": "usable_kwh",
+      "type": "number",
+      "title": {
+        "en": "Estimated usable energy (kWh)",
+        "de": "Geschätzte nutzbare Energie (kWh)",
+        "nl": "Geschatte bruikbare energie (kWh)"
+      },
+      "example": 2
+    },
+    {
+      "name": "minutes",
+      "type": "number",
+      "title": {
+        "en": "Estimated whole minutes",
+        "de": "Geschätzte volle Minuten",
+        "nl": "Geschatte hele minuten"
+      },
+      "example": 108
+    }
+  ]
+}

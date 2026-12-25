@@ -1,0 +1,20 @@
+{
+  "id": "meter_ct2_current",
+  "title": {
+    "en": "CT2 has a current reading",
+    "de": "CT2 liefert einen aktuellen Messwert",
+    "nl": "CT2 heeft een actuele meting"
+  },
+  "hint": {
+    "en": "Requires a configured CT2 circuit. Zero watts is a reading.",
+    "de": "Erfordert einen eingerichteten CT2-Stromkreis. Null Watt ist ein Messwert.",
+    "nl": "Vereist een ingesteld CT2-circuit. Nul watt is een meting."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    }
+  ]
+}

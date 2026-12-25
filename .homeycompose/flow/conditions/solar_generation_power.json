@@ -1,0 +1,67 @@
+{
+  "id": "solar_generation_power",
+  "title": {
+    "en": "Check Solar generation against a level",
+    "de": "Solarleistung mit einem Wert vergleichen",
+    "nl": "Vergelijk zonneproductie met een grens"
+  },
+  "titleFormatted": {
+    "en": "Solar generation is [[direction]] [[level]] W",
+    "de": "Solarleistung liegt [[direction]] [[level]] W",
+    "nl": "Zonneproductie ligt [[direction]] [[level]] W"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    },
+    {
+      "type": "dropdown",
+      "name": "direction",
+      "title": {
+        "en": "Comparison",
+        "de": "Vergleich",
+        "nl": "Vergelijking"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "above",
+            "de": "über",
+            "nl": "boven"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "below",
+            "de": "unter",
+            "nl": "onder"
+          }
+        },
+        {
+          "id": "at_most",
+          "title": {
+            "en": "at most",
+            "de": "höchstens",
+            "nl": "maximaal"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    }
+  ]
+}

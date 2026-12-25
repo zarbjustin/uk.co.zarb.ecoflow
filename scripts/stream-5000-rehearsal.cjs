@@ -1,6 +1,6 @@
 'use strict';
 // Synthetic replay only. No device, Homey instance, IO callback or live claim.
-const { comparePower, receiptDiagnostics } = require('../.homeybuild/lib/stream5000PairDiagnostics');
+const { comparePower, receiptDiagnostics, powerDirection } = require('../.homeybuild/lib/stream5000PairDiagnostics');
 const { authorityView } = require('../.homeybuild/lib/stream5000Authority');
 const { ownershipStudy } = require('./stream-5000-participant-study.cjs');
 const { timingPlan } = require('./stream-5000-stop-jitter.cjs');
@@ -33,11 +33,10 @@ function reconcile(samples) {
     localAt = Math.max(localAt,pair.localAt);
     cloudAt = Math.max(cloudAt,pair.cloudAt);
     if (repeated) totals.replay++;
-    else if (pair.agree) totals.agree++;
-    else if (!pair.opposite) totals.oneIdle++;
-    // Descriptive bin only. No adjustment to the 5 W band, alerts or Energy.
-    else if (Math.max(Math.abs(pair.localW),Math.abs(pair.cloudW)) <= 31) totals.lowOpposite++;
-    else totals.opposite++;
+    else {
+      const direction = powerDirection(pair.localW,pair.cloudW);
+      totals[direction === 'same' ? 'agree' : direction]++;
+    }
   }
   return totals;
 }

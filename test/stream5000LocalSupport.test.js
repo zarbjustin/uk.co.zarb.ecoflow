@@ -23,7 +23,7 @@ function fixture(options = {}) {
   socket.write = frame => {
     const offset = frame.readUInt16BE(8) - 40001;
     const grouped = offset === 0x208 && frame.readUInt16BE(10) === 7;
-    const words = grouped ? 7 : offset === 3 ? 8 : [0x1001, 0x20e, 0x820, 0x821, 0x822, 0x823,
+    const words = grouped ? 7 : offset === 3 ? 8 : [0x1000, 0x1002, 0x2010, 0x2300, 0x2301, 0x2302, 0x1001, 0x20e, 0x820, 0x821, 0x822, 0x823,
       0x2400, 0x1400, 0x1401, 0x217, 0x2200, 0x2201, 0x0800, 0x1610, 0x1611].includes(offset) ? 1 : 2;
     const repeat = requests.includes(offset);
     requests.push(offset);
@@ -589,10 +589,10 @@ test('plausible Modbus load cannot qualify a surplus preview or trigger its Flow
   assert.equal(snapshot.loadStatus, 'unverified');
   assert.equal(snapshot.values.load, null);
   assert.equal(powerPlan({ ...request, mode: 'charge' }, snapshot, snapshot.last).watts, 450);
-  assert.equal(f.requests.length, 29);
+  assert.equal(f.requests.length, 27);
 });
 
-test('activity and positive capability do not make eight zero limits usable in either direction', async () => {
+test('activity and positive capability do not make six zero limits usable in either direction', async () => {
   const { linkedComparison } = require('../.homeybuild/lib/stream5000Comparison');
   const { powerPlan } = require('../.homeybuild/lib/stream5000PowerPlan');
   for (const battery of [-400, 400]) {
@@ -615,7 +615,7 @@ test('activity and positive capability do not make eight zero limits usable in e
       assert.throws(() => powerPlan({ mode, stopAt, watts: 100, minutes: 1 }, sample, sample.last), /limits/);
       if (mode !== 'solar') assert.equal(r.readiness.checks[mode].reason, 'zero');
     }
-    assert.equal(f.requests.length, 29);
+    assert.equal(f.requests.length, 27);
   }
 });
 
@@ -627,10 +627,10 @@ test('power preview is one FC03 plan on the paired main without targets or heart
     assert.equal(result.version,'1.1.7.34');
     assert.deepEqual(f.requests.map(n=>n+40001),[
       40004,44098,44101,40012,45649,42049,49217,45121,45122,45633,45635,48705,48706,40536,
-      45647,45645,45637,45639,45643,45641,40527,40525,40521,40519,40523,45649,40012,44098,44101,
+      45647,45645,45637,45639,40527,40525,40521,40519,40523,45649,40012,44098,44101,
     ]);
-    assert.equal(result.values.inverterInput,500);
-    assert.equal(result.values.inverterOutput,400);
+    assert.equal(result.values.inverterInput,undefined);
+    assert.equal(result.values.inverterOutput,undefined);
     assert.equal(result.values.faults,0);
     assert.equal(result.values.pointAfter,0);
     assert.equal(f.socket.closed,true);
@@ -644,7 +644,7 @@ test('preview refuses changed identity, role, firmware, group, occupied control 
     assert.equal(f.socket.closed,true);
   }
   const {powerPlan}=require('../.homeybuild/lib/stream5000PowerPlan');
-  for (const missing of [0x0800,0x1610,0x160a,0x1400,0x20e,0x2400,null]){
+  for (const missing of [0x0800,0x1610,0x1604,0x1400,0x20e,0x2400,null]){
     const snapshot=await fixture({exception:missing?{[missing]:2}:{},change(o,b,repeat){
       dataFor({...example,45121:700,45643:500,45641:400,45649:0,42049:0})(o,b);
       if(!missing&&o===0x1610&&repeat)b.writeUInt16BE(1);
@@ -670,7 +670,7 @@ test('Repair exposes preview on the system only and never sends internals or cre
   assert.deepEqual(await api.preview_local_power({}),{error:'unavailable'});
 });
 
-test('one linked comparison uses only 5 + 29 + 5 FC03 reads and never takes a member echo or a second support socket', async t => {
+test('one linked comparison uses only 5 + 27 + 5 FC03 reads and never takes a member echo or a second support socket', async t => {
   const { LocalSession } = require('../.homeybuild/lib/stream5000LocalSession');
   const member = 'ES21SYNTHETIC002', main = sn;
   const discovery = [member,main].map(id=>({id,address:host,port:1502,txt:{serial:id}}));
@@ -707,7 +707,7 @@ test('one linked comparison uses only 5 + 29 + 5 FC03 reads and never takes a me
   });
   for(const name of ['readLocalStream5000','checkLocalStream5000'])t.mock.method(reader,name,()=>assert.fail('unexpected supplementary read'));
   const r=await api.compare_local_readings('');
-  assert.deepEqual(wires.map(f=>f.requests.length),[5,29,5]);
+  assert.deepEqual(wires.map(f=>f.requests.length),[5,27,5]);
   assert.ok(wires.every(f=>f.socket.closed));
   assert.deepEqual(wires[0].requests,[3,0x1001,0x1004,0x1001,0x1004]);
   assert.deepEqual(wires[2].requests,wires[0].requests);
@@ -723,16 +723,17 @@ test('one linked comparison uses only 5 + 29 + 5 FC03 reads and never takes a me
   assert.equal(r.readiness.checks.target.status,'unknown');
   assert.deepEqual(r.diagnostic,{
     loadStatus:'invalid',loadReason:'aboveRange',allLimitsZero:true,reserve:100,floor:0,
-    validLimits:8,zeroLimits:8,availableCharge:52,availableDischarge:52,chargeLimit:0,dischargeLimit:0,
+    streamLimits:['chargeLimit','dischargeLimit','portInput','portOutput','meterInput','meterOutput'].map(key=>({key,status:'read',value:0})),
+    validLimits:6,zeroLimits:6,availableCharge:52,availableDischarge:52,chargeLimit:0,dischargeLimit:0,
   });
   assert.doesNotMatch(JSON.stringify(r),/SYNTHETIC|groupKey|192\.168|22000000|receipt(s|Key)|secret/);
   assert.equal(session.snapshot(),null);
-  // Cache changed while the same 39-read plan ran. Suppress the delta only for that source.
+  // Cache changed while the same 37-read plan ran. Suppress the delta only for that source.
   let reads=0;wires=[];
   owner.getComparisonReadings=()=>({systemBatteryW:{value:++reads===1?-920:1200,receivedAt:Date.now()}});
   const changed=await api.compare_local_readings('');
   assert.equal(reads,2);
-  assert.deepEqual(wires.map(f=>f.requests.length),[5,29,5]);
+  assert.deepEqual(wires.map(f=>f.requests.length),[5,27,5]);
   assert.equal(changed.app.systemBatteryW.timing,'changed');
   assert.equal(changed.app.systemBatteryW.value,1200);
   assert.equal(changed.app.systemBatteryW.delta,null);
@@ -740,7 +741,7 @@ test('one linked comparison uses only 5 + 29 + 5 FC03 reads and never takes a me
   assert.equal(changed.cloud.systemBatteryW.delta,-21);
   stale=true;wires=[];
   await assert.rejects(api.compare_local_readings(''),/scope/);
-  assert.deepEqual(wires.map(f=>f.requests.length),[5,29,5]);
+  assert.deepEqual(wires.map(f=>f.requests.length),[5,27,5]);
   session.stop();
 });
 
@@ -770,7 +771,7 @@ test('load diagnostics distinguish absent, unsupported, invalid and unqualified 
       assert.equal(invalid.diagnostic.loadStatus,'unavailable');
       assert.equal(invalid.diagnostic.loadReason,undefined);
     }
-    assert.equal(f.requests.length,29);
+    assert.equal(f.requests.length,27);
     assert.ok(sample.receipts.battery>=sample.at && sample.receipts.battery<=sample.last);
   }
 });
@@ -813,7 +814,7 @@ test('wire sentinel and missing limit stay distinct through the preview and Repa
     });
     assert.deepEqual(await api.preview_local_power({mode:'charge', watts:100, minutes:1, stopAt:80}),
       {error:'limits', bound:'availableCharge',reason});
-    assert.equal(f.requests.length,29);
+    assert.equal(f.requests.length,27);
   }
 });
 
@@ -921,4 +922,81 @@ test('a new election between selector and target reads stops before the next pro
     assert.equal(r.wires.at(-1).serial, r.first);
     assert.deepEqual(r.wires.at(-1).requests, expected.slice(0, expected.indexOf(trigger) + 1));
   }
+});
+
+test('1.3.4 six STREAM limits exclude DELTA offsets, classify incomplete values and keep control on hold',async()=>{
+  const {linkedComparison}=require('../.homeybuild/lib/stream5000Comparison');
+  const {powerPlan,recheckBatteryPlan}=require('../.homeybuild/lib/stream5000PowerPlan');
+  const req={mode:'charge',stopAt:80,watts:100,minutes:1};
+  for(const serial of [sn,'ES22SYNTHETIC001']){
+    const params={...example,45121:500,45122:600,45649:0,42049:0,40527:50,45633:500,45635:600};
+    const f=fixture({serial,change:dataFor(params)});
+    const v=await f.preview();
+    const check=data=>linkedComparison(data,serial,{},undefined,null,data.last);
+    assert.equal(f.requests.some(offset=>offset===0x160a||offset===0x1608),false);
+    assert.equal(v.limitProfile,'stream134');
+    const r=check(v);
+    assert.equal(r.diagnostic.validLimits,6);
+    assert.equal(r.readiness.checks.charge.status,'unknown');
+    assert.equal(r.readiness.checks.discharge.status,'unknown');
+    assert.equal(r.readiness.authority.charge.permittedWatts,null);
+    assert.equal(r.readiness.decision,'hold');
+    assert.throws(()=>recheckBatteryPlan(req,{...v,values:{...v.values,point:1,pointAfter:1}},v.last),/limits/);
+    for(const field of r.diagnostic.streamLimits){
+      const key=field.key;
+      const side=/Output|discharge/.test(key)?'discharge':'charge';
+      const action={...req,mode:side,stopAt:side==='charge'?80:20};
+      for(const value of [0,null,Infinity,-1,100001]){
+        const snap={...v,values:{...v.values,[key]:value,inverterInput:999,inverterOutput:999}};
+        assert.throws(()=>powerPlan(action,snap,v.last),/limits/);
+        assert.notEqual(check(snap).readiness.checks[side].status,'verified');
+      }
+    }
+    const bad=await fixture({serial,change:dataFor({...params,45637:100001}),exception:{[0x1600]:2}}).preview();
+    const diagnostic=check(bad).diagnostic;
+    assert.equal(diagnostic.validLimits,4);
+    assert.equal(diagnostic.streamLimits.find(x=>x.key==='chargeLimit').status,'unsupported');
+    assert.equal(diagnostic.streamLimits.find(x=>x.key==='meterInput').status,'invalid');
+    assert.equal(check({...v,model:'XX00'}).readiness.model,null);
+  }
+});
+
+test('system health reads are voluntary and role-fenced, independent of grid connectivity and never expose identifiers',async()=>{
+ const good=(off,b)=>{
+   if(off===0x1000)b.writeUInt16BE(3);
+   if(off===0x1002)b.writeUInt16BE(2);
+   if(off===0x2202)b.writeFloatBE(13);
+   if(off===0x2204)b.writeFloatBE(24);
+   if(off===0x2400)b.writeUInt16BE(1);
+   if(off===0x800)b.writeUInt16BE(0);
+   if(off===0x2010)b.writeUInt16BE(1);
+ };
+ const run=(opts={},serial=sn)=>{
+   const f=fixture({change:good,serial,...opts});
+   return reader.readLocalHealth(host,serial,new AbortController().signal,f.connect,1502);
+ };
+ for(const serial of [sn,'ES22SYNTHETIC001']){
+   const {summary}=await run({},serial);
+   assert.deepEqual(summary,{firmware:'1.1.7.34',offline:1,systemFaults:0,mainErrors:1,
+     grid:'onGrid',coolest:13,warmest:24,packs:[52,52]});
+   assert.ok(!JSON.stringify(summary).includes(serial));
+ }
+ for (const opts of [{role:0},{endRole:0},{relink:true},{change(off,b,repeat){good(off,b);if(off===11&&repeat)b.writeUInt32BE(1);}}])
+   await assert.rejects(run(opts),/scope/);
+ await assert.rejects(run({identity:'ES21SYNTHETIC077'}),/identity/);
+ await assert.rejects(run({},'ES61SYNTHETIC001'),/invalid/);
+ for(const change of [0,4,65535]){
+   const {summary}=await run({change(off,b){good(off,b);if(off===0x1002)b.writeUInt16BE(change);}});
+   assert.equal(summary.offline,null);
+ }
+ const {summary}=await run({change(off,b,repeat){
+   good(off,b);if(off===0x1000&&repeat)b.writeUInt16BE(7);
+   if(off===0x2204)b.writeFloatBE(-5);
+   if(off===0x2301)b.writeUInt16BE(101);
+ },exception:{[0x2400]:2}});
+ assert.equal(summary.offline,null);assert.equal(summary.grid,null);assert.equal(summary.coolest,null);
+ assert.equal(summary.warmest,null);assert.deepEqual(summary.packs,[52,null]);
+ const f=fixture();
+ await assert.rejects(reader.readLocalHealth(host,sn,new AbortController().signal,f.connect,1502,()=>false),/scope/);
+ assert.deepEqual(f.requests,[3,0x1001,0x1004]);
 });

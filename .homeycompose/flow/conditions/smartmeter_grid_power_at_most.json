@@ -1,0 +1,69 @@
+{
+  "id": "smartmeter_grid_power_at_most",
+  "title": {
+    "en": "Grid import or export is within a limit",
+    "de": "Netzbezug oder Einspeisung liegt höchstens bei einem Wert",
+    "nl": "Afname of teruglevering is maximaal een waarde"
+  },
+  "titleFormatted": {
+    "en": "Grid [[direction]] is at most [[watts]] W",
+    "de": "[[direction]] beträgt höchstens [[watts]] W",
+    "nl": "[[direction]] is maximaal [[watts]] W"
+  },
+  "hint": {
+    "en": "An opposite direction counts as zero. Dual CT requires direct CT1.",
+    "de": "Die Gegenrichtung zählt als null. Dual CT erfordert direktes CT1.",
+    "nl": "De andere richting telt als nul. Dual CT vereist directe CT1."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter|smartmeter_dual_ct_energy"
+    },
+    {
+      "type": "dropdown",
+      "name": "direction",
+      "title": {
+        "en": "Direction",
+        "de": "Richtung",
+        "nl": "Richting"
+      },
+      "values": [
+        {
+          "id": "import",
+          "title": {
+            "en": "import",
+            "de": "Bezug",
+            "nl": "afname"
+          }
+        },
+        {
+          "id": "export",
+          "title": {
+            "en": "export",
+            "de": "Einspeisung",
+            "nl": "teruglevering"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "watts",
+      "min": 0,
+      "title": {
+        "en": "Power",
+        "de": "Leistung",
+        "nl": "Vermogen"
+      },
+      "placeholder": {
+        "en": "W",
+        "de": "W",
+        "nl": "W"
+      },
+      "max": 100000,
+      "step": 1
+    }
+  ]
+}

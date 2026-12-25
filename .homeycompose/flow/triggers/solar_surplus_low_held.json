@@ -1,0 +1,61 @@
+{
+  "id": "solar_surplus_low_held",
+  "title": {
+    "en": "Estimated Solar surplus stays low",
+    "de": "Geschätzter Solarüberschuss bleibt niedrig",
+    "nl": "Geschat zonneoverschot blijft laag"
+  },
+  "titleFormatted": {
+    "en": "Estimated surplus stays at or below [[level]] W for [[seconds]] s",
+    "de": "Überschuss bleibt [[seconds]] s bei höchstens [[level]] W",
+    "nl": "Overschot blijft [[seconds]] s op of onder [[level]] W"
+  },
+  "hint": {
+    "en": "Requires current Solar and Home Battery readings for the same system. Battery discharge counts as zero spare Solar.",
+    "de": "Erfordert aktuelle Solar- und Hausakkuwerte desselben Systems. Bei Entladung gilt der Überschuss als null.",
+    "nl": "Vereist actuele metingen van Solar en de thuisbatterij van hetzelfde systeem. Bij ontladen is het overschot nul."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Power (W)",
+        "de": "Leistung (W)",
+        "nl": "Vermogen (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "type": "number",
+      "name": "seconds",
+      "title": {
+        "en": "Duration (s)",
+        "de": "Dauer (s)",
+        "nl": "Duur (s)"
+      },
+      "min": 1,
+      "max": 1800,
+      "step": 1
+    }
+  ],
+  "tokens": [
+    {
+      "name": "reading",
+      "type": "number",
+      "title": {
+        "en": "Estimated surplus (W)",
+        "de": "Geschätzter Überschuss (W)",
+        "nl": "Geschat overschot (W)"
+      },
+      "example": 0
+    }
+  ]
+}

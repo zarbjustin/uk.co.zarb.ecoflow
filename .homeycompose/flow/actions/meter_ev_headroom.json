@@ -1,0 +1,150 @@
+{
+  "id": "meter_ev_headroom",
+  "title": {
+    "en": "Check EV charging during peak import",
+    "de": "E-Auto bei Lastspitze prüfen",
+    "nl": "EV-laden bij piekafname controleren"
+  },
+  "hint": {
+    "en": "Direct CT1 already includes the charger. Negative headroom means import is above your limit. Advice only.",
+    "de": "Direktes CT1 enthält die Ladestation. Negative Reserve bedeutet Bezug über der Grenze. Nur Hinweis.",
+    "nl": "Directe CT1 bevat de laadpaal. Negatieve ruimte betekent afname boven de limiet. Alleen advies."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "type": "dropdown",
+      "name": "source",
+      "title": {
+        "en": "Source",
+        "de": "Quelle",
+        "nl": "Bron"
+      },
+      "values": [
+        {
+          "id": "unconfirmed",
+          "title": {
+            "en": "Confirm meter",
+            "de": "Zähler bestätigen",
+            "nl": "Bevestig meter"
+          }
+        },
+        {
+          "id": "evse",
+          "title": {
+            "en": "Charger",
+            "de": "Ladestation",
+            "nl": "Laadpaal"
+          }
+        }
+      ]
+    },
+    {
+      "type": "dropdown",
+      "name": "scope",
+      "title": {
+        "en": "Scope",
+        "de": "Bereich",
+        "nl": "Bereik"
+      },
+      "values": [
+        {
+          "id": "unconfirmed",
+          "title": {
+            "en": "Confirm scope",
+            "de": "Bereich bestätigen",
+            "nl": "Bevestig bereik"
+          }
+        },
+        {
+          "id": "inside_property",
+          "title": {
+            "en": "Inside CT1",
+            "de": "Hinter CT1",
+            "nl": "Achter CT1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "watts",
+      "type": "number",
+      "title": {
+        "en": "Charger (W)",
+        "de": "Ladestation (W)",
+        "nl": "Laadpaal (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "name": "observed",
+      "type": "number",
+      "title": {
+        "en": "Observation time (Unix seconds)",
+        "de": "Messzeit (Unix-Sekunden)",
+        "nl": "Meettijd (Unix-seconden)"
+      },
+      "min": 1,
+      "max": 4102444800,
+      "step": 1
+    },
+    {
+      "name": "expires",
+      "type": "number",
+      "title": {
+        "en": "Valid for (s)",
+        "de": "Gültig für (s)",
+        "nl": "Geldig voor (s)"
+      },
+      "min": 1,
+      "max": 30,
+      "step": 1
+    },
+    {
+      "name": "limit",
+      "type": "number",
+      "title": {
+        "en": "Import limit (W)",
+        "de": "Bezugsgrenze (W)",
+        "nl": "Afnamelimiet (W)"
+      },
+      "min": 1,
+      "max": 100000,
+      "step": 1
+    }
+  ],
+  "tokens": [
+    {
+      "name": "headroom_w",
+      "type": "number",
+      "title": {
+        "en": "Import headroom (W)",
+        "de": "Bezugsreserve (W)",
+        "nl": "Afnamevrijheid (W)"
+      },
+      "example": 1
+    },
+    {
+      "name": "ev_peak",
+      "type": "boolean",
+      "title": {
+        "en": "EV charging above limit",
+        "de": "E-Auto lädt bei Grenzüberschreitung",
+        "nl": "EV laadt bij overschrijding"
+      },
+      "example": true
+    }
+  ],
+  "titleFormatted": {
+    "en": "Check [[source]] at [[scope]], [[watts]] W at [[observed]] for [[expires]] s, limit [[limit]] W",
+    "de": "Prüfe [[source]] am [[scope]], [[watts]] W um [[observed]] für [[expires]] s, Grenze [[limit]] W",
+    "nl": "Controleer [[source]] op [[scope]], [[watts]] W om [[observed]] voor [[expires]] s, limiet [[limit]] W"
+  },
+  "advanced": true
+}

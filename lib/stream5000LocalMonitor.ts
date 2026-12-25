@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { boundedWatts } from './stream5000LocalComparison';
 import type { Report, ReportField, CloudReport } from './stream5000Monitoring';
 import { ContinuityStudy, localLifetimeMs, type Totals } from './stream5000Continuity';
+import { BatteryHealth } from './streamReliability';
 import { pairWindowMs } from './stream5000PairDiagnostics';
 import { chargingState } from './streamAc5000Mapping';
 
@@ -81,13 +82,23 @@ export function monitoringView(local: Report, app: Report, cloud: Report | undef
   status: Status, now: number, solar?: Report, withExpiry = false, resetAt = 0) {
   const options: Options = new Map();
   for (const key of fields) {
-    options.set(key, [
-      // Never reconstruct household consumption from unrelated measurement points.
-      key === 'systemLoadW' ? undefined : observation(local, key, 'local', now),
-      key === 'systemPvW' ? observation(solar, key, 'solar', now) : undefined,
-      observation(app, key, 'app', now),
-      observation(cloud, key, 'cloud', now),
-    ].filter((r): r is Observation => !!r));
+    const available: Observation[] = [];
+    // Never reconstruct household consumption from unrelated measurement points.
+    const direct = key === 'systemLoadW' ? undefined : observation(local, key, 'local', now);
+    if (direct) available.push(direct);
+    // A single-frame view only needs the first eligible value, plus one independent
+    // battery reference. Delayed widget frames still need every fallback.
+    if (withExpiry || !direct || key === 'systemBatteryW') {
+      const pv = key === 'systemPvW' ? observation(solar, key, 'solar', now) : undefined;
+      if (pv) available.push(pv);
+      const remote = withExpiry || !pv ? observation(app, key, 'app', now) : undefined;
+      if (remote) available.push(remote);
+      if (withExpiry || (!pv && !remote)) {
+        const fallback = observation(cloud, key, 'cloud', now);
+        if (fallback) available.push(fallback);
+      }
+    }
+    options.set(key, available);
   }
   // A cached local reading may be displayed after MQTT reconnect. As in
   // Advanced Flow, a comparison requires a new sample in the new session.
@@ -131,6 +142,7 @@ export class LocalMonitor {
   private readonly clock: () => number;
   private lastSeen = 0;
   private lastContact?: number;
+  private readonly batteryHealth = new BatteryHealth();
   private readonly study = new ContinuityStudy();
   private attempts = 0;
   private recoveries = 0;
@@ -204,6 +216,7 @@ export class LocalMonitor {
           && observation(result.fields, key, 'local', finished)) received[key] = { ...field };
       }
       if (!Object.keys(received).length) throw Error('unavailable');
+      if (!observation(this.sample, 'systemPvW', 'local', finished) || !received.systemPvW) this.pvEpoch = {};
       this.sample = received;
       // A suspended poller can outlive every field without receiving an error.
       if (this.interrupted || (this.lastContact !== undefined && finished - this.lastContact >= receiptLimit.local)) {
@@ -233,7 +246,11 @@ export class LocalMonitor {
         try {
           totals = energy?.();
         } catch { /* Keep the interval unpaired. */ }
-        this.study.sample(this.clock(), request.signal.aborted ? undefined : this.sample.systemBatteryW, totals);
+        const at = this.clock();
+        const report = request.signal.aborted ? undefined : this.sample;
+        this.batteryHealth.update(at, !!observation(report, 'systemBatteryW', 'local', at),
+          !!observation(report, 'systemSoc', 'local', at));
+        this.study.sample(at, report?.systemBatteryW, totals);
       }
       // A clock correction during an in-flight request must not re-arm the
       // old deadline. Allow small scheduler jitter on normal 10 s ticks only.
@@ -241,6 +258,11 @@ export class LocalMonitor {
         this.next = started + (this.failures ? Math.min(60000, 10000 * (2 ** this.failures)) : 9900);
       }
     }
+  }
+
+  // No I/O or session transitions on support reads.
+  healthSnapshot() {
+    return this.stopped ? undefined : this.batteryHealth.snapshot();
   }
 
   // Preserve expiry evidence without calling valid(), which can stop a session.
@@ -252,6 +274,15 @@ export class LocalMonitor {
     return power && { at: power.receivedAt, value: power.value };
   }
 
+  // Never use the diagram here. Its fallback could be the very Solar tile under test.
+  solarPoint() {
+    if (!this.current('systemPvW')) return undefined;
+    const power = this.sample.systemPvW;
+    return power && { at: power.receivedAt, watts: power.value, epoch: this.pvEpoch };
+  }
+
+  private pvEpoch = {};
+
   // Direct receipt only. Return a copy so consumers cannot alter monitoring.
   batteryPoint() {
     if (!this.current('systemBatteryW')) return undefined;
@@ -260,7 +291,7 @@ export class LocalMonitor {
   }
 
   // Health only. No fallback or value from the diagram is a Flow input.
-  current(key?: 'systemBatteryW' | 'systemSoc') {
+  current(key?: 'systemBatteryW' | 'systemSoc' | 'systemPvW') {
     if (!this.valid() || this.status !== 'ready') return false;
     const now = this.clock();
     return (key ? [key] : fields).some((field) => field !== 'systemLoadW'
@@ -278,7 +309,7 @@ export class LocalMonitor {
       health: {
         attempts: this.attempts, recoveries: this.recoveries, retryInSec, checking: this.reading,
       },
-      continuity: { ...this.study.summary(), ...this.study.coverage() },
+      continuity: { ...this.study.summary(), ...this.study.coverage(), ...this.study.reconciliation() },
     };
   }
 }

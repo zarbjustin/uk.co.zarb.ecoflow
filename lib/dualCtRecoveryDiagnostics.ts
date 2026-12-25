@@ -1,3 +1,4 @@
+import { meterCondition } from './streamReliability';
 import { LINKED_POWER_STATUSES } from './dualCtLinkedEs21';
 import { appMqttDiagnosticsSnapshot } from './appMqttDiagnostics';
 import { messageEvidenceSnapshot } from './dualCtMessageEvidence';
@@ -108,6 +109,11 @@ export function dualCtEnergyRecoverySnapshot(input: any) {
       mode: input.mode as string,
       ...(input.mode === 'single_phase' ? {
         ...(input.linkedRelay ? { linkedRelay: linkedRelaySnapshot(input.linkedRelay) } : {}),
+        ...(typeof input.availability === 'boolean' && typeof input.numericPower === 'boolean' ? {
+          availability: input.availability,
+          numericPower: input.numericPower,
+          condition: meterCondition(input.availability, input.numericPower, input.active === true ? input.linkedPowerStatus : null),
+        } : {}),
         feed: singlePhaseFeedSnapshot(input.feed),
         linkedPowerStatus: LINKED_POWER_STATUSES.includes(input.linkedPowerStatus) ? input.linkedPowerStatus as string : null,
         transport: appMqttDiagnosticsSnapshot(input.transport),

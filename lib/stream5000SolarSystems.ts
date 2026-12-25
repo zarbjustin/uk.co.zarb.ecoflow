@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type Homey from 'homey';
 import type { AppDevice } from './appDevices';
 import type { EcoFlowClient } from './EcoFlowClient';
@@ -8,7 +9,11 @@ import { isSupportedStream5000Sn } from './stream5000Models';
 
 type Context = { homey: Homey.Device['homey'] };
 type Contributor = { driver: string; device: Homey.Device; anchors: string[] };
-export type SolarSystem = { main: string; units: string[]; occupied: boolean; contributors: Contributor[] };
+export type SolarSystem = { main: string; units: string[]; occupied: boolean; contributors: Contributor[]; membership?: string };
+
+export function membershipKey(members: string[]) {
+  return createHash('sha256').update(JSON.stringify([...members].sort())).digest('hex');
+}
 
 function contributors(homey: Context['homey'], except?: Homey.Device): Contributor[] {
   const result: Contributor[] = [];
@@ -55,7 +60,10 @@ async function verifiedGroups(
       if (except || required.has(sn)) throw invalid();
     }
   };
-  const sources = new Set([...units, ...required]);
+  // Include original units in the membership proof without ever summing them
+  // or offering an original-only installation as a new 5000 system.
+  const originals = family === '5000' && except ? [...owned].filter(hasKnownStreamUnitPrefix) : [];
+  const sources = new Set([...units, ...required, ...originals]);
   await mapWithConcurrency([...sources], 4, resolve);
   const destinations = new Set([...required].map((sn) => routes.get(sn)!));
   const missing = [...new Set(routes.values())].filter((sn) => (owned.has(sn) || destinations.has(sn)) && !sources.has(sn));
@@ -87,6 +95,12 @@ async function verifiedGroups(
     groups.get(main)!.units.push(sn);
   }
   if (unresolved && !groups.size) throw invalid();
+  if (family === '5000' && except) {
+    for (const group of groups.values()) {
+      const linked = originals.filter((sn) => routes.get(sn) === group.main);
+      group.membership = membershipKey([...group.units, ...linked]);
+    }
+  }
   return [...groups.values()].filter((group) => !original || group.main === routes.get(original));
 }
 

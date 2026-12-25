@@ -1,0 +1,69 @@
+{
+  "id": "stream_unit_level",
+  "title": {
+    "en": "Unit battery level meets a threshold",
+    "de": "Ladestand des Geräts erfüllt eine Bedingung",
+    "nl": "Batterijniveau van apparaat voldoet aan de grens"
+  },
+  "titleFormatted": {
+    "en": "Unit battery level is [[direction]] [[level]]%",
+    "de": "Ladestand dieses Geräts beträgt [[direction]] [[level]] %",
+    "nl": "Lading van dit apparaat is [[direction]] [[level]]%"
+  },
+  "hint": {
+    "en": "Ultra X and AC Pro only. Requires a current report from this unit.",
+    "de": "Nur Ultra X und AC Pro. Erfordert einen aktuellen Bericht dieses Geräts.",
+    "nl": "Alleen Ultra X en AC Pro. Vereist een actuele meting van dit apparaat."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_unit"
+    },
+    {
+      "type": "dropdown",
+      "name": "direction",
+      "title": {
+        "en": "Direction",
+        "de": "Richtung",
+        "nl": "Richting"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "at least",
+            "de": "mindestens",
+            "nl": "minstens"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "at most",
+            "de": "höchstens",
+            "nl": "maximaal"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Battery level",
+        "de": "Batteriestand",
+        "nl": "Batterijniveau"
+      },
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "placeholder": {
+        "en": "%",
+        "de": "%",
+        "nl": "%"
+      }
+    }
+  ]
+}

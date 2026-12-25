@@ -447,6 +447,8 @@ test('below Flow keeps CT1 and CT2 dwell independent and rejects missing, partia
   t.mock.method(Date, 'now', () => now);
   const device = new Driver(); enabled(device);
   device.displaySettings.display_ct2 = 'single_phase';
+  device.getAvailable = () => device.available;
+  const ct2Current = () => require('../.homeybuild/lib/energyFlows').evaluate('meter_ct2_current', {}, device.energyWatch.view(now,false), now);
   const card = new EventEmitter(); const events = [];
   card.getArgumentValues = async () => ['ct1', 'ct2'].map(channel => ({ channel, direction: 'import', watts: 500,
     seconds: 1, hysteresis: 100, cooldown: 0 }));
@@ -466,10 +468,13 @@ test('below Flow keeps CT1 and CT2 dwell independent and rejects missing, partia
   const ct2 = [[998, -100], [991, -100], [992, 0], [993, 0]];
   await sample(100000, ct2); await sample(101000, ct2);
   assert.equal(events.length, 0, 'CT2 is off until its polarity is confirmed');
+  assert.equal(ct2Current(), false);
   device.displaySettings.ct2_flow_import_sign = 'negative';
   await sample(102000, ct1);
   await sample(103000, ct2);
+  assert.equal(ct2Current(), true);
   await sample(103400, [[991, 0]]);
+  assert.equal(ct2Current(), false);
   await sample(104000, ct2);
   assert.equal(events.length, 0, 'partial CT2 must restart dwell, and CT2 must not advance CT1');
   await sample(105000, ct1);
@@ -478,10 +483,12 @@ test('below Flow keeps CT1 and CT2 dwell independent and rejects missing, partia
   assert.equal(events.length, 2);
   assert.equal(events[1].state.channel, 'ct2');
   assert.equal(events[1].tokens.power, 100);
+  assert.equal(ct2Current(), true);
   assert.equal(device.belowNotificationEventCurrent('ct2', events[1].state.observation), true);
   assert.equal(device.belowNotificationEventCurrent('ct1', events[1].state.observation), false);
   connected = false;
   assert.equal(device.belowNotificationEventCurrent('ct1', events[0].state.observation), false, 'CT1 rejects pending delivery immediately on disconnect');
+  assert.equal(ct2Current(), false);
   assert.equal(device.belowNotificationEventCurrent('ct2', events[1].state.observation), false, 'CT2 rejects pending delivery immediately on disconnect');
   connected = true;
   await sample(110100, ct2, { retained: true });
@@ -1381,7 +1388,9 @@ test('cold House relay crosses the shared router, physical monitor and paired En
   await d.adapter.refresh();
   assert.equal(d.getCapabilityValue('measure_power'), -73);
   assert.equal(d.available, true);
+  d.getAvailable = () => d.available;
   const diag = d.getDualCtEnergyDiagnostics();
+  assert.equal(diag.condition, 'relay');
   assert.equal(diag.linkedPowerStatus, 'phase_relay_available');
   assert.equal(diag.linkedRelay.transport.propertyFrames, 1);
   assert.equal(diag.linkedRelay.transport.replyFrames, 1);
@@ -1394,15 +1403,21 @@ test('cold House relay crosses the shared router, physical monitor and paired En
   assert.equal(d.available, false);
   assert.equal(d.getCapabilityValue('measure_power'), null);
   assert.deepEqual([...d.store.entries()], checkpoint);
+  assert.equal(d.getDualCtEnergyDiagnostics().condition, 'unavailable');
+  d.getAvailable = () => true;
+  assert.equal(d.getDualCtEnergyDiagnostics().condition, 'no_watts');
+  d.getAvailable = () => d.available;
   now++;
   router.onMessage(property(host), packet(host, 0), meta);
   await d.adapter.refresh();
   assert.equal(d.getCapabilityValue('measure_power'), 0);
+  assert.equal(d.getDualCtEnergyDiagnostics().condition, 'relay');
   now++;
   router.onMessage(property(meter), payload(50), meta);
   await settle(); await d.adapter.refresh();
   assert.equal(d.getCapabilityValue('measure_power'), 50);
   assert.equal(d.getDualCtEnergyDiagnostics().linkedPowerStatus, 'direct_ct1_active');
+  assert.equal(d.getDualCtEnergyDiagnostics().condition, 'direct');
 });
 
 function paired421(readFirmware) {
@@ -2015,3 +2030,36 @@ for (const held of [null, -300]) {
     assert.equal(d.getCapabilityValue(phase), -300);
   });
 }
+
+test('new Flow readings require applied direct CT1 and a current connection and leave counters untouched', async t => {
+  let now=100000, current=true, seq=0;
+  t.mock.method(Date,'now',()=>now);
+  const d=paired421(async ()=>'1.0.0.52');
+  d.getAvailable=()=>d.available;
+  await d.onInit(); await settle();
+  t.after(()=>d.onUninit());
+  const send=async w=>{
+    d.subscriptions.at(-1)(payload(w,false,++seq),'/app/device/property/'+sn,{
+      receivedAt:now,receivedMonoMs:now,retained:false,duplicate:false,connectionEpoch:3,isCurrent:()=>current,
+    });
+    await settle();
+  };
+  assert.throws(()=>d.verifiedGridWatts());
+  await send(3600);
+  now+=1000;
+  await send(-600);
+  const checkpoint=structuredClone([...d.store]);
+  const writes=d.writes.length;
+  assert.equal(d.verifiedGridWatts(),-600);
+  assert.equal(d.energyWatch.view(now,false).direct.value,-600);
+  d.values.set('measure_power',100);
+  assert.throws(()=>d.verifiedGridWatts());
+  d.values.set('measure_power',-600);
+  current=false;
+  assert.throws(()=>d.verifiedGridWatts());
+  assert.equal(d.energyWatch.view(now,false).direct,undefined);
+  current=true; now+=5000;
+  assert.throws(()=>d.verifiedGridWatts());
+  assert.deepEqual([...d.store],checkpoint);
+  assert.equal(d.writes.length,writes);
+});

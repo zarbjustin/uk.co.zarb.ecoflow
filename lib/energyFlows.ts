@@ -1,16 +1,19 @@
 import type Homey from 'homey';
+import { headroom } from './propertyAdvice';
 import {
   bounded, combine, DayEnergy, dayKey, meetsDemand, profitable, Sample, Signals, valid,
 } from './energyAdvice';
 
 export const rules = {
-  meter: ['meter_reading_health', 'meter_source_changed', 'meter_ct2_high'],
-  solar: ['solar_generation_held', 'solar_observed_today', 'solar_reporting_health', 'solar_surplus_held'],
+  meter: ['meter_reading_health', 'meter_source_changed', 'meter_ct2_high', 'meter_headroom_held', 'meter_headroom_above_held'],
+  solar: ['solar_generation_held', 'solar_observed_today', 'solar_reporting_health', 'solar_surplus_held', 'solar_surplus_low_held'],
   battery: ['battery_energy_crossed', 'battery_limit_reached'],
-  system: ['battery_temperature_high', 'battery_reported_mode_changed'],
+  system: ['battery_temperature_high', 'battery_temperature_low', 'battery_reported_mode_changed'],
   legacy: ['tariff_window_entered'],
 };
 export const conditions = [
+  'meter_ct2_current', 'meter_headroom_at_least', 'solar_generation_power', 'solar_surplus_at_most',
+  'battery_at_limit', 'battery_temperature',
   'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above',
   'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive',
 ];
@@ -33,30 +36,18 @@ function signed(value: number, flow: string) {
   return Math.max(0, flow === 'export' ? -value : value);
 }
 
-export function evaluate(id: string, a: Args, view: View, now: number) {
-  if (id === 'meter_direct_current') return valid(view.direct, now);
-  if (id === 'solar_generation_current') return valid(view.solar, now);
-  if (id === 'tariff_margin_positive') return profitable(a.cost, a.future, a.efficiency, a.margin);
-  if (id === 'battery_covers_demand') return meetsDemand(requireValue(view.usable, now), a.watts, a.minutes, a.efficiency);
-  if (id === 'battery_energy_available' && ['space', 'usable'].includes(a.metric) && bounded(a.level, 0, 200)) {
-    return direction(a, requireValue(a.metric === 'space' ? view.space : view.usable, now));
-  }
-  if (id === 'solar_observed_above' && bounded(a.level, 0, 10000)) return requireValue(view.today, now) > a.level;
-  if (id === 'solar_surplus_above' && bounded(a.level, 0, 100000)) return requireValue(view.surplus, now) > a.level;
-  if (id === 'meter_circuit_power' && ['ct1', 'ct2'].includes(a.channel) && bounded(a.level, 0, 100000)) {
-    return direction(a, signed(requireValue(a.channel === 'ct1' ? view.direct : view.ct2, now), a.flow));
-  }
-  throw Error('Invalid energy condition');
-}
-
 function select(id: string, a: Args, v: View, now: number) {
   switch (id) {
+    case 'meter_headroom_above_held':
+    case 'meter_headroom_held': return headroom(v.direct, a.limit, now);
     case 'meter_reading_health': return v.direct;
     case 'solar_reporting_health':
     case 'solar_generation_held': return v.solar;
     case 'solar_observed_today': return v.today;
+    case 'solar_surplus_low_held':
     case 'solar_surplus_held': return v.surplus;
     case 'battery_reported_mode_changed': return v.mode;
+    case 'battery_temperature_low':
     case 'battery_temperature_high': return v.temperature;
     case 'tariff_window_entered': return v.price;
     case 'meter_ct2_high': return v.ct2 && { ...v.ct2, value: signed(v.ct2.value, a.flow) };
@@ -74,11 +65,49 @@ function select(id: string, a: Args, v: View, now: number) {
 }
 
 function matches(id: string, a: Args, x: number) {
+  if (id === 'meter_headroom_above_held') return x > a.level;
+  if (id === 'solar_surplus_low_held') return x <= a.level;
+  if (id === 'battery_temperature_low') return x < a.level;
+  if (id === 'meter_headroom_held') return x < a.level;
   if (id === 'battery_limit_reached') return a.limit === 'reserve' ? x <= 0 : x >= 0;
   if (id === 'solar_generation_held' && a.direction === 'below' && a.level === 0) return x === 0;
   if (id === 'meter_ct2_high' || id === 'solar_observed_today' || id === 'battery_temperature_high'
     || id === 'solar_surplus_held') return x > a.level;
   return direction(a, x);
+}
+
+export function evaluate(id: string, a: Args, view: View, now: number) {
+  if (id === 'meter_ct2_current') return valid(view.ct2, now);
+  if (id === 'meter_headroom_at_least' && bounded(a.limit, 1, 100000) && bounded(a.level, 0, a.limit)) {
+    return requireValue(headroom(view.direct, a.limit, now), now) >= a.level;
+  }
+  if (id === 'solar_generation_power' && bounded(a.level, 0, 100000)) {
+    const watts = requireValue(view.solar, now);
+    return a.direction === 'at_most' ? watts <= a.level : direction(a, watts);
+  }
+  if (id === 'solar_surplus_at_most' && bounded(a.level, 0, 100000)) {
+    return requireValue(view.surplus, now) <= a.level;
+  }
+  if (id === 'battery_at_limit' && ['reserve', 'ceiling'].includes(a.limit)) {
+    const gap = requireValue(select('battery_limit_reached', a, view, now), now);
+    return matches('battery_limit_reached', a, gap);
+  }
+  if (id === 'battery_temperature' && bounded(a.level, -40, 100)) {
+    return direction(a, requireValue(view.temperature, now));
+  }
+  if (id === 'meter_direct_current') return valid(view.direct, now);
+  if (id === 'solar_generation_current') return valid(view.solar, now);
+  if (id === 'tariff_margin_positive') return profitable(a.cost, a.future, a.efficiency, a.margin);
+  if (id === 'battery_covers_demand') return meetsDemand(requireValue(view.usable, now), a.watts, a.minutes, a.efficiency);
+  if (id === 'battery_energy_available' && ['space', 'usable'].includes(a.metric) && bounded(a.level, 0, 200)) {
+    return direction(a, requireValue(a.metric === 'space' ? view.space : view.usable, now));
+  }
+  if (id === 'solar_observed_above' && bounded(a.level, 0, 10000)) return requireValue(view.today, now) > a.level;
+  if (id === 'solar_surplus_above' && bounded(a.level, 0, 100000)) return requireValue(view.surplus, now) > a.level;
+  if (id === 'meter_circuit_power' && ['ct1', 'ct2'].includes(a.channel) && bounded(a.level, 0, 100000)) {
+    return direction(a, signed(requireValue(a.channel === 'ct1' ? view.direct : view.ct2, now), a.flow));
+  }
+  throw Error('Invalid energy condition');
 }
 
 function key(id: string, a: Args) {
@@ -94,13 +123,17 @@ function key(id: string, a: Args) {
   if (id.endsWith('_health')) choice('change', ['lost', 'recovered']);
   if (id === 'battery_limit_reached') choice('limit', ['reserve', 'ceiling']);
   if (id === 'battery_energy_crossed') choice('metric', ['space', 'usable']);
+  if (id === 'meter_headroom_held' || id === 'meter_headroom_above_held') {
+    number('limit', 1, 100000);
+    number('level', 0, a.limit);
+  }
   if (id === 'meter_ct2_high') choice('flow', ['import', 'export']);
   if (['solar_generation_held', 'battery_energy_crossed', 'tariff_window_entered'].includes(id)) choice('direction', ['above', 'below']);
   if (id.endsWith('_health') || id.endsWith('_held') || id === 'meter_ct2_high') number('seconds', 1, 1800);
-  if (['solar_generation_held', 'solar_surplus_held', 'meter_ct2_high'].includes(id)) number('level', 0, 100000);
+  if (['solar_generation_held', 'solar_surplus_held', 'solar_surplus_low_held', 'meter_ct2_high'].includes(id)) number('level', 0, 100000);
   if (id === 'solar_observed_today') number('level', 0, 10000);
   if (id === 'battery_energy_crossed') number('level', 0, 200);
-  if (id === 'battery_temperature_high') number('level', -40, 100);
+  if (id === 'battery_temperature_high' || id === 'battery_temperature_low') number('level', -40, 100);
   if (id === 'tariff_window_entered') number('level', -100000, 100000);
   return JSON.stringify(args);
 }
@@ -148,7 +181,7 @@ export class Edge {
     }
     const old = this.previous;
     this.previous = point;
-    const continuous = old && point.epoch === old.epoch && point.companion === old.companion
+    const continuous = old && point.epoch === old.epoch && point.companion === old.companion && point.pvSession === old.pvSession
       && point.basis === old.basis && point.at >= old.at && point.at < old.until;
     if (id === 'battery_reported_mode_changed') {
       return continuous && point.at > old.at && old.value !== point.value ? ['Self-powered', 'Intelligent Mode+', 'Custom'][point.value] : undefined;
@@ -170,7 +203,23 @@ export class Edge {
   }
 }
 
-type Watch = { args: Args; edge: Edge; pending?: { at: number; id: number; value: number | string; epoch?: unknown; basis?: string; companion?: unknown; until?: number } };
+type Pending = Partial<Omit<Sample, 'value' | 'at'>> & {
+  at: number; id: number; value: number | string; receivedAt?: number;
+};
+type Watch = { args: Args; edge: Edge; pending?: Pending };
+
+function stillCurrent(id: string, args: Args, pending: Pending, view: View, now: number): boolean {
+  if (now < pending.at || now - pending.at >= 10000) return false;
+  if (id === 'meter_source_changed') return pending.value === view.source;
+  const sample = select(id, args, view, now);
+  if (id.endsWith('_health')) return valid(sample, now) === (args.change === 'recovered');
+  if (!valid(sample, now) || sample.epoch !== pending.epoch || pending.basis !== sample.basis
+    || pending.companion !== sample.companion || pending.pvSession !== sample.pvSession
+    || pending.receivedAt === undefined || sample.at < pending.receivedAt || !pending.until || now >= pending.until) return false;
+  if (id === 'battery_reported_mode_changed') return ['Self-powered', 'Intelligent Mode+', 'Custom'][sample.value] === pending.value;
+  return matches(id, args, sample.value);
+}
+
 type Topic = { card: any; update: () => void; revision: number; watchers: Map<string, Watch> };
 
 export class EnergyWatch {
@@ -189,8 +238,9 @@ export class EnergyWatch {
     this.read = read;
   }
 
-  view(now: number, includeSurplus = true) {
+  view(now: number, includeSurplus = true, trackDaily = true) {
     const v = this.read(now, includeSurplus);
+    if (!trackDaily) return v;
     if (v.counter) {
       const zone = this.device.homey.clock?.getTimezone?.();
       if (typeof zone !== 'string' || !zone) return v;
@@ -254,12 +304,15 @@ export class EnergyWatch {
     const now = Date.now();
     let v: View;
     try {
-      v = this.view(now, !!this.topics.get('solar_surplus_held')?.watchers.size);
+      v = this.view(now, !!this.topics.get('solar_surplus_held')?.watchers.size
+        || !!this.topics.get('solar_surplus_low_held')?.watchers.size);
     } catch {
       v = {};
     }
     for (const [id, topic] of this.topics) {
       for (const [rule, watcher] of topic.watchers) {
+        // Once a queued trigger loses its evidence, a later reading cannot revive it.
+        if (watcher.pending && !stillCurrent(id, watcher.args, watcher.pending, v, now)) watcher.pending = undefined;
         const value = watcher.edge.observe(id, watcher.args, v, now);
         if (value === undefined) continue;
         const sample = select(id, watcher.args, v, now);
@@ -267,9 +320,11 @@ export class EnergyWatch {
           id: ++this.sequence,
           at: now,
           value,
+          receivedAt: sample?.at,
           epoch: sample?.epoch,
           basis: sample?.basis,
           companion: sample?.companion,
+          pvSession: sample?.pvSession,
           until: sample?.until,
         };
         watcher.pending = event;
@@ -288,17 +343,16 @@ export class EnergyWatch {
   accepts(id: string, args: Args, state: Args) {
     try {
       const rule = key(id, args);
-      const pending = this.topics.get(id)?.watchers.get(rule)?.pending;
-      const now = Date.now();
-      if (!pending || state?.serial !== pending.id || state.rule !== rule || now < pending.at || now - pending.at >= 10000) return false;
-      const view = this.view(now);
-      if (id === 'meter_source_changed') return pending.value === view.source;
-      const sample = select(id, args, view, now);
-      if (id.endsWith('_health')) return valid(sample, now) === (args.change === 'recovered');
-      if (!valid(sample, now) || sample.epoch !== pending.epoch || pending.basis !== sample.basis
-        || pending.companion !== sample.companion || !pending.until || now >= pending.until) return false;
-      if (id === 'battery_reported_mode_changed') return ['Self-powered', 'Intelligent Mode+', 'Custom'][sample.value] === pending.value;
-      return matches(id, args, sample.value);
+      const watcher = this.topics.get(id)?.watchers.get(rule);
+      const pending = watcher?.pending;
+      if (!watcher || !pending || state?.serial !== pending.id || state.rule !== rule) return false;
+      try {
+        const now = Date.now();
+        const view = this.view(now, id === 'solar_surplus_held' || id === 'solar_surplus_low_held', id === 'solar_observed_today');
+        if (stillCurrent(id, watcher.args, pending, view, now)) return true;
+      } catch { /* An unreadable source invalidates this event, even if it recovers before dispatch ends. */ }
+      if (watcher.pending === pending) watcher.pending = undefined;
+      return false;
     } catch {
       return false;
     }
@@ -312,11 +366,63 @@ export class EnergyWatch {
   }
 }
 
+// Advanced Flow tags read a single qualified view. They cannot poll or update a device.
+export const snapshots = ['meter_read_headroom', 'solar_read_surplus', 'battery_read_runtime'];
+
+export function snapshot(id: string, args: Record<string, unknown>, v: Signals, now: number) {
+  if (id === 'meter_read_headroom') {
+    const direct = requireValue(v.direct, now);
+    const room = requireValue(headroom(v.direct, args.limit, now), now);
+    return {
+      direct_w: direct, import_w: signed(direct, 'import'), export_w: signed(direct, 'export'), headroom_w: room,
+    };
+  }
+  if (id === 'solar_read_surplus') {
+    const { solar, surplus } = v;
+    // Surplus is dated to the oldest input, which can precede the PV report.
+    if (valid(solar, now) && valid(surplus, now) && solar.epoch === surplus.epoch
+      && solar.companion === surplus.pvSession && surplus.companion != null
+      && surplus.at <= solar.at && solar.at - surplus.at <= 5000
+      && bounded(solar.value, 0, 100000) && bounded(surplus.value, 0, solar.value)) {
+      return { generation_w: solar.value, surplus_w: surplus.value };
+    }
+    throw Error('Current Solar and Home Battery readings from the same system are required.');
+  }
+  if (id === 'battery_read_runtime') {
+    const usable = requireValue(v.usable, now);
+    const { watts, efficiency } = args;
+    if (bounded(usable, 0, 200) && bounded(watts, 1, 100000) && bounded(efficiency, 1, 100)) {
+      // kWh × 1000 Wh/kWh × efficiency / 100 × 60 min/h, divided by watts.
+      return { usable_kwh: usable, minutes: Math.floor((usable * 600 * efficiency) / watts) };
+    }
+    throw Error('Check the load and efficiency for this battery estimate.');
+  }
+  throw Error('Unknown energy reading');
+}
+
 export function registerEnergyCards(homey: Homey.Device['homey']) {
+  for (const id of snapshots) {
+    homey.flow.getActionCard?.(id).registerRunListener(async (a: any) => {
+      const now = Date.now();
+      return snapshot(id, a, a.device.energyWatch.view(now, id === 'solar_read_surplus', false), now);
+    });
+  }
+  homey.flow.getConditionCard('smartmeter_grid_power_at_most').registerRunListener(
+    (a: any) => {
+      const grid = a.device.verifiedGridWatts();
+      if (!bounded(grid, -100000, 100000) || !bounded(a.watts, 0, 100000)) throw Error('Invalid grid comparison');
+      return signed(grid, a.direction) <= a.watts;
+    },
+  );
+  for (const kind of ['level', 'activity']) {
+    homey.flow.getConditionCard(`stream_unit_${kind}`).registerRunListener((a: any) => a.device.unitCondition(kind, a));
+  }
   for (const id of conditions) {
     homey.flow.getConditionCard(id).registerRunListener((a: any) => {
       const now = Date.now();
-      const view = id === 'tariff_margin_positive' ? {} : a.device.energyWatch.view(now, id === 'solar_surplus_above');
+      const view = id === 'tariff_margin_positive' ? {} : a.device.energyWatch.view(
+        now, id === 'solar_surplus_above' || id === 'solar_surplus_at_most', id === 'solar_observed_above',
+      );
       return evaluate(id, a, view, now);
     });
   }

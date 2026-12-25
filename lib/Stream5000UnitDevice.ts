@@ -2,8 +2,9 @@
 
 import Homey from 'homey';
 import {
-  comparePower, comparisonTags, DirectionAlert, pairIssue, receiptDiagnostics,
+  comparePower, comparisonTags, DirectionAlert, pairIssue, receiptDiagnostics, powerDirection,
 } from './stream5000PairDiagnostics';
+import { PairStudy } from './streamReliability';
 import { PowerPreview } from './stream5000Preview';
 import { BatterySimulation } from './stream5000Simulation';
 import { Plan, PlanRequest, previewSetting } from './stream5000PowerPlan';
@@ -31,6 +32,7 @@ import {
   Stream5000TopologyTracker,
 } from './stream5000Adapters';
 import { StreamTopologyEvidence } from './streamTopology';
+import { taskTimeline } from './streamTaskTimeline';
 import { OverviewSession, systemOverview } from './stream5000Overview';
 import { freshMain } from './stream5000LocalMonitor';
 import { selectedSolar } from './stream5000Comparison';
@@ -221,6 +223,11 @@ export class Stream5000UnitDevice extends Homey.Device {
     return solar?.main ?? cloud;
   }
 
+  localSolarReference(main: string) {
+    if (!this.isEnergyAggregate() || this.isStopped() || !this.getAvailable()) return undefined;
+    return this.localSession?.solarPoint(main);
+  }
+
   private input(cap: string, now: number): Sample | undefined {
     const at = this.readingAges.appliedReceiptAt(cap);
     const value = this.getCapabilityValue(cap);
@@ -327,8 +334,15 @@ export class Stream5000UnitDevice extends Homey.Device {
     }
   }
 
+  private pairStudy = new PairStudy();
   private directionAlert = new DirectionAlert();
   private comparisonResetAt = 0;
+  private comparisonRouteAt = 0;
+
+  private cloudPowerPoint(now: number) {
+    const cloud = this.input('measure_power', now);
+    return cloud && cloud.at > this.comparisonRouteAt ? cloud : undefined;
+  }
 
   private localPowerPoint() {
     if (!this.isEnergyAggregate() || this.isStopped() || !this.getAvailable()
@@ -340,13 +354,13 @@ export class Stream5000UnitDevice extends Homey.Device {
   private powerPair(local = this.localPowerPoint()) {
     if (!local) return undefined;
     const now = Date.now();
-    return comparePower(local, this.input('measure_power', now), now);
+    return comparePower(local, this.cloudPowerPoint(now), now);
   }
 
   compareBatteryPower() {
     const local = this.localPowerPoint();
     const now = Date.now();
-    const cloud = this.input('measure_power', now);
+    const cloud = this.cloudPowerPoint(now);
     const pair = comparePower(local, cloud, now);
     if (!pair) {
       const reason = pairIssue(local, cloud, now) ?? 'pairMissing';
@@ -364,6 +378,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     if (this.isStopped() || !this.homey.flow) return;
     const local = this.localPowerPoint();
     const pair = local && this.powerPair(local);
+    if (pair) this.pairStudy.observe(pair);
+    else if (!local) this.pairStudy.interrupt();
     const alert = this.directionAlert;
     if (!alert.update(local?.at, pair) || !pair) return;
     this.notify('disagreement', 'direction', comparisonTags(pair), () => {
@@ -531,6 +547,23 @@ export class Stream5000UnitDevice extends Homey.Device {
     return sample;
   }
 
+  scheduleEvidence() {
+    const now = Date.now();
+    const main = this.energyReporter(now);
+    const epoch = getApp(this.homey)?.stream5000OverviewEpoch?.();
+    const settings = main && epoch !== undefined ? this.mainSettings(main, epoch, now, true) : undefined;
+    return taskTimeline(settings?.values ?? {}, now, this.homey.clock.getTimezone(), this.energyInputs(now).power?.value);
+  }
+
+  async readHealth(signal: AbortSignal, host: unknown) {
+    const { localSession, deliveryGeneration } = this;
+    if (!localSession || !this.isEnergyAggregate() || this.isStopped()) throw Error('unavailable');
+    const sample = await localSession.healthSample(signal, host);
+    if (signal.aborted || this.localSession !== localSession || this.deliveryGeneration !== deliveryGeneration
+      || this.isStopped()) throw Error('unavailable');
+    return sample;
+  }
+
   async readLocalLimits(signal: AbortSignal) {
     const { localSession, deliveryGeneration } = this;
     if (!localSession || !this.isEnergyAggregate() || this.isStopped()) throw Error('unavailable');
@@ -541,8 +574,16 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   getLocalMonitoring(withExpiry = false) {
-    const view = this.localSession?.snapshot(withExpiry, this.comparisonResetAt);
-    return view ? { ...view, powerComparison: this.getPowerComparisonDiagnostics() } : null;
+    const view = this.localSession?.snapshot(withExpiry, this.comparisonResetAt, this.comparisonRouteAt);
+    return view ? {
+      ...view, powerComparison: this.getPowerComparisonDiagnostics(), reliability: this.getBatteryReliability(),
+    } : null;
+  }
+
+  getBatteryReliability() {
+    if (!this.isEnergyAggregate() || this.isStopped()) return null;
+    const health = this.localSession?.healthSnapshot?.();
+    return health ? { ...health, ...this.pairStudy.snapshot() } : null;
   }
 
   getPowerComparisonDiagnostics() {
@@ -559,14 +600,17 @@ export class Stream5000UnitDevice extends Homey.Device {
     const now = Date.now();
     const active = this.getAvailable() && this.subscriptionState === 'active' && this.subscribedSn === this.getData().sn;
     const local = this.localSession.batteryReceipt(now);
-    const cloud = this.input('measure_power', now);
+    const cloud = this.cloudPowerPoint(now);
     const at = this.readingAges.receivedReceiptAt('measure_power') ?? this.readingAges.appliedReceiptAt('measure_power');
     const reset = local && local.at <= this.comparisonResetAt;
     const localBlock = reset ? 'reset' : undefined;
-    return receiptDiagnostics(
+    const cloudBlock = at !== null && at <= this.comparisonRouteAt ? 'reset' : 'unapplied';
+    const report = receiptDiagnostics(
       local, cloud ?? (at === null ? undefined : { at, value: NaN }), now,
-      active ? localBlock : 'inactive', cloud ? undefined : 'unapplied',
+      active ? localBlock : 'inactive', cloud ? undefined : cloudBlock,
     );
+    if (!local || !cloud || report.result !== 'paired') return report;
+    return { ...report, direction: powerDirection(local.value, cloud.value) };
   }
 
   async onInit(): Promise<void> {
@@ -576,6 +620,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     this.dispatch.reset();
     this.localSession?.stop();
     this.localSession = undefined;
+    this.comparisonRouteAt = 0;
     this.linkedGrid = null;
     this.relayTrace = newRelayTrace();
     this.reporterObservations = new StreamReporterObservations();
@@ -717,7 +762,8 @@ export class Stream5000UnitDevice extends Homey.Device {
       try {
         this.timeObserver?.observe(payload, topic);
       } catch { /* Optional research cannot interrupt production telemetry or log private bytes. */ }
-      this.configurationTracker?.observe(payload, this.lastFrameAt, getApp(this.homey)?.stream5000OverviewEpoch?.());
+      this.configurationTracker?.observe(payload, this.lastFrameAt, getApp(this.homey)?.stream5000OverviewEpoch?.(),
+        this.homey.clock?.getTimezone?.());
       this.applyChain = this.queueConfiguration();
       const telemetry = this.telemetryAdapter.parse(payload, sn);
       if (relayProperty && telemetry && (telemetry as Es22Telemetry).gridW !== undefined
@@ -767,9 +813,18 @@ export class Stream5000UnitDevice extends Homey.Device {
     if (this.isEnergyAggregate()) {
       this.energyWatch.start('battery', 'system');
       this.directionAlert = new DirectionAlert();
+      let started = false;
       this.localSession = new LocalSession(this, () => {
         this.observeLocalHealth();
         this.observePowerPair();
+      }, () => {
+        if (started) this.comparisonRouteAt = Date.now();
+        started = true;
+        this.alerts.local(null, Date.now(), this.notify);
+        // A verified main change can occur between adjacent successful polls.
+        // Never carry a pending vote or a queued notification across monitors.
+        this.directionAlert = new DirectionAlert();
+        this.pairStudy = new PairStudy();
       });
       try {
         this.localSession.resume();
@@ -779,6 +834,11 @@ export class Stream5000UnitDevice extends Homey.Device {
     }
     this.refreshOfficialSystemSoc().catch(() => {});
     this.watchdog = this.homey.setInterval(() => {
+      if (!this.isStopped()) {
+        try {
+          this.localSession?.followReporter();
+        } catch { /* Await an unambiguous registry. */ }
+      }
       this.observeLocalHealth();
       this.observeAlerts();
       this.refreshOfficialSystemSoc().catch(() => {});
@@ -950,7 +1010,10 @@ export class Stream5000UnitDevice extends Homey.Device {
       // to complete, and never trigger a new poll from the telemetry path.
       const power = batch.readings.measure_power;
       if (power && this.localSession && this.getSetting(settingKey) === true) {
-        if (!power.usable || batch.powerInterrupted) this.directionAlert.observe(undefined);
+        if (!power.usable || batch.powerInterrupted) {
+          this.directionAlert.observe(undefined);
+          this.pairStudy.interrupt();
+        }
         if (power.usable) this.observePowerPair();
       }
     });
@@ -1666,6 +1729,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     // The local widget can keep its own receipt across a cloud reconnect.
     // A cross-source comparison needs a new local reading after that boundary.
     this.comparisonResetAt = Date.now();
+    this.pairStudy = new PairStudy();
     this.directionAlert.observe(undefined);
     this.alerts = new SystemAlerts();
     this.dispatch.reset();

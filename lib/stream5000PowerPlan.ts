@@ -9,6 +9,7 @@ export type PowerSnapshot = {
   version: string; model: string; at: number; last: number;
   values: Record<string, string | number | null>;
   invalidKeys?: readonly string[];
+  limitProfile?: 'stream134';
 };
 type Price = { cost: number; future: number; efficiency: number; margin: number; from: number; until: number };
 export type Plan = {
@@ -41,13 +42,15 @@ export function limitDetail(e: unknown) {
 }
 
 function directionalLimit(snapshot: PowerSnapshot, discharge: boolean, minimum: number) {
-  const bounds = discharge ? dischargeBounds : chargeBounds;
+  const direction = discharge ? dischargeBounds : chargeBounds;
+  // Unversioned offline rehearsals retain the stricter historical eight-field contract.
+  const bounds = snapshot.limitProfile === 'stream134' ? direction.slice(0, -1) : direction;
   let limit = Infinity;
   for (const key of bounds) {
     const value = snapshot.values[key];
     if (snapshot.invalidKeys?.includes(key)) throw new LimitFailure(key, 'invalid');
     if (value === null || value === undefined) throw new LimitFailure(key, 'missing');
-    // The capability word reserves 65535. The four limits are 32-bit watts.
+    // The capability word reserves 65535. The directional limits are 32-bit watts.
     if (!integer(value, 0, key === bounds[0] ? 0xfffe : 100000)) throw new LimitFailure(key, 'invalid');
     if (!value) throw new LimitFailure(key, 'zero');
     if (value < minimum) throw new LimitFailure(key, 'low');
@@ -68,6 +71,7 @@ export function request(input: PlanRequest): PlanRequest {
 }
 
 function calculate(input: PlanRequest, snapshot: PowerSnapshot, now: number, point: 0 | 1, price?: Price): Plan {
+  if (snapshot.limitProfile !== undefined && (snapshot.limitProfile !== 'stream134' || point !== 0)) throw Error('limits');
   const intent = request(input);
   const { mode, minutes, stopAt } = intent;
   const {

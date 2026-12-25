@@ -1,0 +1,49 @@
+{
+  "id": "battery_temperature_low",
+  "title": {
+    "en": "Battery temperature fell below a level",
+    "de": "Akkutemperatur ist unter einen Wert gefallen",
+    "nl": "Accutemperatuur is onder een grens gezakt"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Temperature (°C)",
+        "de": "Temperatur (°C)",
+        "nl": "Temperatuur (°C)"
+      },
+      "min": -40,
+      "max": 100,
+      "step": 1
+    }
+  ],
+  "titleFormatted": {
+    "en": "Battery temperature fell below [[level]] °C",
+    "de": "Akkutemperatur ist unter [[level]] °C gefallen",
+    "nl": "Accutemperatuur is onder [[level]] °C gezakt"
+  },
+  "tokens": [
+    {
+      "name": "reading",
+      "title": {
+        "en": "Reported temperature (°C)",
+        "de": "Gemeldete Temperatur (°C)",
+        "nl": "Gemelde temperatuur (°C)"
+      },
+      "type": "number",
+      "example": 0
+    }
+  ],
+  "hint": {
+    "en": "Requires consecutive current readings from the same Home Battery.",
+    "de": "Erfordert aufeinanderfolgende aktuelle Messwerte desselben Hausakkus.",
+    "nl": "Vereist opeenvolgende actuele metingen van dezelfde thuisbatterij."
+  }
+}

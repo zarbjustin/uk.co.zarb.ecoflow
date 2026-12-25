@@ -1,0 +1,164 @@
+{
+  "permissions": [
+    "homey:manager:geolocation"
+  ],
+  "drivers": {
+    "smartmeter": "1bb8f36ba6311a4010ec93837bace4cbbd094e0adea9626a5c39dfc56d961869",
+    "smartmeter_dual_ct_energy": "98bcd628f21f2f24bca32caadb29f503f09a62811bd288e68bf24a7c7bab1892",
+    "smartmeter_dual_ct_preview": "7a06e7bda4133fcb2b0f175a9b15cb4dcac28c9cc39bfc0be2e0b6e3a9b36b80",
+    "stream": "5d75e624305e218b3117243c9e3dff793acae60983e4c3f536ade4c1cd2870dc",
+    "stream_5000_solar": "23c76d4836a4e51c3dd6912dbc0e50ca135dc73d692816f5da70b2f4e7fcbd98",
+    "stream_5000_system": "e23e9f87a434d14c73c08de9e6cd781a924b6b77097de5c3f8ef813ef8c4a9ea",
+    "stream_5000_unit": "b5d547f4177e3b0c00b5c39427eb7c29abf3ddd07877e4349eeb9ff48abde3df",
+    "stream_ac5000": "ad795492f8f092e50738fae43d1c4b4c08d67227227451881d2ec503560a6078",
+    "stream_micro": "39a267527f6f166f1094b05744eb366af15f2a58dd9925cf31731860174ab5d3",
+    "stream_socket": "f54b7ac0315b83d46a467fdeb7fc3e5f29a6ed1e1229ac1ad7b897c3e7411497",
+    "stream_solar": "4f43a8d9ac4566141c486a1dac05f2db4690c0046000a3526fa85143dbc20015",
+    "stream_unit": "6eb02004fd56127e52392f6586bf22a560a0836f83be0ccfa0345b3c78ad8326"
+  },
+  "flow": {
+    "triggers": {
+      "battery_energy_crossed": "a9864c21b83cb4ef4b6d16f129ccd1737ccb1a9d96ff92c068ae7db8f0595ce8",
+      "battery_level_crossed": "70c22537273b4c9507168fe70d7fab2654de22f741523f0c1add2027b6893576",
+      "battery_limit_reached": "e9ae058d8850babac5b507f41666297ad516fdcea9294899fc514d8cf32cd96b",
+      "battery_reported_mode_changed": "9a39f9b7a9c5b0946d1c81f99bf3fa55e465827c83af92f3314f68e4674c7fbd",
+      "battery_temperature_high": "b5ef5c2da3445b96f4ebf72cfa7cbebf0fc9e4ef5c20a744a2ecfbd00df3dd20",
+      "charging_started": "702d23a709e33ad4ce4d7b533097977d9305b457dc9a750a169ce9eea089a63c",
+      "coordination_assessment_changed": "690acfb5bf1a436cbc419dd1fc384290578dd99293117f6214cc7aff40ee1645",
+      "coordination_readings_changed": "7c35943701bdf121fb0d209c437c0ef302225231fe1ae564d64fffe73db9f88e",
+      "device_came_online": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "device_went_offline": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "discharging_started": "fbbbbb8c177379a8c2931f77fa07c58053fb0b14e7b2e39c6ff8f4438c4ca176",
+      "fault_cleared": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "fault_raised": "9391b7d29a336b9771bccda422125915fac56ab587d5440831f1f66fe594b03a",
+      "grid_export_above": "7a9bbe3c31a8dd5e964d7e747207674389198bb9400e363e1e1c2ca8711a065f",
+      "grid_export_started": "7ab5c607ef91c54ea52e041bb8b77a2297ac6040b4d689ae98a625baa0086e92",
+      "grid_import_above": "2cb1099d61d9b3c0d502f7c4372c5e7f39e4e60fc260f728037cf16a61430d43",
+      "grid_import_started": "fd75e77590d5c22acf298533ea91f4ea84ee5c7773a4f376c9c69927acc2c1ac",
+      "grid_power_changed": "a2550d201d68ac5f5f298da944b7aa5f67fe5942d773c6e667cf4a70a86fb61b",
+      "meter_ct2_high": "0c2cd557b78d4de32e1e19de2102904a65bca9ccc9d35eab66129f036f49a5bd",
+      "meter_reading_health": "f5bd689a32122b23af00c6e96481c7998922fe099de581c67e79996149bddeb6",
+      "meter_source_changed": "cdfec63b062bab06810cdd2164b30efaea3607c09edc93056c0964d8f78602e5",
+      "operating_mode_changed": "49c786e73c7732c36ff9ca23cc29477ce67a221d76cbac7cb0468e511a046b6b",
+      "smartmeter_dual_ct_power_below_sustained": "935a1abaca5eb6b1ceb51238edd58e60b7b8c84397870e6f459266e3f5f0004b",
+      "smartmeter_grid_power_sustained": "8d2c505052b11993bb105da4c242d07c9e2c7e1391c68a920e6084344a5dbc19",
+      "solar_generation_held": "7e632809c89d84cd10d0e5aaf94fdbebe6ba88fb1302ca4267106e0448a4a253",
+      "solar_observed_today": "8d4fe115c7212a1a79a783469083cda2d8952a40a792385138bdd5ed4c59d7c5",
+      "solar_power_changed": "b484ab3002bb5b45381a6081cb4ac537e35d9f5a87eed4d7c3fe96562cfea945",
+      "solar_reporting_health": "93746a4a0b702e664f08ffa1553eee09da915440794b609efa3f408c91655535",
+      "solar_surplus_held": "f3f4936efdca1f05be3160b8e2271db9192b507a0c8f1957eaf16a4835d7d221",
+      "stream_5000_activity_changed": "f63223be6302a3e90673c1a65517e446987aab164676e7ce61091767b541e014",
+      "stream_5000_freshness_changed": "6367a04279a3b09655199e1e57208f438d9347a64ff11126fa2d7b6267d7ea10",
+      "stream_5000_local_changed": "ec0f7bdd787d250ce4ea97ac4e4b7ea950be2a2ce220e21d754e2fa922d610f5",
+      "stream_5000_soc_crossed": "bbb6cbdf639dd94897a4d4a9fe3222defdc2003cb1f3b496e6aefc514c45bd3e",
+      "stream_solar_tracking_lost": "eba55bcfa22525e7baadc6907bdfaf7eca9c70b683cb40569d1177551199cb68",
+      "stream_unit_battery_level_crossed": "1dbae93e4227c383c8ef9c4b484a4183a54b18e0938ea2c02ed8615dc37dfbae",
+      "stream_unit_charging_started": "2610fe878a8b9d31d2aafe84923216da20b5e051236ee741aa9c6c2ffa2bd5ff",
+      "stream_unit_discharging_started": "72f0f84a6891302499a41c7432a55a7d7eb672ad2fe9c5c3031e41799a6634ca",
+      "tariff_window_entered": "d9478c8d32a5593f3b272118a4f9a46743d111105bdfec30e46bed9780560235"
+    },
+    "conditions": {
+      "battery_covers_demand": "01999c7c531ec03f7d7cfe770b8f652f00564bd2ced0bc17fc8a34d7f38588a0",
+      "battery_energy_available": "55b22a2592422400c4e58971daa587624ef6552ea52983b1b2208191c502962e",
+      "battery_soc": "046d1892cf65e8d2687904b4058baf6f9771a4ac443d9254deae55d885ffb1eb",
+      "charging_from_solar": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "coordination_circuit_power_sustained": "558300df1a0bb097be904a8b40571c471df803474f9e6e6ad982a2153351eef2",
+      "coordination_external_priority": "95cb9b4f84ceff132cc7a875d8c192bf4997016a939ee64141c1fd628c0e8738",
+      "coordination_grid_export_sustained": "4fd9b2d8576db47bc710539494e89f32d1111cf056a31bc7b47131763e25f979",
+      "coordination_readings_current": "95cb9b4f84ceff132cc7a875d8c192bf4997016a939ee64141c1fd628c0e8738",
+      "electricity_price": "e3ef6d245120dd6970979e99804f82e86664b716aeba15723c5926c9c260af9d",
+      "electricity_price_negative": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "feed_in_enabled": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "is_charging": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "is_exporting": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "meter_circuit_power": "5aa651c91c31ad866315b8b49aa1f0f4a993334bf9b7e985a0db6705190db291",
+      "meter_direct_current": "740fbabcacae922b62b1ff6172334c7c1d8206f5050f78e0660187b553486886",
+      "operating_mode_is": "f535a35e021470415c5986f0269c71e745506fad04aad359af3a5fe1846e3f46",
+      "smartmeter_grid_power_above": "21601b3d69c39c073ec46398b3b8765507ede0cf6cff6fa302f9794994113a37",
+      "solar_forecast_today": "88671d17b7772904649274248b100bf01f3470e49c8d7d84e50fe9e6238ba92b",
+      "solar_forecast_tomorrow": "88671d17b7772904649274248b100bf01f3470e49c8d7d84e50fe9e6238ba92b",
+      "solar_generation_current": "68a55858632d9225fbbc92e1839d4d717becb5fb0d1166d93fa219af8ed81b6b",
+      "solar_observed_above": "4173dd826aff13968713698091cb81478e280a455578c537e6946105a2f3b8a2",
+      "solar_power_above": "691fd922112bb650d4725314a0aa6904cfccb6a98610bf084e823d357c3b4f5b",
+      "solar_power_below": "53f942de8d8632162f4b5a30aa9cf0ac3cfdf8c05711dfe2e2951a3230b23af0",
+      "solar_surplus_above": "729a9d644581898fb8da699a00f0d15183576dcf7ad31f58fee0a7a8307244df",
+      "stream_5000_feed_in_limit_enabled": "6351e478b6a087e07c79e6676389900bd45f492fd87d211e907d5391af0d714f",
+      "stream_5000_mode_is": "3ff58ee1d29e6600d8975edf11443f0794deade8a033801c44d9f7d848792279",
+      "stream_5000_reading_current": "2b61596cfdfc2b9dd0eb9ebc60720510af9473c72b18a20e27441b1f8b17c3f5",
+      "stream_5000_reserve_at_least": "28e96a7f3b1369facbb85b7a54d74f03eca219cdc975aee22b7e25c0310ece86",
+      "stream_5000_reserve_enabled": "20ee7a220e2389728861b2543f59da0532a9de48acfe546e50927259415e0135",
+      "stream_5000_system_activity": "de77dfd8ad91c43ac38e13fd424bc041ffd6d682c9b66c585e109c83f56ac5c9",
+      "stream_5000_system_soc": "6aa0f899f25e1165434833134cda951257fdd74224f7085a4d8aa12b2de841d6",
+      "stream_5000_system_source": "285772a2c7b4b3c35e1c02a58f9916a3c4d648321fb7a92658bce3f3467770e7",
+      "tariff_margin_positive": "3134d9942f256fa424f575d14c5c3630c2931f13a31dcb5a19f286858c5573e4"
+    },
+    "actions": {
+      "prepare_for_cheap_import": "502892b097fdb17fd27f191e10c9d83b718b399b52f5e22788bd319099434031",
+      "prepare_for_peak_export": "502892b097fdb17fd27f191e10c9d83b718b399b52f5e22788bd319099434031",
+      "refresh_now": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "release_for_export": "eae7f4feaceb775c5950d3ca6e893550f07b4a7638bfe5bfb7c24c234cbd41a4",
+      "set_backup_reserve": "69d37fa9cc0ae342072368b7440b5d7391cf72916240aca4e2f64f65ede1958f",
+      "set_charge_limit": "fd8345338c293ed1fd6ad878cf9ad7bb9cb771687f10308f5d768039f1a1e61c",
+      "set_discharge_limit": "71c8c16b42652f93bd15b50956efcd1562aa03ca9950938913530b207a3b9d8e",
+      "set_electricity_price": "8c1f7264dc52f085fc6a8f47562d41810247eb82b9cfed9e4ee1a2ab96533121",
+      "set_feed_in": "4df0bc2bef1c2e957cd308bc9225100e31daa28880b7ffe8d7b868df964d206d",
+      "set_operating_mode": "8c5b99a2eb70d9f3cf91dca56c8de70a5cde7da33f61bcb334edbd8941feb980",
+      "set_stream_operating_mode": "9084b6ebca151692cbc7df6baf65570ff9e6e7aa60d545d0c9e52c2cfbb697a0",
+      "stream_5000_request_backup_reserve": "4121958112162fcb7bc8c6f39ba7fba24a9fb8144a656edd3ce171d0004f4bb2"
+    }
+  },
+  "api": {
+    "coordinationFlowMonitor": {
+      "method": "POST",
+      "path": "/coordination-flow-monitor"
+    },
+    "coordinationWorkspace": {
+      "method": "POST",
+      "path": "/coordination-workspace"
+    },
+    "dualCtResearchView": {
+      "method": "GET",
+      "path": "/dual-ct-research/view"
+    },
+    "dualCtPreview": {
+      "method": "GET",
+      "path": "/dual-ct-preview"
+    },
+    "startDualCtResearch": {
+      "method": "POST",
+      "path": "/dual-ct-research/start"
+    },
+    "stopDualCtResearch": {
+      "method": "POST",
+      "path": "/dual-ct-research/stop"
+    },
+    "coordinationPreview": {
+      "method": "POST",
+      "path": "/coordination-preview"
+    },
+    "supportSnapshot": {
+      "method": "GET",
+      "path": "/support-snapshot"
+    },
+    "refreshReporterDiagnostics": {
+      "method": "POST",
+      "path": "/reporter-diagnostics"
+    },
+    "validateCredentials": {
+      "method": "POST",
+      "path": "/validate-credentials"
+    },
+    "houseReserveControl": {
+      "method": "POST",
+      "path": "/house-reserve-control"
+    },
+    "coordinatedReserveControl": {
+      "method": "POST",
+      "path": "/coordinated-reserve-control"
+    },
+    "coordinatedReadings": {
+      "method": "POST",
+      "path": "/coordinated-readings"
+    }
+  }
+}

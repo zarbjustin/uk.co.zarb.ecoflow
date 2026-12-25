@@ -588,17 +588,23 @@ test('AC Pro charge/discharge alerts use only live own-unit BMS and reanchor aft
   await send(0, 150);
   assert.equal(flows.events.length, 1, 'no direction edge on the first new-session reading');
   await send(5, 0);
-  await send(0, 150);
-  assert.equal(flows.events[1].card, 'stream_unit_discharging_started');
-  assert.deepEqual(flows.events[1].tokens, { power: -150 });
+  assert.equal(flows.events[1].card, 'stream_unit_became_idle');
+  assert.deepEqual(flows.events[1].tokens, {power:5});
   assert.equal(await flows.run(flows.events[1]), true);
-  now += 180001;
+  await send(0, 5);
+  assert.equal(flows.events.length,2);
+  await send(0, 150);
   assert.equal(await flows.run(flows.events[1]), false);
+  assert.equal(flows.events[2].card, 'stream_unit_discharging_started');
+  assert.deepEqual(flows.events[2].tokens, { power: -150 });
+  assert.equal(await flows.run(flows.events[2]), true);
+  now += 180001;
+  assert.equal(await flows.run(flows.events[2]), false);
   await send(200, 0, { delivery: { receivedAt: now - 180001 } });
   await send(200, 0);
-  assert.equal(flows.events.length, 2);
+  assert.equal(flows.events.length, 3);
   await d.onTeardown();
-  assert.equal(await flows.run(flows.events[1]), false);
+  assert.equal(await flows.run(flows.events[2]), false);
 });
 
 test('other physical STREAM models do not emit Ultra X or AC Pro alerts', async () => {
@@ -616,4 +622,73 @@ test('other physical STREAM models do not emit Ultra X or AC Pro alerts', async 
   }
   assert.deepEqual(flows.events, []);
   await d.onTeardown();
+});
+
+test('Ultra X unit conditions require its own current MQTT value, even at 0% and across a relink', async t => {
+  let now = 1000000, epoch = 3;
+  t.mock.method(Date, 'now', () => now);
+  const sn = 'BK61SYNTHETIC0001';
+  const { d } = await harness(sn, undefined, undefined, (device, caps) => {
+    caps.add('measure_battery'); device.getAvailable = () => true; device.homey.flow = unitAlertFlows().flow;
+  });
+  t.after(() => d.onTeardown());
+  const send = async (soc, sourceSn=sn, flags={}) => {
+    const id = epoch;
+    now += 1000;
+    const mqttDelivery = { receivedAt:now, retained:false, duplicate:false, connectionEpoch:id, isCurrent:() => id === epoch, ...flags };
+    await d.applyQuota({ f32ShowSoc:soc }, { receivedAt:now, source:'mqtt', sourceSn, mqttDelivery });
+  };
+  const level = (direction='below', level=0) => d.unitCondition('level',{ direction,level });
+  assert.throws(() => level());
+  await send(0,'BK61OTHER');
+  assert.throws(() => level());
+  await send(0,sn,{retained:true});
+  assert.throws(() => level());
+  await send(0);
+  assert.equal(level(),true);
+  assert.equal(level('above',0),true);
+  assert.equal(level('above',1),false);
+  for(const args of [['typo',0],['above',101],['below',-1],['below','0'],['above',NaN]]) assert.throws(()=>level(...args));
+  await d.setCapabilityValue('measure_battery', 18);
+  assert.throws(() => level());
+  await send(20);
+  assert.equal(level('above',20),true);
+  epoch++;
+  assert.throws(() => level());
+  await send(5);
+  d.onRealtimeOffline();
+  assert.throws(() => level());
+  await send(10);
+  now += 180001;
+  assert.throws(() => level());
+});
+
+test('AC Pro activity condition distinguishes idle and missing power and stops after teardown', async t => {
+  let now = 1000000; let handler;
+  t.mock.method(Date,'now',()=>now);
+  const sn='BK31SYNTHETIC0001';
+  const app={ subscribeAppRealtime: async (_sn,fn)=>{ handler=fn; return true; },unsubscribeAppRealtime(){} };
+  const { d } = await harness(sn, 'BK61SYNTHETIC0001', app);
+  d.getAvailable = () => true; d.homey.flow = unitAlertFlows().flow;
+  const activity = activity => d.unitCondition('activity',{activity});
+  const send = async (charge,discharge) => {
+    now+=1000;
+    handler(bmsFrame(charge,discharge,sn),'/app/device/property/'+sn,
+      {receivedAt:now,retained:false,duplicate:false,connectionEpoch:1,isCurrent:()=>true});
+    await d.pvChain;
+  };
+  assert.throws(()=>activity('idle'));
+  await send(5,0);
+  assert.equal(activity('idle'),true);
+  assert.throws(()=>activity('missing'));
+  await send(20,0);
+  assert.equal(activity('charging'),true);
+  assert.equal(activity('discharging'),false);
+  await send(0,20);
+  assert.equal(activity('discharging'),true);
+  d.getAvailable=()=>false;
+  assert.throws(()=>activity('discharging'));
+  d.getAvailable=()=>true;
+  await d.onTeardown();
+  assert.throws(()=>activity('discharging'));
 });

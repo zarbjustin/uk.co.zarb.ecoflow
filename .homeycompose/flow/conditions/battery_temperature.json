@@ -1,0 +1,59 @@
+{
+  "id": "battery_temperature",
+  "title": {
+    "en": "Reported battery temperature is above or below a level",
+    "de": "Gemeldete Akkutemperatur liegt über oder unter einem Wert",
+    "nl": "Gemelde accutemperatuur ligt boven of onder een grens"
+  },
+  "titleFormatted": {
+    "en": "Battery temperature is [[direction]] [[level]] °C",
+    "de": "Akkutemperatur liegt [[direction]] [[level]] °C",
+    "nl": "Accutemperatuur ligt [[direction]] [[level]] °C"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "direction",
+      "title": {
+        "en": "Comparison",
+        "de": "Vergleich",
+        "nl": "Vergelijking"
+      },
+      "values": [
+        {
+          "id": "above",
+          "title": {
+            "en": "above",
+            "de": "über",
+            "nl": "boven"
+          }
+        },
+        {
+          "id": "below",
+          "title": {
+            "en": "below",
+            "de": "unter",
+            "nl": "onder"
+          }
+        }
+      ]
+    },
+    {
+      "type": "number",
+      "name": "level",
+      "title": {
+        "en": "Temperature (°C)",
+        "de": "Temperatur (°C)",
+        "nl": "Temperatuur (°C)"
+      },
+      "min": -40,
+      "max": 100,
+      "step": 1
+    }
+  ]
+}

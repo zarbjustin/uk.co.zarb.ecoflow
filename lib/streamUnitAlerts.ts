@@ -4,6 +4,7 @@ import type { MqttDelivery } from './EcoFlowMqtt';
 
 export const UNIT_ALERT_CARDS = {
   soc: 'stream_unit_battery_level_crossed',
+  idle: 'stream_unit_became_idle',
   charging: 'stream_unit_charging_started',
   discharging: 'stream_unit_discharging_started',
 } as const;
@@ -44,6 +45,12 @@ export class UnitAlertEdge<T extends Reading> {
     return {
       previous: prior.value, value, at: delivery.receivedAt, revision,
     };
+  }
+
+  current(displayed: unknown): T | undefined {
+    const { sample } = this;
+    return sample && sample.value === displayed && sample.delivery.isCurrent?.() && fresh(sample.delivery.receivedAt)
+      ? sample.value : undefined;
   }
 
   matches(event: UnitAlertEvent, displayed: unknown): boolean {

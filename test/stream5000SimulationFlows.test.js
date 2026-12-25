@@ -131,3 +131,27 @@ test('a known outage or zero surplus differs from missing evidence',async()=>{
   a.equal(s.check('ready'),false);
   a.equal(s.device.currentSimulation().result.watts,null);
 });
+
+test('expiry event text stays distinct from an expired condition in every locale',async()=>{
+  const f=setup();
+  await f.plan({scenario:'expired'});
+  a.equal(f.signals[0].tokens.example,'battery_simulation.simulated · battery_simulation.planExpired');
+  for(const [lang,expected] of Object.entries({en:'Plan expired',de:'Plan abgelaufen',nl:'Plan verlopen'})){
+    const words=require('../locales/'+lang+'.json').battery_simulation;
+    a.equal(words.planExpired,expected);
+    a.notEqual(words.expired,expected);
+  }
+});
+
+test('a clock reversal within the same simulation interval invalidates the condition and its WHEN',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:100000});
+  const f=setup();
+  await f.plan({});
+  t.mock.timers.tick(14000);
+  a.equal(f.check('ready'),true);
+  t.mock.timers.setTime(101000);
+  a.equal(f.when('ready',f.signals[0].state),false);
+  a.throws(()=>f.check('ready'),/expired/);
+  t.mock.timers.setTime(114001);
+  a.throws(()=>f.check('ready'),/expired/);
+});

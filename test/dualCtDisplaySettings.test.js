@@ -99,3 +99,18 @@ test('one optional metadata failure cannot abort sibling retirement and retries 
   assert.equal(h.values.get(ids[0]),null);await h.detail.stop();
  }
 });
+
+test('one thousand repeated direct receipts refresh expiry without extra detail writes or any Energy mutation',async()=>{
+ const h=harness();await h.detail.configure({},false);h.detail.start(scope);
+ h.deliver();await h.detail.render();const initial=h.writes.length;
+ for(let n=1;n<=1000;n++){
+   h.at(1000+n*100);h.deliver();await h.detail.render();
+ }
+ assert.equal(h.writes.length,initial);
+ const key='dual_ct_preview_voltage.a_p1';
+ assert.equal(h.values.get(key),240);
+ h.at(101001);h.deliver(frame([[956,229]]));await h.detail.render();assert.equal(h.values.get(key),229);
+ h.at(200000);await h.detail.render();assert.equal(h.values.get(key),null);
+ assert.equal(h.values.get('meter_power.imported'),12.345);assert.equal(h.values.get('meter_power.exported'),0.123);
+ await h.detail.stop();
+});

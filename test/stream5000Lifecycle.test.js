@@ -3479,3 +3479,32 @@ test('power snapshot explains rejection and recovery without reusing fallback or
   h.device.settings.local_monitoring_enabled = false;
   assert.equal(read(), null);
 });
+
+test('replacing the local monitor retires pending votes and needs new cloud power before any comparison', async t => {
+  const h = await pairedFlows(t);
+  const d = h.device;
+  await h.cloud(-50);
+  await h.poll(60);
+  assert.equal(d.getBatteryReliability().paired, 1);
+  const before = h.polls;
+  for (let i=0;i<12;i++) assert.equal(d.getBatteryReliability().paired, 1);
+  assert.equal(h.polls, before);
+  h.advance(9000);
+  await h.cloud(-50);
+  d.localSession.onRouteChange();
+  h.advance(1000);
+  await h.poll(70);
+  assert.throws(h.card, /pairMissingCloud/);
+  assert.equal(d.getLocalMonitoring(true).differenceW,null);
+  assert.equal(d.getPowerComparisonDiagnostics().cloudStatus, 'reset');
+  assert.equal(d.getBatteryReliability().paired, 0);
+  await h.cloud(-60);
+  assert.equal(h.events.length, 0);
+  h.advance(10000);
+  await h.poll(65);
+  await h.cloud(-65);
+  assert.equal(h.events.length, 1);
+  assert.equal(d.getBatteryReliability().paired, 2);
+  d.localSession.onRouteChange();
+  assert.equal(d.systemAlertCurrent('disagreement', {}, h.events[0].state), false);
+});

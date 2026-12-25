@@ -1,0 +1,80 @@
+{
+  "id": "meter_read_headroom",
+  "title": {
+    "en": "Read grid power and import headroom",
+    "de": "Netzleistung und Bezugsreserve abrufen",
+    "nl": "Netvermogen en afnameruimte uitlezen"
+  },
+  "titleFormatted": {
+    "en": "Read grid power and headroom at [[limit]] W",
+    "de": "Netzleistung und Reserve bei [[limit]] W abrufen",
+    "nl": "Netvermogen en ruimte bij [[limit]] W uitlezen"
+  },
+  "hint": {
+    "en": "Uses direct CT1 only. Export adds no extra headroom. The estimate cannot verify circuit capacity.",
+    "de": "Nur direktes CT1. Einspeisung erhöht die Reserve nicht. Der Schätzwert ist kein Sicherungswert.",
+    "nl": "Alleen directe CT1. Teruglevering geeft geen extra ruimte. Dit is een schatting, geen zekeringwaarde."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "name": "limit",
+      "type": "number",
+      "title": {
+        "en": "Import limit (W)",
+        "de": "Bezugsgrenze (W)",
+        "nl": "Afnamelimiet (W)"
+      },
+      "min": 1,
+      "max": 100000,
+      "step": 1
+    }
+  ],
+  "advanced": true,
+  "tokens": [
+    {
+      "name": "direct_w",
+      "type": "number",
+      "title": {
+        "en": "CT1, import positive (W)",
+        "de": "CT1, Bezug positiv (W)",
+        "nl": "CT1, afname positief (W)"
+      },
+      "example": 500
+    },
+    {
+      "name": "import_w",
+      "type": "number",
+      "title": {
+        "en": "Import (W)",
+        "de": "Bezug (W)",
+        "nl": "Afname (W)"
+      },
+      "example": 500
+    },
+    {
+      "name": "export_w",
+      "type": "number",
+      "title": {
+        "en": "Export (W)",
+        "de": "Einspeisung (W)",
+        "nl": "Teruglevering (W)"
+      },
+      "example": 0
+    },
+    {
+      "name": "headroom_w",
+      "type": "number",
+      "title": {
+        "en": "Import headroom (W)",
+        "de": "Bezugsreserve (W)",
+        "nl": "Afnameruimte (W)"
+      },
+      "example": 500
+    }
+  ]
+}

@@ -365,3 +365,26 @@ test('legacy meter: split import/export persistence failure followed by two fres
     await recovered.onUninit();assert.equal(recovered.timers.size,0);
   }
 });
+
+test('grid recheck uses current applied grid watts including zero, never a load or old value', async t => {
+  let now=100000;
+  t.mock.method(Date,'now',()=>now);
+  const d=new TestMeter('load');
+  await d.onInit();
+  t.after(()=>d.onUninit());
+  assert.equal(d.verifiedGridWatts(),10); // onReady returns a fresh sample
+  now+=1000;
+  await d.applyQuota({powGetSysGrid:0,powGetSysLoad:600},{source:'rest',receivedAt:now});
+  assert.equal(d.verifiedGridWatts(),0);
+  now+=1000;
+  await d.applyQuota({powGetSysGrid:-400},{source:'mqtt',receivedAt:now});
+  assert.equal(d.verifiedGridWatts(),-400);
+  d.values.set('measure_power',0);
+  assert.throws(()=>d.verifiedGridWatts());
+  d.values.set('measure_power',-400);
+  d.available=false;
+  assert.throws(()=>d.verifiedGridWatts());
+  d.available=true;
+  now+=91000;
+  assert.throws(()=>d.verifiedGridWatts());
+});

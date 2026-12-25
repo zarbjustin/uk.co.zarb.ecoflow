@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.11.0",
+  "version": "2.16.0",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -478,6 +478,55 @@
         ]
       },
       {
+        "id": "battery_temperature_low",
+        "title": {
+          "en": "Battery temperature fell below a level",
+          "de": "Akkutemperatur ist unter einen Wert gefallen",
+          "nl": "Accutemperatuur is onder een grens gezakt"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Temperature (°C)",
+              "de": "Temperatur (°C)",
+              "nl": "Temperatuur (°C)"
+            },
+            "min": -40,
+            "max": 100,
+            "step": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Battery temperature fell below [[level]] °C",
+          "de": "Akkutemperatur ist unter [[level]] °C gefallen",
+          "nl": "Accutemperatuur is onder [[level]] °C gezakt"
+        },
+        "tokens": [
+          {
+            "name": "reading",
+            "title": {
+              "en": "Reported temperature (°C)",
+              "de": "Gemeldete Temperatur (°C)",
+              "nl": "Gemelde temperatuur (°C)"
+            },
+            "type": "number",
+            "example": 0
+          }
+        ],
+        "hint": {
+          "en": "Requires consecutive current readings from the same Home Battery.",
+          "de": "Erfordert aufeinanderfolgende aktuelle Messwerte desselben Hausakkus.",
+          "nl": "Vereist opeenvolgende actuele metingen van dezelfde thuisbatterij."
+        }
+      },
+      {
         "id": "charging_started",
         "title": {
           "en": "Battery started charging",
@@ -945,6 +994,152 @@
             "example": 10
           }
         ]
+      },
+      {
+        "id": "meter_headroom_above_held",
+        "title": {
+          "en": "Import headroom stays above a level",
+          "de": "Bezugsreserve bleibt über einem Wert",
+          "nl": "Afnameruimte blijft boven een grens"
+        },
+        "titleFormatted": {
+          "en": "At [[limit]] W, headroom stays above [[level]] W for [[seconds]] s",
+          "de": "Bei [[limit]] W bleibt die Reserve [[seconds]] s über [[level]] W",
+          "nl": "Bij [[limit]] W blijft de ruimte [[seconds]] s boven [[level]] W"
+        },
+        "hint": {
+          "en": "Uses direct CT1 only. Export adds no extra headroom. The estimate cannot verify circuit capacity.",
+          "de": "Nur direktes CT1. Einspeisung erhöht die Reserve nicht. Der Schätzwert ist kein Sicherungswert.",
+          "nl": "Alleen directe CT1. Teruglevering geeft geen extra ruimte. Dit is een schatting, geen zekeringwaarde."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "name": "limit",
+            "type": "number",
+            "title": {
+              "en": "Import limit (W)",
+              "de": "Bezugsgrenze (W)",
+              "nl": "Afnamelimiet (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "level",
+            "type": "number",
+            "title": {
+              "en": "Import headroom (W)",
+              "de": "Bezugsreserve (W)",
+              "nl": "Afnamevrijheid (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "seconds",
+            "type": "number",
+            "title": {
+              "en": "Seconds",
+              "de": "Sekunden",
+              "nl": "Seconden"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "tokens": [
+          {
+            "name": "reading",
+            "type": "number",
+            "title": {
+              "en": "Import headroom (W)",
+              "de": "Bezugsreserve (W)",
+              "nl": "Afnameruimte (W)"
+            },
+            "example": 500
+          }
+        ]
+      },
+      {
+        "id": "meter_headroom_held",
+        "title": {
+          "en": "Import headroom stays low",
+          "de": "Bezugsreserve bleibt niedrig",
+          "nl": "Afnamevrijheid blijft laag"
+        },
+        "hint": {
+          "en": "Requires fresh direct CT1 throughout. Export adds no extra headroom.",
+          "de": "Erfordert durchgehend aktuelles direktes CT1. Einspeisung erhöht die Reserve nicht.",
+          "nl": "Vereist voortdurend recente directe CT1. Teruglevering verhoogt de ruimte niet."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "name": "limit",
+            "type": "number",
+            "title": {
+              "en": "Import limit (W)",
+              "de": "Bezugsgrenze (W)",
+              "nl": "Afnamelimiet (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "level",
+            "type": "number",
+            "title": {
+              "en": "Import headroom (W)",
+              "de": "Bezugsreserve (W)",
+              "nl": "Afnamevrijheid (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "seconds",
+            "type": "number",
+            "title": {
+              "en": "Seconds",
+              "de": "Sekunden",
+              "nl": "Seconden"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "tokens": [
+          {
+            "name": "reading",
+            "type": "number",
+            "title": {
+              "en": "Import headroom (W)",
+              "de": "Bezugsreserve (W)",
+              "nl": "Afnamevrijheid (W)"
+            },
+            "example": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "At [[limit]] W, headroom below [[level]] W for [[seconds]] s",
+          "de": "Bei [[limit]] W bleibt Reserve unter [[level]] W für [[seconds]] s",
+          "nl": "Bij [[limit]] W blijft ruimte onder [[level]] W gedurende [[seconds]] s"
+        }
       },
       {
         "id": "meter_reading_health",
@@ -1669,6 +1864,67 @@
         ]
       },
       {
+        "id": "solar_surplus_low_held",
+        "title": {
+          "en": "Estimated Solar surplus stays low",
+          "de": "Geschätzter Solarüberschuss bleibt niedrig",
+          "nl": "Geschat zonneoverschot blijft laag"
+        },
+        "titleFormatted": {
+          "en": "Estimated surplus stays at or below [[level]] W for [[seconds]] s",
+          "de": "Überschuss bleibt [[seconds]] s bei höchstens [[level]] W",
+          "nl": "Overschot blijft [[seconds]] s op of onder [[level]] W"
+        },
+        "hint": {
+          "en": "Requires current Solar and Home Battery readings for the same system. Battery discharge counts as zero spare Solar.",
+          "de": "Erfordert aktuelle Solar- und Hausakkuwerte desselben Systems. Bei Entladung gilt der Überschuss als null.",
+          "nl": "Vereist actuele metingen van Solar en de thuisbatterij van hetzelfde systeem. Bij ontladen is het overschot nul."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "seconds",
+            "title": {
+              "en": "Duration (s)",
+              "de": "Dauer (s)",
+              "nl": "Duur (s)"
+            },
+            "min": 1,
+            "max": 1800,
+            "step": 1
+          }
+        ],
+        "tokens": [
+          {
+            "name": "reading",
+            "type": "number",
+            "title": {
+              "en": "Estimated surplus (W)",
+              "de": "Geschätzter Überschuss (W)",
+              "nl": "Geschat overschot (W)"
+            },
+            "example": 0
+          }
+        ]
+      },
+      {
         "id": "stream_5000_activity_changed",
         "title": {
           "en": "Sustained battery activity changed",
@@ -2381,6 +2637,38 @@
         }
       },
       {
+        "id": "stream_unit_became_idle",
+        "title": {
+          "en": "Unit battery became idle",
+          "de": "Akku des Geräts ist jetzt im Leerlauf",
+          "nl": "Batterij van apparaat is nu in rust"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_unit"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "power",
+            "type": "number",
+            "title": {
+              "en": "Unit battery power (W)",
+              "de": "Akkuleistung des Geräts (W)",
+              "nl": "Batterijvermogen van apparaat (W)"
+            },
+            "example": 0
+          }
+        ],
+        "hint": {
+          "en": "Ultra X and AC Pro only. A fresh reading between −5 and +5 W after charging or discharging.",
+          "de": "Nur Ultra X und AC Pro. Aktueller Wert von −5 bis +5 W nach dem Laden oder Entladen.",
+          "nl": "Alleen Ultra X en AC Pro. Actuele meting tussen −5 en +5 W na opladen of ontladen."
+        }
+      },
+      {
         "id": "stream_unit_charging_started",
         "title": {
           "en": "Unit battery started charging",
@@ -2517,6 +2805,58 @@
       }
     ],
     "conditions": [
+      {
+        "id": "battery_at_limit",
+        "title": {
+          "en": "Battery has reached a limit",
+          "de": "Akku hat einen Grenzwert erreicht",
+          "nl": "Batterij heeft een grens bereikt"
+        },
+        "titleFormatted": {
+          "en": "Battery has reached the [[limit]]",
+          "de": "Akku hat den Grenzwert erreicht ([[limit]])",
+          "nl": "Batterij heeft de grens bereikt ([[limit]])"
+        },
+        "hint": {
+          "en": "At or below reserve, or at or above the charge limit. Requires a reported limit.",
+          "de": "Auf oder unter der Reserve bzw. am oder über dem Ladelimit. Erfordert einen gemeldeten Grenzwert.",
+          "nl": "Op of onder de reserve, of op of boven de laadlimiet. Vereist een gemelde grens."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          },
+          {
+            "type": "dropdown",
+            "name": "limit",
+            "title": {
+              "en": "Limit",
+              "de": "Grenze",
+              "nl": "Grens"
+            },
+            "values": [
+              {
+                "id": "reserve",
+                "title": {
+                  "en": "reserve",
+                  "de": "Reserve",
+                  "nl": "reserve"
+                }
+              },
+              {
+                "id": "ceiling",
+                "title": {
+                  "en": "charge limit",
+                  "de": "Ladegrenze",
+                  "nl": "laadlimiet"
+                }
+              }
+            ]
+          }
+        ]
+      },
       {
         "id": "battery_covers_demand",
         "title": {
@@ -2737,6 +3077,65 @@
           "de": "Erfordert eine aktuelle passende Beobachtung. Unbekannte, veraltete oder fehlgeschlagene Werte stoppen auch die umgekehrte Bedingung und werden nicht als null behandelt.",
           "nl": "Vereist een recente passende waarneming. Onbekende, verouderde of mislukte waarden stoppen ook de omgekeerde voorwaarde en worden niet als nul behandeld."
         }
+      },
+      {
+        "id": "battery_temperature",
+        "title": {
+          "en": "Reported battery temperature is above or below a level",
+          "de": "Gemeldete Akkutemperatur liegt über oder unter einem Wert",
+          "nl": "Gemelde accutemperatuur ligt boven of onder een grens"
+        },
+        "titleFormatted": {
+          "en": "Battery temperature is [[direction]] [[level]] °C",
+          "de": "Akkutemperatur liegt [[direction]] [[level]] °C",
+          "nl": "Accutemperatuur ligt [[direction]] [[level]] °C"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Comparison",
+              "de": "Vergleich",
+              "nl": "Vergelijking"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Temperature (°C)",
+              "de": "Temperatur (°C)",
+              "nl": "Temperatuur (°C)"
+            },
+            "min": -40,
+            "max": 100,
+            "step": 1
+          }
+        ]
       },
       {
         "id": "charging_from_solar",
@@ -3205,6 +3604,26 @@
         }
       },
       {
+        "id": "meter_ct2_current",
+        "title": {
+          "en": "CT2 has a current reading",
+          "de": "CT2 liefert einen aktuellen Messwert",
+          "nl": "CT2 heeft een actuele meting"
+        },
+        "hint": {
+          "en": "Requires a configured CT2 circuit. Zero watts is a reading.",
+          "de": "Erfordert einen eingerichteten CT2-Stromkreis. Null Watt ist ein Messwert.",
+          "nl": "Vereist een ingesteld CT2-circuit. Nul watt is een meting."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          }
+        ]
+      },
+      {
         "id": "meter_direct_current",
         "title": {
           "en": "Direct CT1 is current",
@@ -3216,6 +3635,55 @@
             "type": "device",
             "name": "device",
             "filter": "driver_id=smartmeter_dual_ct_energy"
+          }
+        ]
+      },
+      {
+        "id": "meter_headroom_at_least",
+        "title": {
+          "en": "Import headroom is sufficient",
+          "de": "Bezugsreserve reicht aus",
+          "nl": "Er is voldoende afnameruimte"
+        },
+        "titleFormatted": {
+          "en": "At [[limit]] W, headroom is at least [[level]] W",
+          "de": "Bei [[limit]] W beträgt die Reserve mindestens [[level]] W",
+          "nl": "Bij [[limit]] W is er minstens [[level]] W ruimte"
+        },
+        "hint": {
+          "en": "Uses direct CT1 only. Export adds no extra headroom. The estimate cannot verify circuit capacity.",
+          "de": "Nur direktes CT1. Einspeisung erhöht die Reserve nicht. Der Schätzwert ist kein Sicherungswert.",
+          "nl": "Alleen directe CT1. Teruglevering geeft geen extra ruimte. Dit is een schatting, geen zekeringwaarde."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "name": "limit",
+            "type": "number",
+            "title": {
+              "en": "Import limit (W)",
+              "de": "Bezugsgrenze (W)",
+              "nl": "Afnamelimiet (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "level",
+            "type": "number",
+            "title": {
+              "en": "Import headroom (W)",
+              "de": "Bezugsreserve (W)",
+              "nl": "Afnamevrijheid (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
           }
         ]
       },
@@ -3346,6 +3814,75 @@
               "de": "W",
               "nl": "W"
             }
+          }
+        ]
+      },
+      {
+        "id": "smartmeter_grid_power_at_most",
+        "title": {
+          "en": "Grid import or export is within a limit",
+          "de": "Netzbezug oder Einspeisung liegt höchstens bei einem Wert",
+          "nl": "Afname of teruglevering is maximaal een waarde"
+        },
+        "titleFormatted": {
+          "en": "Grid [[direction]] is at most [[watts]] W",
+          "de": "[[direction]] beträgt höchstens [[watts]] W",
+          "nl": "[[direction]] is maximaal [[watts]] W"
+        },
+        "hint": {
+          "en": "An opposite direction counts as zero. Dual CT requires direct CT1.",
+          "de": "Die Gegenrichtung zählt als null. Dual CT erfordert direktes CT1.",
+          "nl": "De andere richting telt als nul. Dual CT vereist directe CT1."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter|smartmeter_dual_ct_energy"
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Direction",
+              "de": "Richtung",
+              "nl": "Richting"
+            },
+            "values": [
+              {
+                "id": "import",
+                "title": {
+                  "en": "import",
+                  "de": "Bezug",
+                  "nl": "afname"
+                }
+              },
+              {
+                "id": "export",
+                "title": {
+                  "en": "export",
+                  "de": "Einspeisung",
+                  "nl": "teruglevering"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "watts",
+            "min": 0,
+            "title": {
+              "en": "Power",
+              "de": "Leistung",
+              "nl": "Vermogen"
+            },
+            "placeholder": {
+              "en": "W",
+              "de": "W",
+              "nl": "W"
+            },
+            "max": 100000,
+            "step": 1
           }
         ]
       },
@@ -3495,6 +4032,73 @@
             "type": "device",
             "name": "device",
             "filter": "driver_id=stream_solar|stream_5000_solar"
+          }
+        ]
+      },
+      {
+        "id": "solar_generation_power",
+        "title": {
+          "en": "Check Solar generation against a level",
+          "de": "Solarleistung mit einem Wert vergleichen",
+          "nl": "Vergelijk zonneproductie met een grens"
+        },
+        "titleFormatted": {
+          "en": "Solar generation is [[direction]] [[level]] W",
+          "de": "Solarleistung liegt [[direction]] [[level]] W",
+          "nl": "Zonneproductie ligt [[direction]] [[level]] W"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Comparison",
+              "de": "Vergleich",
+              "nl": "Vergelijking"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "above",
+                  "de": "über",
+                  "nl": "boven"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "below",
+                  "de": "unter",
+                  "nl": "onder"
+                }
+              },
+              {
+                "id": "at_most",
+                "title": {
+                  "en": "at most",
+                  "de": "höchstens",
+                  "nl": "maximaal"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
           }
         ]
       },
@@ -3655,6 +4259,43 @@
           "de": "Schätzung aus zeitgleichen Systemwerten, begrenzt auf Einspeisung. Keine Batterieentladung.",
           "nl": "Schatting op basis van gelijktijdige systeemwaarden, beperkt tot teruglevering. Ontladen telt niet mee."
         }
+      },
+      {
+        "id": "solar_surplus_at_most",
+        "title": {
+          "en": "Estimated Solar surplus is low",
+          "de": "Geschätzter Solarüberschuss ist niedrig",
+          "nl": "Geschat zonneoverschot is laag"
+        },
+        "titleFormatted": {
+          "en": "Estimated surplus is at most [[level]] W",
+          "de": "Geschätzter Überschuss beträgt höchstens [[level]] W",
+          "nl": "Geschat overschot is maximaal [[level]] W"
+        },
+        "hint": {
+          "en": "Requires current Solar and Home Battery readings for the same system. Battery discharge counts as zero spare Solar.",
+          "de": "Erfordert aktuelle Solar- und Hausakkuwerte desselben Systems. Bei Entladung gilt der Überschuss als null.",
+          "nl": "Vereist actuele metingen van Solar en de thuisbatterij van hetzelfde systeem. Bij ontladen is het overschot nul."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Power (W)",
+              "de": "Leistung (W)",
+              "nl": "Vermogen (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          }
+        ]
       },
       {
         "id": "stream_5000_feed_in_limit_enabled",
@@ -4287,6 +4928,135 @@
         }
       },
       {
+        "id": "stream_unit_activity",
+        "title": {
+          "en": "Check whether the unit is charging, discharging or idle",
+          "de": "Akku des Geräts hat einen bestimmten Status",
+          "nl": "Apparaat heeft een bepaalde batterijstatus"
+        },
+        "titleFormatted": {
+          "en": "Unit battery state is [[activity]]",
+          "de": "Akkustatus des Geräts ist [[activity]]",
+          "nl": "Batterijstatus van apparaat is [[activity]]"
+        },
+        "hint": {
+          "en": "Ultra X and AC Pro only. Requires a current report from this unit.",
+          "de": "Nur Ultra X und AC Pro. Erfordert einen aktuellen Bericht dieses Geräts.",
+          "nl": "Alleen Ultra X en AC Pro. Vereist een actuele meting van dit apparaat."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_unit"
+          },
+          {
+            "name": "activity",
+            "type": "dropdown",
+            "title": {
+              "en": "Activity",
+              "de": "Aktivität",
+              "nl": "Activiteit"
+            },
+            "values": [
+              {
+                "id": "charging",
+                "title": {
+                  "en": "charging",
+                  "de": "Laden",
+                  "nl": "laden"
+                }
+              },
+              {
+                "id": "discharging",
+                "title": {
+                  "en": "discharging",
+                  "de": "Entladen",
+                  "nl": "ontladen"
+                }
+              },
+              {
+                "id": "idle",
+                "title": {
+                  "en": "idle",
+                  "de": "Leerlauf",
+                  "nl": "in rust"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "stream_unit_level",
+        "title": {
+          "en": "Unit battery level meets a threshold",
+          "de": "Ladestand des Geräts erfüllt eine Bedingung",
+          "nl": "Batterijniveau van apparaat voldoet aan de grens"
+        },
+        "titleFormatted": {
+          "en": "Unit battery level is [[direction]] [[level]]%",
+          "de": "Ladestand dieses Geräts beträgt [[direction]] [[level]] %",
+          "nl": "Lading van dit apparaat is [[direction]] [[level]]%"
+        },
+        "hint": {
+          "en": "Ultra X and AC Pro only. Requires a current report from this unit.",
+          "de": "Nur Ultra X und AC Pro. Erfordert einen aktuellen Bericht dieses Geräts.",
+          "nl": "Alleen Ultra X en AC Pro. Vereist een actuele meting van dit apparaat."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_unit"
+          },
+          {
+            "type": "dropdown",
+            "name": "direction",
+            "title": {
+              "en": "Direction",
+              "de": "Richtung",
+              "nl": "Richting"
+            },
+            "values": [
+              {
+                "id": "above",
+                "title": {
+                  "en": "at least",
+                  "de": "mindestens",
+                  "nl": "minstens"
+                }
+              },
+              {
+                "id": "below",
+                "title": {
+                  "en": "at most",
+                  "de": "höchstens",
+                  "nl": "maximaal"
+                }
+              }
+            ]
+          },
+          {
+            "type": "number",
+            "name": "level",
+            "title": {
+              "en": "Battery level",
+              "de": "Batteriestand",
+              "nl": "Batterijniveau"
+            },
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "placeholder": {
+              "en": "%",
+              "de": "%",
+              "nl": "%"
+            }
+          }
+        ]
+      },
+      {
         "id": "tariff_margin_positive",
         "title": {
           "en": "The tariff saving exceeds a margin",
@@ -4356,6 +5126,491 @@
       }
     ],
     "actions": [
+      {
+        "id": "battery_read_runtime",
+        "title": {
+          "en": "Estimate battery runtime",
+          "de": "Akkulaufzeit schätzen",
+          "nl": "Gebruiksduur van batterij schatten"
+        },
+        "titleFormatted": {
+          "en": "Estimate runtime at [[watts]] W and [[efficiency]]% efficiency",
+          "de": "Laufzeit bei [[watts]] W und [[efficiency]] % Wirkungsgrad schätzen",
+          "nl": "Gebruiksduur bij [[watts]] W en [[efficiency]]% rendement schatten"
+        },
+        "hint": {
+          "en": "Uses configured capacity and current limits. Assumes a constant load. It does not check whether the battery can deliver this power.",
+          "de": "Nutzt eingestellte Kapazität und aktuelle Grenzen bei konstanter Last. Prüft die lieferbare Leistung nicht.",
+          "nl": "Gebruikt ingestelde capaciteit en actuele grenzen bij constante belasting. Controleert het leverbare vermogen niet."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          },
+          {
+            "type": "number",
+            "name": "watts",
+            "title": {
+              "en": "Load (W)",
+              "de": "Last (W)",
+              "nl": "Belasting (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "type": "number",
+            "name": "efficiency",
+            "title": {
+              "en": "Efficiency (%)",
+              "de": "Wirkungsgrad (%)",
+              "nl": "Rendement (%)"
+            },
+            "min": 1,
+            "max": 100,
+            "step": 1
+          }
+        ],
+        "advanced": true,
+        "tokens": [
+          {
+            "name": "usable_kwh",
+            "type": "number",
+            "title": {
+              "en": "Estimated usable energy (kWh)",
+              "de": "Geschätzte nutzbare Energie (kWh)",
+              "nl": "Geschatte bruikbare energie (kWh)"
+            },
+            "example": 2
+          },
+          {
+            "name": "minutes",
+            "type": "number",
+            "title": {
+              "en": "Estimated whole minutes",
+              "de": "Geschätzte volle Minuten",
+              "nl": "Geschatte hele minuten"
+            },
+            "example": 108
+          }
+        ]
+      },
+      {
+        "id": "meter_compare_reference",
+        "title": {
+          "en": "Compare an independent property meter",
+          "de": "Unabhängigen Hauszähler vergleichen",
+          "nl": "Onafhankelijke huismeter vergelijken"
+        },
+        "hint": {
+          "en": "Use a different meter on the same incoming supply. Never use this app’s tags as the source. Direct CT1 minus the reference, within five seconds. No Energy changes.",
+          "de": "Anderen Zähler am selben Hausanschluss verwenden. Keine Werte aus dieser App. Direktes CT1 minus Referenz innerhalb von fünf Sekunden. Keine Energy-Änderung.",
+          "nl": "Gebruik een andere meter op dezelfde aansluiting. Geen tags uit deze app. Directe CT1 min referentie binnen vijf seconden. Geen wijziging in Energy."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "type": "dropdown",
+            "name": "source",
+            "title": {
+              "en": "Source",
+              "de": "Quelle",
+              "nl": "Bron"
+            },
+            "values": [
+              {
+                "id": "p1",
+                "title": {
+                  "en": "P1",
+                  "de": "P1",
+                  "nl": "P1"
+                }
+              },
+              {
+                "id": "tibber",
+                "title": {
+                  "en": "Tibber",
+                  "de": "Tibber",
+                  "nl": "Tibber"
+                }
+              },
+              {
+                "id": "utility",
+                "title": {
+                  "en": "Other meter",
+                  "de": "Anderer Zähler",
+                  "nl": "Andere meter"
+                }
+              }
+            ]
+          },
+          {
+            "type": "dropdown",
+            "name": "scope",
+            "title": {
+              "en": "Scope",
+              "de": "Bereich",
+              "nl": "Bereik"
+            },
+            "values": [
+              {
+                "id": "unconfirmed",
+                "title": {
+                  "en": "Confirm scope",
+                  "de": "Bereich bestätigen",
+                  "nl": "Bevestig bereik"
+                }
+              },
+              {
+                "id": "whole_property",
+                "title": {
+                  "en": "Same property",
+                  "de": "Gleicher Hausanschluss",
+                  "nl": "Zelfde aansluiting"
+                }
+              }
+            ]
+          },
+          {
+            "type": "dropdown",
+            "name": "sign",
+            "title": {
+              "en": "Sign",
+              "de": "Vorzeichen",
+              "nl": "Teken"
+            },
+            "values": [
+              {
+                "id": "import_positive",
+                "title": {
+                  "en": "Positive import",
+                  "de": "Bezug positiv",
+                  "nl": "Positieve afname"
+                }
+              },
+              {
+                "id": "export_positive",
+                "title": {
+                  "en": "Positive export",
+                  "de": "Einspeisung positiv",
+                  "nl": "Positieve teruglevering"
+                }
+              }
+            ]
+          },
+          {
+            "name": "watts",
+            "type": "number",
+            "title": {
+              "en": "Meter (W)",
+              "de": "Zähler (W)",
+              "nl": "Meter (W)"
+            },
+            "min": -100000,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "observed",
+            "type": "number",
+            "title": {
+              "en": "Observation time (Unix seconds)",
+              "de": "Messzeit (Unix-Sekunden)",
+              "nl": "Meettijd (Unix-seconden)"
+            },
+            "min": 1,
+            "max": 4102444800,
+            "step": 1
+          },
+          {
+            "name": "expires",
+            "type": "number",
+            "title": {
+              "en": "Valid for (s)",
+              "de": "Gültig für (s)",
+              "nl": "Geldig voor (s)"
+            },
+            "min": 1,
+            "max": 30,
+            "step": 1
+          }
+        ],
+        "tokens": [
+          {
+            "name": "direct_w",
+            "type": "number",
+            "title": {
+              "en": "Direct CT1 (W)",
+              "de": "Direktes CT1 (W)",
+              "nl": "Directe CT1 (W)"
+            },
+            "example": 1
+          },
+          {
+            "name": "reference_w",
+            "type": "number",
+            "title": {
+              "en": "Reference (W)",
+              "de": "Referenz (W)",
+              "nl": "Referentie (W)"
+            },
+            "example": 1
+          },
+          {
+            "name": "difference_w",
+            "type": "number",
+            "title": {
+              "en": "Difference (W)",
+              "de": "Differenz (W)",
+              "nl": "Verschil (W)"
+            },
+            "example": 1
+          }
+        ],
+        "titleFormatted": {
+          "en": "Compare [[source]] at [[scope]], [[sign]], [[watts]] W at [[observed]] for [[expires]] s",
+          "de": "Vergleiche [[source]] am [[scope]], [[sign]], [[watts]] W um [[observed]] für [[expires]] s",
+          "nl": "Vergelijk [[source]] op [[scope]], [[sign]], [[watts]] W om [[observed]] voor [[expires]] s"
+        },
+        "advanced": true
+      },
+      {
+        "id": "meter_ev_headroom",
+        "title": {
+          "en": "Check EV charging during peak import",
+          "de": "E-Auto bei Lastspitze prüfen",
+          "nl": "EV-laden bij piekafname controleren"
+        },
+        "hint": {
+          "en": "Direct CT1 already includes the charger. Negative headroom means import is above your limit. Advice only.",
+          "de": "Direktes CT1 enthält die Ladestation. Negative Reserve bedeutet Bezug über der Grenze. Nur Hinweis.",
+          "nl": "Directe CT1 bevat de laadpaal. Negatieve ruimte betekent afname boven de limiet. Alleen advies."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "type": "dropdown",
+            "name": "source",
+            "title": {
+              "en": "Source",
+              "de": "Quelle",
+              "nl": "Bron"
+            },
+            "values": [
+              {
+                "id": "unconfirmed",
+                "title": {
+                  "en": "Confirm meter",
+                  "de": "Zähler bestätigen",
+                  "nl": "Bevestig meter"
+                }
+              },
+              {
+                "id": "evse",
+                "title": {
+                  "en": "Charger",
+                  "de": "Ladestation",
+                  "nl": "Laadpaal"
+                }
+              }
+            ]
+          },
+          {
+            "type": "dropdown",
+            "name": "scope",
+            "title": {
+              "en": "Scope",
+              "de": "Bereich",
+              "nl": "Bereik"
+            },
+            "values": [
+              {
+                "id": "unconfirmed",
+                "title": {
+                  "en": "Confirm scope",
+                  "de": "Bereich bestätigen",
+                  "nl": "Bevestig bereik"
+                }
+              },
+              {
+                "id": "inside_property",
+                "title": {
+                  "en": "Inside CT1",
+                  "de": "Hinter CT1",
+                  "nl": "Achter CT1"
+                }
+              }
+            ]
+          },
+          {
+            "name": "watts",
+            "type": "number",
+            "title": {
+              "en": "Charger (W)",
+              "de": "Ladestation (W)",
+              "nl": "Laadpaal (W)"
+            },
+            "min": 0,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "observed",
+            "type": "number",
+            "title": {
+              "en": "Observation time (Unix seconds)",
+              "de": "Messzeit (Unix-Sekunden)",
+              "nl": "Meettijd (Unix-seconden)"
+            },
+            "min": 1,
+            "max": 4102444800,
+            "step": 1
+          },
+          {
+            "name": "expires",
+            "type": "number",
+            "title": {
+              "en": "Valid for (s)",
+              "de": "Gültig für (s)",
+              "nl": "Geldig voor (s)"
+            },
+            "min": 1,
+            "max": 30,
+            "step": 1
+          },
+          {
+            "name": "limit",
+            "type": "number",
+            "title": {
+              "en": "Import limit (W)",
+              "de": "Bezugsgrenze (W)",
+              "nl": "Afnamelimiet (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          }
+        ],
+        "tokens": [
+          {
+            "name": "headroom_w",
+            "type": "number",
+            "title": {
+              "en": "Import headroom (W)",
+              "de": "Bezugsreserve (W)",
+              "nl": "Afnamevrijheid (W)"
+            },
+            "example": 1
+          },
+          {
+            "name": "ev_peak",
+            "type": "boolean",
+            "title": {
+              "en": "EV charging above limit",
+              "de": "E-Auto lädt bei Grenzüberschreitung",
+              "nl": "EV laadt bij overschrijding"
+            },
+            "example": true
+          }
+        ],
+        "titleFormatted": {
+          "en": "Check [[source]] at [[scope]], [[watts]] W at [[observed]] for [[expires]] s, limit [[limit]] W",
+          "de": "Prüfe [[source]] am [[scope]], [[watts]] W um [[observed]] für [[expires]] s, Grenze [[limit]] W",
+          "nl": "Controleer [[source]] op [[scope]], [[watts]] W om [[observed]] voor [[expires]] s, limiet [[limit]] W"
+        },
+        "advanced": true
+      },
+      {
+        "id": "meter_read_headroom",
+        "title": {
+          "en": "Read grid power and import headroom",
+          "de": "Netzleistung und Bezugsreserve abrufen",
+          "nl": "Netvermogen en afnameruimte uitlezen"
+        },
+        "titleFormatted": {
+          "en": "Read grid power and headroom at [[limit]] W",
+          "de": "Netzleistung und Reserve bei [[limit]] W abrufen",
+          "nl": "Netvermogen en ruimte bij [[limit]] W uitlezen"
+        },
+        "hint": {
+          "en": "Uses direct CT1 only. Export adds no extra headroom. The estimate cannot verify circuit capacity.",
+          "de": "Nur direktes CT1. Einspeisung erhöht die Reserve nicht. Der Schätzwert ist kein Sicherungswert.",
+          "nl": "Alleen directe CT1. Teruglevering geeft geen extra ruimte. Dit is een schatting, geen zekeringwaarde."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "name": "limit",
+            "type": "number",
+            "title": {
+              "en": "Import limit (W)",
+              "de": "Bezugsgrenze (W)",
+              "nl": "Afnamelimiet (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          }
+        ],
+        "advanced": true,
+        "tokens": [
+          {
+            "name": "direct_w",
+            "type": "number",
+            "title": {
+              "en": "CT1, import positive (W)",
+              "de": "CT1, Bezug positiv (W)",
+              "nl": "CT1, afname positief (W)"
+            },
+            "example": 500
+          },
+          {
+            "name": "import_w",
+            "type": "number",
+            "title": {
+              "en": "Import (W)",
+              "de": "Bezug (W)",
+              "nl": "Afname (W)"
+            },
+            "example": 500
+          },
+          {
+            "name": "export_w",
+            "type": "number",
+            "title": {
+              "en": "Export (W)",
+              "de": "Einspeisung (W)",
+              "nl": "Teruglevering (W)"
+            },
+            "example": 0
+          },
+          {
+            "name": "headroom_w",
+            "type": "number",
+            "title": {
+              "en": "Import headroom (W)",
+              "de": "Bezugsreserve (W)",
+              "nl": "Afnameruimte (W)"
+            },
+            "example": 500
+          }
+        ]
+      },
       {
         "id": "prepare_for_cheap_import",
         "title": {
@@ -4805,6 +6060,49 @@
                 }
               }
             ]
+          }
+        ]
+      },
+      {
+        "id": "solar_read_surplus",
+        "title": {
+          "en": "Read Solar generation and estimated surplus",
+          "de": "Solarleistung und geschätzten Überschuss abrufen",
+          "nl": "Zonneproductie en geschat overschot uitlezen"
+        },
+        "hint": {
+          "en": "Requires current Solar and Home Battery readings for the same system. Battery discharge counts as zero spare Solar.",
+          "de": "Erfordert aktuelle Solar- und Hausakkuwerte desselben Systems. Bei Entladung gilt der Überschuss als null.",
+          "nl": "Vereist actuele metingen van Solar en de thuisbatterij van hetzelfde systeem. Bij ontladen is het overschot nul."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_solar|stream_5000_solar"
+          }
+        ],
+        "advanced": true,
+        "tokens": [
+          {
+            "name": "generation_w",
+            "type": "number",
+            "title": {
+              "en": "Solar generation (W)",
+              "de": "Solarleistung (W)",
+              "nl": "Zonneproductie (W)"
+            },
+            "example": 500
+          },
+          {
+            "name": "surplus_w",
+            "type": "number",
+            "title": {
+              "en": "Estimated surplus (W)",
+              "de": "Geschätzter Überschuss (W)",
+              "nl": "Geschat overschot (W)"
+            },
+            "example": 250
           }
         ]
       },
@@ -5259,6 +6557,69 @@
           "de": "Rückgabe an EcoFlow simulieren · [[scenario]]",
           "nl": "Simuleer teruggave aan EcoFlow · [[scenario]]"
         }
+      },
+      {
+        "id": "stream_hourly_yield",
+        "title": {
+          "en": "Compare last hour’s solar yield",
+          "de": "Solarertrag der letzten Stunde vergleichen",
+          "nl": "Zonneopbrengst van vorig uur vergelijken"
+        },
+        "hint": {
+          "en": "Compares integrated PV with the weather estimate for the last complete daylight hour. Missing readings stop the comparison.",
+          "de": "Vergleicht PV-Ertrag und Wetterprognose der letzten vollen Stunde bei Tageslicht. Messlücken stoppen den Vergleich.",
+          "nl": "Vergelijkt PV met de weersverwachting voor het laatste volle uur bij daglicht. Bij ontbrekende metingen stopt de vergelijking."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "expected_wh",
+            "type": "number",
+            "title": {
+              "en": "Forecast (Wh)",
+              "de": "Prognose (Wh)",
+              "nl": "Verwachting (Wh)"
+            },
+            "example": 1
+          },
+          {
+            "name": "measured_wh",
+            "type": "number",
+            "title": {
+              "en": "Observed (Wh)",
+              "de": "Beobachtet (Wh)",
+              "nl": "Waargenomen (Wh)"
+            },
+            "example": 1
+          },
+          {
+            "name": "difference_wh",
+            "type": "number",
+            "title": {
+              "en": "Observed minus forecast (Wh)",
+              "de": "Ertrag minus Prognose (Wh)",
+              "nl": "Opbrengst min verwachting (Wh)"
+            },
+            "example": 1
+          },
+          {
+            "name": "hour_start",
+            "type": "number",
+            "title": {
+              "en": "Hour start (Unix seconds)",
+              "de": "Stundenbeginn (Unix-Sekunden)",
+              "nl": "Begin uur (Unix-seconden)"
+            },
+            "example": 1
+          }
+        ],
+        "advanced": true
       }
     ]
   },

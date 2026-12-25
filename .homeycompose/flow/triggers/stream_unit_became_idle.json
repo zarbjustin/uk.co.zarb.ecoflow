@@ -1,0 +1,32 @@
+{
+  "id": "stream_unit_became_idle",
+  "title": {
+    "en": "Unit battery became idle",
+    "de": "Akku des Geräts ist jetzt im Leerlauf",
+    "nl": "Batterij van apparaat is nu in rust"
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_unit"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "power",
+      "type": "number",
+      "title": {
+        "en": "Unit battery power (W)",
+        "de": "Akkuleistung des Geräts (W)",
+        "nl": "Batterijvermogen van apparaat (W)"
+      },
+      "example": 0
+    }
+  ],
+  "hint": {
+    "en": "Ultra X and AC Pro only. A fresh reading between −5 and +5 W after charging or discharging.",
+    "de": "Nur Ultra X und AC Pro. Aktueller Wert von −5 bis +5 W nach dem Laden oder Entladen.",
+    "nl": "Alleen Ultra X en AC Pro. Actuele meting tussen −5 en +5 W na opladen of ontladen."
+  }
+}

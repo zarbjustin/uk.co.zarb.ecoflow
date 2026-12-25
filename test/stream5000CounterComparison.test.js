@@ -144,3 +144,132 @@ test('a register received just before the one-minute mark retains its actual rec
   assert.equal(row(result,'charged').elapsedSec,59.88);
   assert.equal(row(result,'charged').skewSec,0.12);
 });
+
+const { DailyEnergyReport, GridCoverage, localDay } = require('../.homeybuild/lib/streamDailyEnergy');
+
+test('London midnight includes both DST transitions and does not borrow the preceding day',()=>{
+  for(const [date,hours] of [['2026-03-29',23],['2026-10-25',25],['2026-12-25',24]]){
+    const day=localDay(Date.parse(date+'T12:00:00Z'),'Europe/London');
+    assert.equal(day.day,date);
+    assert.equal(day.end-day.start,hours*3600000);
+    assert.equal(localDay(day.end-1,'Europe/London').day,date);
+    assert.notEqual(localDay(day.start-1,'Europe/London').day,date);
+    assert.notEqual(localDay(day.end,'Europe/London').day,date);
+  }
+  assert.throws(()=>localDay(0,'Europe/London'));
+  assert.throws(()=>localDay(start,'INVALID_ZONE'));
+});
+
+test('direct CT1, relay and unknown use exclusive intervals, never interpolate gaps, repeats or a changed host',()=>{
+  const scope={},g=new GridCoverage();
+  const step=(ms,source,host='A')=>g.observe(host,scope,source,start+ms);
+  step(0,'direct');step(1000,'direct');step(1000,'direct');step(2000,'relay');
+  step(3000,'relay');step(4000,undefined);step(5000,'direct');step(8000,'direct');
+  const a=g.read('A',start+8000);
+  assert.equal(a.direct,1000);assert.equal(a.relay,1000);
+  assert.equal(g.read('B',start+8000),undefined);
+  assert.equal(g.read('A',start+10001),undefined);
+  step(9000,'direct','B');
+  assert.notEqual(g.read('B',start+9000).epoch,a.epoch);
+  assert.equal(g.read('B',start+9000).direct,0);
+  step(1000,'direct','B');
+  assert.equal(g.read('B',start+1000).direct,0);
+});
+
+async function dailyCheck(daily=new DailyEnergyReport(),modify=()=>{}) {
+  const session=new CounterComparison(daily,()=> 'UTC');
+  const a=endpoint(0), b=endpoint(period);
+  const epoch={},scope={};
+  for(const s of [a,b]){
+    const ms=s.at-start;
+    s.grid={at:s.at,epoch,direct:ms,relay:0,meter:{scope,at:s.at,imported:ms?500:10,exported:0}};
+    s.solar={epoch,scope,at:s.at,wh:ms?99:0,coveredMs:ms};
+  }
+  b.counters.generated.kWh+=0.1;
+  modify(a,b);
+  assert.equal((await run(session,'start',a)).status,'started');
+  return run(session,'finish',b);
+}
+
+test('daily summary compares only matching scopes and reveals unobserved time without IDs or raw totals',async()=>{
+  const daily=new DailyEnergyReport();
+  const r=await dailyCheck(daily);
+  assert.equal(r.daily.rows.length,6);
+  assert.equal(r.daily.directMs,period);
+  assert.equal(r.daily.unknownMs,start);
+  assert.equal(row(r.daily,'charged').missingMs,start);
+  assert.equal(row(r.daily,'consumed').homeyWh,null);
+  assert.equal(row(r.daily,'imported').differenceWh,10);
+  assert.equal(row(r.daily,'exported').differenceWh,0);
+  assert.ok(Math.abs(row(r.daily,'generated').differenceWh-1)<1e-6);
+  assert.doesNotMatch(JSON.stringify(r.daily),/scope|epoch|PRIVATE|1\.2\.3\.4|300240/);
+  assert.equal((await dailyCheck(daily)).daily,null);
+  const reboot=await dailyCheck();
+  assert.equal(row(reboot.daily,'charged').observedMs,period);
+});
+
+test('daily summary refuses grid deltas on relay, sampling gaps, reset or changed source and skips crossed Solar epochs',async()=>{
+  for(const change of [s=>{s.grid.relay=10000;s.grid.direct-=10000;},s=>{s.grid.direct-=1000;},
+    s=>{s.grid.meter.scope={};},s=>{s.grid.meter.imported=0;},s=>{s.grid.epoch={};}]){
+    const r=await dailyCheck(undefined,(a,b)=>{change(b);b.solar.epoch={};});
+    assert.equal(row(r.daily,'imported').homeyWh,null);
+    assert.equal(row(r.daily,'generated').homeyWh,null);
+    assert.equal(r.daily.directMs+r.daily.relayMs+r.daily.unknownMs,start+period);
+  }
+  const reset=await dailyCheck(undefined,(a,b)=>{b.counters.imported.kWh=1;delete b.counters.consumed;});
+  for(const key of ['imported','consumed']){
+    assert.equal(row(reset.daily,key).nativeWh,null);
+    assert.equal(row(reset.daily,key).missingMs,start+period);
+  }
+});
+
+test('midnight overlap, lost battery coverage and changed firmware never qualify a day',async()=>{
+  const session=new CounterComparison(new DailyEnergyReport(),()=> 'UTC');
+  const shift=day=>{const d=endpoint(day);d.at+=86400000-start-10000;
+    for(const v of Object.values(d.counters))v.at=d.at;return d;};
+  assert.equal((await run(session,'start',shift(0))).status,'started');
+  assert.equal((await run(session,'finish',shift(period))).daily,null);
+  for(const key of ['firmware','scope','gaps','generation','projectionFailures']){
+    const r=await dailyCheck(undefined,(a,b)=>{b[key]+=1;});
+    assert.equal(r.daily,undefined);
+    assert.match(r.status,/scope|gap/);
+  }
+});
+
+test('two disjoint checks add exactly once and timezone changes and a restart start empty',async()=>{
+  const daily=new DailyEnergyReport();
+  const window=(base,zone,acc=daily)=>{
+    const a=endpoint(0),b=endpoint(period);
+    for(const s of [a,b]){
+      s.checkedAt=s.at+=base;
+      for(const item of Object.values(s.counters))item.at=s.at;
+    }
+    return acc.record(a,b,[{name:'charged',nativeWh:10,homeyWh:8,differenceWh:2}],zone);
+  };
+  window(0,'UTC');
+  const b=window(period+1000,'UTC');
+  assert.equal(row(b,'charged').nativeWh,20);
+  assert.equal(row(b,'charged').differenceWh,4);
+  assert.equal(row(b,'charged').observedMs,2*period);
+  assert.equal(row(window(period*3,'UTC',new DailyEnergyReport()),'charged').nativeWh,10);
+  assert.equal(row(window(period*3,'Europe/London'),'charged').nativeWh,10);
+});
+
+test('daily coverage keeps native-only windows out of the matched difference and refuses missing PV coverage',async()=>{
+  const daily=new DailyEnergyReport();
+  const r=await dailyCheck(daily,(a,b)=>{b.solar.coveredMs=NaN;});
+  const original=row(r.daily,'generated');
+  assert.equal(original.homeyWh,null);
+  assert.ok(original.nativeWh>0);
+  const a=endpoint(0),b=endpoint(period);
+  for(const s of [a,b]){
+    s.checkedAt=s.at+=period+2000;
+    for(const v of Object.values(s.counters))v.at=s.at;
+  }
+  const result=daily.record(a,b,[{name:'generated',nativeWh:25,homeyWh:21,differenceWh:4}],'UTC');
+  const pv=row(result,'generated');
+  assert.equal(pv.nativeWh,original.nativeWh+25);
+  assert.equal(pv.comparedNativeWh,25);
+  assert.equal(pv.differenceWh,4);
+  assert.equal(pv.comparedMs,period);
+});

@@ -4,6 +4,8 @@ Gebruik Home Battery-Flows voor laadniveau, activiteit en actuele gegevens. Loka
 
 Met lokale monitoring kunnen Flows van de STREAM 5000 Home Battery tegengestelde stroomrichtingen melden, een verschil in watt toetsen of beide metingen in Advanced Flow vergelijken. Onder Repareren kun je oefenen met stoppen. Modbus blijft alleen-lezen.
 
+Vergelijk actuele lokale metingen en cloudmetingen in de instellingen. Bij een laag vermogen kan de richting verschillen. Controleer opnieuw bij een constante belasting. Simulaties gebruiken voorbeeldgegevens en sturen geen accuopdrachten. Een gesimuleerde gebeurtenis kan wel gekoppelde Flows starten. Begin met alleen een melding.
+
 Behoud je Solar-tegel als je oorspronkelijke STREAM-apparaten opnieuw koppelt. Controleer zo nodig de groep via Repareren om je kWh, geschiedenis en Flows te bewaren.
 
 Nieuwe Flows voor de oorspronkelijke STREAM-serie bieden Zelfvoorzienend en AI. Stel Gepland en Tijdafhankelijk tarief in de EcoFlow-app in. Opgeslagen acties voor deze twee modi geven een fout zonder een opdracht te verzenden. Controleer vervolgstappen en foutpaden in Advanced Flow.

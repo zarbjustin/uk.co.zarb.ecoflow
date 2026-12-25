@@ -97,6 +97,15 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     return { ...this.telemetry.snapshot(), projectionFailures: this.projectionFailures, accountingStatus: this.accountingReadOnly ? 'read_only_unrecoverable_history' : 'active' };
   }
 
+  verifiedGridWatts(): number {
+    const grid = this.telemetry.freshGrid();
+    if (this.isShuttingDown() || !this.getAvailable() || grid === null || !Number.isFinite(grid)
+      || Math.abs(grid) > 100000 || this.getCapabilityValue('measure_power') !== grid) {
+      throw Error('A current grid reading is required.');
+    }
+    return grid;
+  }
+
   gridPowerAbove(direction: string, watts: number): boolean {
     const grid = this.telemetry.freshGrid();
     // Throw rather than false: an inverted stale condition must not pass.

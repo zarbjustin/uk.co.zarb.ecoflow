@@ -1,0 +1,49 @@
+{
+  "id": "meter_headroom_at_least",
+  "title": {
+    "en": "Import headroom is sufficient",
+    "de": "Bezugsreserve reicht aus",
+    "nl": "Er is voldoende afnameruimte"
+  },
+  "titleFormatted": {
+    "en": "At [[limit]] W, headroom is at least [[level]] W",
+    "de": "Bei [[limit]] W beträgt die Reserve mindestens [[level]] W",
+    "nl": "Bij [[limit]] W is er minstens [[level]] W ruimte"
+  },
+  "hint": {
+    "en": "Uses direct CT1 only. Export adds no extra headroom. The estimate cannot verify circuit capacity.",
+    "de": "Nur direktes CT1. Einspeisung erhöht die Reserve nicht. Der Schätzwert ist kein Sicherungswert.",
+    "nl": "Alleen directe CT1. Teruglevering geeft geen extra ruimte. Dit is een schatting, geen zekeringwaarde."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "name": "limit",
+      "type": "number",
+      "title": {
+        "en": "Import limit (W)",
+        "de": "Bezugsgrenze (W)",
+        "nl": "Afnamelimiet (W)"
+      },
+      "min": 1,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "name": "level",
+      "type": "number",
+      "title": {
+        "en": "Import headroom (W)",
+        "de": "Bezugsreserve (W)",
+        "nl": "Afnamevrijheid (W)"
+      },
+      "min": 0,
+      "max": 100000,
+      "step": 1
+    }
+  ]
+}

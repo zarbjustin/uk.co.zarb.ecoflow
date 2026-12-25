@@ -61,6 +61,7 @@ export function example(args: any, returning: boolean): Result {
 export class BatterySimulation {
   private last?: Ticket;
   private next = 0;
+  private lastCheck = 0;
   private pending = false;
 
   clear() {
@@ -70,7 +71,10 @@ export class BatterySimulation {
   current(epoch: number | null, now = Date.now()) {
     const ticket = this.last;
     if (ticket && Number.isSafeInteger(now) && ticket.epoch === epoch
-      && now >= ticket.at && now - ticket.at < 15000) return ticket;
+      && now >= this.lastCheck && now - ticket.at < 15000) {
+      this.lastCheck = now;
+      return ticket;
+    }
     this.clear();
     return undefined;
   }
@@ -85,6 +89,7 @@ export class BatterySimulation {
       result, at: now, epoch, id: randomUUID(),
     };
     this.next = now + 10000;
+    this.lastCheck = now;
     this.last = ticket;
     this.pending = true;
     try {
@@ -132,7 +137,7 @@ export function registerBatterySimulation(homey: Homey.App['homey']) {
         await args.device.simulateBattery(args, kind === 'return', async (ticket: Ticket) => {
           const { event, watts, minutes } = ticket.result;
           const text = (key: string) => homey.__(`battery_simulation.${key}`);
-          const label = [text('simulated'), text(event)];
+          const label = [text('simulated'), text(event === 'expired' ? 'planExpired' : event)];
           if (event === 'ready') label.push(text(strategy), `${watts} W`, `${minutes} min`);
           await trigger.trigger(args.device, { example: label.join(' · ') }, { id: ticket.id });
         });

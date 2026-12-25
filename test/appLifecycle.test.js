@@ -130,6 +130,8 @@ test('5000 read-only conditions route to fresh device observations, not a contro
     'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', 'stream_5000_reading_current',
     'stream_5000_system_source', 'stream_5000_system_activity', 'stream_5000_system_soc',
     'coordination_readings_current', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_circuit_power_sustained',
+    'smartmeter_grid_power_at_most', 'stream_unit_level', 'stream_unit_activity',
+    'meter_ct2_current', 'meter_headroom_at_least', 'solar_generation_power', 'solar_surplus_at_most', 'battery_at_limit', 'battery_temperature',
     'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'stream_5000_preview_at_least', 'stream_5000_simulation_check', 'stream_5000_power_difference']);
   const device = {
     systemFeedInLimitEnabled: async () => false,
@@ -521,6 +523,11 @@ test('comparison cards pass cached numbers through without issuing a request', a
   const tags = { local_watts: 0, cloud_watts: -20, difference_watts: 20, receipt_gap_ms: 10 };
   const device = { compareBatteryPower: () => tags, batteryDifferenceAbove: watts => watts === 19 };
   assert.deepEqual(await actions.get('stream_5000_compare_power')({ device }), tags);
+  const meter={compareProperty:(a,kind)=>[a.watts,kind]};
+  assert.deepEqual(await actions.get('meter_compare_reference')({device:meter,watts:0}),[0,'grid']);
+  assert.deepEqual(await actions.get('meter_ev_headroom')({device:meter,watts:321}),[321,'ev']);
+  assert.deepEqual(await actions.get('stream_hourly_yield')({device:{hourlyYield:()=>({measured_wh:25})}}),{measured_wh:25});
+  await assert.rejects(actions.get('stream_hourly_yield')({device:{hourlyYield(){throw Error('gap');}}}),/gap/);
   assert.equal(await conditions.get('stream_5000_power_difference')({ device, watts: 19 }), true);
   device.compareBatteryPower = () => { throw Error('missing'); };
   await assert.rejects(actions.get('stream_5000_compare_power')({ device }), /missing/);

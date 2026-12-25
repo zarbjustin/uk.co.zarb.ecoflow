@@ -34,6 +34,18 @@ export class ContinuityStudy {
   private previous?: Edge;
   private watermark?: Totals;
   private readonly unmatchedByReason: Partial<Record<Gap, number>> = {};
+  // Reconciliation is intentionally stricter than the coverage study. Report
+  // residuals only when both endpoints share the identical observed clock.
+  private readonly aligned = {
+    alignedMs: 0,
+    alignedIntervals: 0,
+    offsetIntervals: 0,
+    localChargeWh: 0,
+    localDischargeWh: 0,
+    ledgerChargeWh: 0,
+    ledgerDischargeWh: 0,
+  };
+
   private missingSamples = 0;
   private latestPoll = 0;
   private latestReceipt = 0;
@@ -97,6 +109,15 @@ export class ContinuityStudy {
     const wh = (Math.abs(local.value) * dt) / 3600000;
     const pair = comparable(previous, edge);
     if (typeof pair !== 'string') {
+      if (previous.totals?.lastAt === previous.at && edge.totals?.lastAt === edge.at) {
+        this.aligned.alignedMs += dt;
+        this.aligned.alignedIntervals += 1;
+        this.aligned[local.value >= 0 ? 'localChargeWh' : 'localDischargeWh'] += wh;
+        this.aligned.ledgerChargeWh += pair.input;
+        this.aligned.ledgerDischargeWh += pair.output;
+      } else {
+        this.aligned.offsetIntervals += 1;
+      }
       counts.pairedMs += dt;
       counts.homeyMs += pair.dt;
       counts[local.value >= 0 ? 'localInWh' : 'localOutWh'] += wh;
@@ -113,6 +134,17 @@ export class ContinuityStudy {
   // from local intervals whose corresponding Homey counter window was rejected.
   coverage() {
     return { missingSamples: this.missingSamples, unmatchedByReason: { ...this.unmatchedByReason } };
+  }
+
+  reconciliation() {
+    const a = this.aligned;
+    return {
+      alignedMs: a.alignedMs,
+      alignedIntervals: a.alignedIntervals,
+      offsetIntervals: a.offsetIntervals,
+      chargeResidualWh: a.alignedIntervals ? a.localChargeWh - a.ledgerChargeWh : null,
+      dischargeResidualWh: a.alignedIntervals ? a.localDischargeWh - a.ledgerDischargeWh : null,
+    };
   }
 
   summary() {

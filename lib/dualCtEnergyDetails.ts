@@ -79,7 +79,15 @@ export class DualCtEnergyDetails {
     this.reconcile();
     if (this.pending) return this.pending;
     if (!this.monitor) return Promise.resolve();
-    const pending = Promise.all([...this.slots.values()].flatMap((slot) => [slot.write, slot.clear])).then(() => {}).finally(() => {
+    // Reconcile the latest receipts on every frame. Avoid scheduling empty
+    // promise chains when all optional display fields already agree.
+    const operations: Promise<void>[] = [];
+    for (const slot of this.slots.values()) {
+      if (slot.write) operations.push(slot.write);
+      if (slot.clear) operations.push(slot.clear);
+    }
+    if (!operations.length) return Promise.resolve();
+    const pending = Promise.all(operations).then(() => {}).finally(() => {
       if (this.pending === pending) this.pending = null;
     });
     this.pending = pending; return pending;

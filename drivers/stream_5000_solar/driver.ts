@@ -13,6 +13,7 @@ module.exports = class Stream5000SolarDriver extends Homey.Driver {
 
   async onRepair(session: any, device: any): Promise<void> {
     registerAppAuthRepair(this, session, device);
+    session.setHandler('solar_route_status', () => device.solarRouteStatus());
     session.setHandler('use_system_solar', () => device.adoptSystemSolar());
   }
 };

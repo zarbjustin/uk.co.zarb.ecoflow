@@ -67,6 +67,9 @@ export interface EnergyAccountingDiagnostic {
 export function integrateSignedPower(prev: SignedTotals, powerW: number, dtMs: number): SignedTotals {
   if (!validInterval(powerW, dtMs)) return { posWh: prev.posWh, negWh: prev.negWh };
   const wh = (Math.abs(powerW) * dtMs) / 3_600_000;
+  if (!Number.isFinite((powerW >= 0 ? prev.posWh : prev.negWh) + wh)) {
+    return { posWh: prev.posWh, negWh: prev.negWh };
+  }
   return powerW >= 0
     ? { posWh: prev.posWh + wh, negWh: prev.negWh }
     : { posWh: prev.posWh, negWh: prev.negWh + wh };
@@ -97,7 +100,8 @@ export function integrateTimedSignedPower(
  */
 export function integratePositivePower(prevWh: number, powerW: number, dtMs: number): number {
   if (!validInterval(powerW, dtMs) || powerW <= 0) return prevWh;
-  return prevWh + (powerW * dtMs) / 3_600_000;
+  const total = prevWh + (powerW * dtMs) / 3_600_000;
+  return Number.isFinite(total) ? total : prevWh;
 }
 
 /**
@@ -123,5 +127,7 @@ export function followResettableCounter(
     return { totalWh: prevTotalWh, lastRawWh: rawWh };
   }
   if (rawWh < lastRawWh) return { totalWh: prevTotalWh, lastRawWh };
-  return { totalWh: prevTotalWh + (rawWh - lastRawWh), lastRawWh: rawWh };
+  const totalWh = prevTotalWh + (rawWh - lastRawWh);
+  if (!Number.isFinite(totalWh)) return { totalWh: prevTotalWh, lastRawWh };
+  return { totalWh, lastRawWh: rawWh };
 }

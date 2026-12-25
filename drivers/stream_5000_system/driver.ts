@@ -2,6 +2,7 @@
 
 import Homey from 'homey';
 import { previewFailure } from '../../lib/stream5000Preview';
+import { DailyEnergyReport } from '../../lib/streamDailyEnergy';
 import { CounterComparison } from '../../lib/stream5000CounterComparison';
 import { registerLocalSupport, withLocalBattery } from '../../lib/stream5000LocalRepair';
 import { registerAppAuthRepair } from '../../lib/appAuthRepair';
@@ -11,6 +12,8 @@ import { compareReadings, DaylightComparison, selectedSolar } from '../../lib/st
 import { readLocalStream5000 } from '../../lib/stream5000LocalComparison';
 
 module.exports = class Stream5000SystemDriver extends Homey.Driver {
+  private readonly dailyReports = new WeakMap<Homey.Device, DailyEnergyReport>();
+
   async onInit(): Promise<void> {
     this.log('STREAM 5000 installation Home Battery driver initialised (monitoring only)');
   }
@@ -23,7 +26,9 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
   }
 
   async onRepair(session: any, device: any): Promise<void> {
-    const counters = new CounterComparison();
+    const daily = this.dailyReports.get(device) ?? new DailyEnergyReport();
+    this.dailyReports.set(device, daily);
+    const counters = new CounterComparison(daily, () => this.homey.clock.getTimezone());
     const limits = new AbortController();
     registerAppAuthRepair(this, session, device, Date.now, () => {
       counters.cancel();
@@ -61,6 +66,26 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
         };
       } catch (e) {
         return previewFailure(e);
+      }
+    });
+    session.setHandler('schedule_evidence', () => {
+      if (limits.signal.aborted) return null;
+      try {
+        return device.scheduleEvidence();
+      } catch {
+        return null;
+      }
+    });
+    session.setHandler('read_system_health', async (host: unknown) => {
+      const start = Date.now();
+      if (limits.signal.aborted || start < nextInspection) return null;
+      nextInspection = start + 10000;
+      try {
+        const data = await device.readHealth(limits.signal, host);
+        const now = Date.now();
+        return limits.signal.aborted || now < start || now - start >= 15000 ? null : data;
+      } catch {
+        return null;
       }
     });
     session.setHandler('read_local_limits', async () => {

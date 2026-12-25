@@ -4,12 +4,13 @@ type Read = (field: string) => number | null;
 type Direction = 'charge' | 'discharge';
 
 export function authorityView(model: string | null, firmware: string | null,
-  { watts, capability, level }: { watts: Read; capability: Read; level: Read }) {
+  { watts, capability, level }: { watts: Read; capability: Read; level: Read }, stream134 = false) {
   const profile = model === 'ES21' && firmware === '1.1.7.34' ? 'observed' : 'unqualified';
   const direction = (side: Direction) => {
     const charge = side === 'charge';
     const suffix = charge ? 'Input' : 'Output';
     const keys = [`${side}Limit`, `port${suffix}`, `meter${suffix}`, `inverter${suffix}`];
+    if (stream134) keys.pop();
     const reported = keys.map(watts);
     const capacity = capability(charge ? 'availableCharge' : 'availableDischarge');
     return {

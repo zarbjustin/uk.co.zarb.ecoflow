@@ -1,4 +1,29 @@
 {
+  "2.16.0": {
+    "en": "See when local battery readings recover and why a Dual CT reading is missing. Power comparisons and Flow alerts handle changes of the main unit more reliably.",
+    "nl": "Bekijk wanneer lokale accumetingen herstellen en waarom een Dual CT-meting ontbreekt. Vermogensvergelijkingen en Flow-meldingen gaan beter om met een wisseling van de hoofdeenheid.",
+    "de": "Erkennen Sie, wann lokale Batteriewerte wieder verfügbar sind und warum ein Dual-CT-Messwert fehlt. Leistungsvergleiche und Flow-Meldungen berücksichtigen einen Wechsel der Haupteinheit."
+  },
+  "2.15.0": {
+    "en": "Check import headroom, Solar surplus, battery limits and individual STREAM units in Flows. Read current values and estimated runtime in Advanced Flow.",
+    "nl": "Controleer afnameruimte, zonneoverschot, accugrenzen en afzonderlijke STREAM-apparaten in Flows. Lees actuele waarden en de geschatte gebruiksduur in Advanced Flow.",
+    "de": "Bezugsreserve, Solarüberschuss, Akkugrenzen und einzelne STREAM-Geräte in Flows prüfen. Aktuelle Werte und geschätzte Laufzeit in Advanced Flow abrufen."
+  },
+  "2.14.0": {
+    "en": "Compare property readings, monitor import headroom and review battery, task and hourly solar evidence. Monitoring only.",
+    "de": "Hausmesswerte vergleichen, Bezugsreserve überwachen und Batterie, Zeitpläne und stündlichen Solarertrag prüfen. Nur Überwachung.",
+    "nl": "Vergelijk netmetingen, bewaak de afnameruimte en bekijk batterijgegevens, taken en zonneproductie per uur. Alleen monitoring."
+  },
+  "2.13.0": {
+    "en": "Review local power limits, linked system routing, Solar tracking and daily energy comparisons. Physical Modbus control stays disabled.",
+    "de": "Lokale Leistungsgrenzen, verbundene Systeme, Solarerträge und tägliche Energievergleiche prüfen. Physische Modbus-Steuerung bleibt deaktiviert.",
+    "nl": "Bekijk lokale vermogenslimieten, gekoppelde systemen, zonneproductie en dagelijkse energievergelijkingen. Fysieke Modbus-bediening blijft uitgeschakeld."
+  },
+  "2.12.0": {
+    "en": "Compare battery power direction in settings, check what monitoring can verify and see clearer simulation messages. Physical Modbus control stays disabled.",
+    "de": "Leistungsrichtung in den Einstellungen vergleichen und Hinweise zur Überwachung und Simulation prüfen. Physische Modbus-Steuerung bleibt deaktiviert.",
+    "nl": "Vergelijk de richting van het batterijvermogen in de instellingen en bekijk duidelijkere uitleg over monitoring en simulaties. Fysieke Modbus-bediening blijft uitgeschakeld."
+  },
   "2.11.0": {
     "en": "Check Modbus readiness in settings and rehearse more Flow scenarios with fictional readings. Physical Modbus commands remain disabled.",
     "de": "Modbus-Status prüfen und weitere Flows mit Beispieldaten simulieren. Physische Modbus-Befehle bleiben deaktiviert.",

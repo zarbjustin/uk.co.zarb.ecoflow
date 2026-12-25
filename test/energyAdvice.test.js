@@ -20,7 +20,7 @@ test('all advice cards register once with matching Homey IDs, localisations and 
   const listeners = new Map();
   const card = id => ({ registerRunListener(fn) { assert(!listeners.has(id)); listeners.set(id, fn); } });
   registerEnergyCards({ flow: { getConditionCard: card, getDeviceTriggerCard: card } });
-  assert.equal(listeners.size, 20);
+  assert.equal(listeners.size, 33);
   for (const id of [...Object.values(rules).flat(), ...conditions]) {
     const kind = conditions.includes(id) ? 'conditions' : 'triggers';
     const x = manifest.flow[kind].find(c => c.id === id);

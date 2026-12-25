@@ -3,8 +3,18 @@ import { localLifetimeMs } from './stream5000Continuity';
 
 type Point = { value: number; at: number };
 
+export const cloudPairLifetimeMs = 30000;
 export const pairWindowMs = 5000;
 export const idleBandW = 5;
+
+const direction = (watts: number) => (Math.abs(watts) > idleBandW ? Math.sign(watts) : 0);
+
+// Descriptive only. Keep small disagreements visible without changing Flow or Energy thresholds.
+export function powerDirection(a: number, b: number) {
+  if (direction(a) === direction(b)) return 'same';
+  if (!direction(a) || !direction(b)) return 'oneIdle';
+  return Math.max(Math.abs(a), Math.abs(b)) <= 31 ? 'lowOpposite' : 'opposite';
+}
 
 type Block = 'inactive' | 'reset' | 'unapplied';
 
@@ -26,7 +36,7 @@ export function receiptDiagnostics(
   local: Point | undefined, cloud: Point | undefined, now: number, localBlock?: Block, cloudBlock?: Block,
 ) {
   const a = describe(local, now, localLifetimeMs, localBlock);
-  const b = describe(cloud, now, 30000, cloudBlock);
+  const b = describe(cloud, now, cloudPairLifetimeMs, cloudBlock);
   const gapMs = a.age === null || b.age === null ? null : Math.abs(a.age - b.age);
   let result = 'paired';
   if (a.status !== 'ready') result = b.status === 'ready' ? 'local' : 'both';
@@ -54,7 +64,6 @@ export function comparePower(local: Point | undefined, cloud: Point | undefined,
   const skewMs = Math.abs(local.at - cloud.at);
   const localW = local.value;
   const cloudW = cloud.value;
-  const direction = (w: number) => (Math.abs(w) > idleBandW ? Math.sign(w) : 0);
   return {
     localAt: local.at,
     cloudAt: cloud.at,
@@ -90,7 +99,10 @@ export class DirectionAlert {
   // Local polls are the cadence. An applied cloud receipt may complete the
   // same poll later. Replacing an unmatched poll breaks the streak.
   update(localAt: number | undefined, pair?: Pair): boolean {
-    if (localAt === undefined) return this.observe(undefined);
+    if (localAt === undefined || (pair && pair.localAt !== localAt)) return this.observe(undefined);
+    if (localAt < this.latestLocal || (this.waitingAt !== undefined && localAt < this.waitingAt)) {
+      return this.observe(undefined);
+    }
     if (this.waitingAt !== undefined && localAt !== this.waitingAt) this.observe(undefined);
     // With a little poll jitter, consecutive five-second windows can overlap.
     // Don't spend a new poll on the previous poll's cloud receipt.

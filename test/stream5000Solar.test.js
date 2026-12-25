@@ -558,7 +558,7 @@ test('a paired system exposes only current verified Solar evidence without chang
   assert.equal(r.values.meter_power, 0.51);
 });
 
-test('whole-system Solar drops the old watts and anchors again when membership changes under the same main', async t => {
+test('a split under the same main pauses Solar and recovery requires the original membership or Repair', async t => {
   const members = [A, B, GEN1];
   const r = await systemRig(t, members);
   t.after(() => r.device.onUninit());
@@ -570,13 +570,20 @@ test('whole-system Solar drops the old watts and anchors again when membership c
   assert.ok(sample);
   members.splice(1, 1);
   r.advance(1000); await r.tick();
-  assert.deepEqual(r.device.systemCheck.members, [A]);
+  assert.equal(r.device.systemCheck, undefined);
+  assert.equal(r.device.solarRouteStatus(), 'changed');
   const projected = r.values.measure_power;
   const reused = r.device.getSolarComparison(A, Date.now());
   r.advance(10000); await r.packet(A, { 'sysEnergyStreamReport-pvPwr': 1200 });
   const after = r.device.generation.wh;
   assert.deepEqual({ projected, reused: !!reused, gainedWh: after - before }, { projected: null, reused: false, gainedWh: 0 });
   r.advance(3000); await r.packet(A, { 'sysEnergyStreamReport-pvPwr': 1200 });
+  assert.equal(r.device.generation.wh, before);
+  members.push(B);
+  r.advance(60000); await r.tick();
+  await r.packet(A, r.q);
+  assert.equal(r.device.generation.wh, before);
+  r.advance(6000); await r.packet(A,r.q);
   assert.equal(r.device.generation.wh, before + 1);
   assert.notEqual(r.device.getSolarComparison(A, Date.now()).scope, sample.scope);
 });
@@ -654,4 +661,74 @@ test('member solar across midnight counts one relay and no expired interval even
   assert.equal(r.values.measure_power,120);
   assert.equal(r.values.meter_power,0.00625);
   assert.equal(r.device.available,true);
+});
+
+test('two stable lookups follow a replacement main without rewriting the paired tile or bridging energy', async t=>{
+  const r=await systemRig(t);
+  t.after(()=>r.device.onUninit());
+  await r.packet(A,r.q);
+  const late=r.slots.get(A), membership=r.store.solarMembershipV1;
+  r.route(B);r.advance(60000);await r.tick();
+  assert.equal(r.slots.size,0);
+  assert.equal(r.device.solarRouteStatus(),'confirming');
+  r.advance(60000);await r.tick();
+  assert.deepEqual([...r.slots.keys()],[B]);
+  assert.equal(r.device.verifiedReporter(A,A,Date.now()),B);
+  assert.equal(r.device.verifiedReporter('OFFICE',A,Date.now()),undefined);
+  assert.equal(r.device.solarRouteStatus(),'waitingPv');
+  await r.packet(B,r.q);
+  assert.equal(r.values.meter_power,0.5);
+  assert.equal(r.device.solarRouteStatus(),'switched');
+  r.advance(30000);
+  late({'sysEnergyStreamReport-pvPwr':5000},receipt(Date.now()));
+  await r.packet(B,r.q,{duplicate:true});
+  assert.equal(r.values.meter_power,0.5);
+  await r.packet(B,r.q);
+  assert.equal(r.values.meter_power,0.505);
+  assert.equal(r.store.solarSystemMain,A);
+  assert.equal(r.store.solarMembershipV1,membership);
+  assert.equal(r.device.getData().sn,A);
+});
+
+test('an original member leaving or another joining cannot drag the 5000 Solar counter to a new system',async t=>{
+  const members=[A,B,GEN1],r=await systemRig(t,members);
+  t.after(()=>r.device.onUninit());
+  await r.packet(A,r.q);
+  members.pop();
+  r.advance(60000);await r.tick();
+  assert.equal(r.device.solarRouteStatus(),'changed');
+  members.push('ES21SYNTHETIC999');
+  r.route(B);
+  for(let i=0;i<3;i++){r.advance(60000);await r.tick();await r.packet(B,r.q);}
+  assert.equal(r.slots.size,0);
+  assert.equal(r.values.meter_power,0.5);
+});
+
+test('verified independent local watts warn once for persistent zero, clear on generation and never supply energy',async t=>{
+  const r=await systemRig(t);
+  t.after(()=>r.device.onUninit());
+  const epoch={}, warnings=[];
+  let reference=149;
+  const battery={localSolarReference:main=>main===A?{at:Date.now(),watts:reference,epoch}:null};
+  const original=r.device.homey.drivers.getDriver;
+  r.device.homey.drivers.getDriver=id=>id==='stream_5000_system'?{getDevices:()=>[battery]}:original(id);
+  r.device.setWarning=async msg=>warnings.push(msg);
+  r.device.unsetWarning=async()=>warnings.push('cleared');
+  async function cycle(n){
+    for(let i=0;i<n;i++){
+      r.advance(10000);await r.tick();await r.packet(A,{'sysEnergyStreamReport-pvPwr':0});
+    }
+  }
+  await cycle(12);assert.deepEqual(warnings,[]);
+  await cycle(6);assert.deepEqual(warnings,['solar5000.disagreement']);
+  assert.equal(r.device.solarRouteStatus(),'disagreement');
+  assert.equal(r.values.meter_power,0.5);
+  reference=0;await cycle(1);
+  assert.deepEqual(warnings,['solar5000.disagreement','cleared']);
+  assert.equal(r.device.solarRouteStatus(),'zero');
+  reference=150;await cycle(8);r.reconnect();await cycle(8);
+  assert.equal(warnings.length,2);
+  await cycle(6);assert.equal(warnings.length,3);
+  r.advance(10000);await r.packet(A,r.q);
+  assert.equal(warnings.at(-1),'cleared');
 });

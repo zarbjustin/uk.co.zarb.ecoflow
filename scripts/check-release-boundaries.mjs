@@ -88,12 +88,60 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
     const card = [...app.flow.triggers, ...app.flow.conditions].find(c => c.id === id);
     assert(card && (card.args.find(a => a.type === 'device')?.filter ?? null) === filter, id);
   }
+  const flowChecks = {
+    triggers: [
+      ['stream_unit_became_idle', 'stream_unit', '', 'power'],
+      ['battery_temperature_low', 'stream_5000_system', 'level', 'reading'],
+      ['meter_headroom_above_held', 'smartmeter_dual_ct_energy', 'limit level seconds', 'reading'],
+      ['solar_surplus_low_held', 'stream_solar|stream_5000_solar', 'level seconds', 'reading'],
+    ],
+    conditions: [
+      ['smartmeter_grid_power_at_most', 'smartmeter|smartmeter_dual_ct_energy', 'direction watts'],
+      ['meter_ct2_current', 'smartmeter_dual_ct_energy', ''],
+      ['meter_headroom_at_least', 'smartmeter_dual_ct_energy', 'limit level'],
+      ['solar_generation_power', 'stream_solar|stream_5000_solar', 'direction level'],
+      ['solar_surplus_at_most', 'stream_solar|stream_5000_solar', 'level'],
+      ['battery_at_limit', 'stream|stream_5000_system', 'limit'],
+      ['battery_temperature', 'stream_5000_system', 'direction level'],
+      ['stream_unit_level', 'stream_unit', 'direction level'],
+      ['stream_unit_activity', 'stream_unit', 'activity'],
+    ],
+    actions: [
+      ['meter_read_headroom', 'smartmeter_dual_ct_energy', 'limit', 'direct_w import_w export_w headroom_w'],
+      ['solar_read_surplus', 'stream_solar|stream_5000_solar', '', 'generation_w surplus_w'],
+      ['battery_read_runtime', 'stream|stream_5000_system', 'watts efficiency', 'usable_kwh minutes'],
+    ],
+  };
   const additions = {
-    triggers: ['stream_5000_power_disagreement', 'stream_5000_power_previewed', 'meter_reading_health', 'meter_source_changed', 'meter_ct2_high', 'solar_generation_held', 'solar_observed_today', 'solar_reporting_health', 'solar_surplus_held', 'battery_energy_crossed', 'battery_limit_reached', 'battery_temperature_high', 'battery_reported_mode_changed', 'tariff_window_entered', 'coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers, ...systemAlerts, 'stream_solar_tracking_lost'],
+    triggers: ['meter_headroom_held', 'stream_5000_power_disagreement', 'stream_5000_power_previewed', 'meter_reading_health', 'meter_source_changed', 'meter_ct2_high', 'solar_generation_held', 'solar_observed_today', 'solar_reporting_health', 'solar_surplus_held', 'battery_energy_crossed', 'battery_limit_reached', 'battery_temperature_high', 'battery_reported_mode_changed', 'tariff_window_entered', 'coordination_assessment_changed', 'coordination_readings_changed', 'smartmeter_grid_power_sustained', 'smartmeter_dual_ct_power_below_sustained', ...unitTriggers, ...systemAlerts, 'stream_solar_tracking_lost'],
     conditions: ['stream_5000_power_difference', 'stream_5000_preview_at_least', 'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'coordination_circuit_power_sustained', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_readings_current',
       'stream_5000_reading_current', 'stream_5000_feed_in_limit_enabled', 'stream_5000_reserve_at_least', ...systemConditions],
-    actions: ['stream_5000_compare_power', 'stream_5000_preview_power', 'stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
+    actions: ['meter_compare_reference', 'meter_ev_headroom', 'stream_hourly_yield', 'stream_5000_compare_power', 'stream_5000_preview_power', 'stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
   };
+  for (const [kind, cards] of Object.entries(flowChecks)) {
+    for (const [id, drivers, inputs, tags] of cards) {
+      const card = app.flow[kind].find(c => c.id === id);
+      assert.equal(card.args[0].filter, 'driver_id=' + drivers, id);
+      assert.deepEqual(card.args.map(a => a.name), ['device', ...inputs.split(' ').filter(Boolean)], id);
+      assert.deepEqual((card.tokens || []).map(t => t.name), tags ? tags.split(' ') : [], id);
+      assert((card.tokens || []).every(t => t.type === 'number'), id);
+      if (kind === 'actions') assert.equal(card.advanced, true, id);
+      additions[kind].push(id);
+    }
+  }
+  for (const [id, driver, keys, tags] of [
+    ['meter_compare_reference','smartmeter_dual_ct_energy','device source scope sign watts observed expires','direct_w reference_w difference_w'],
+    ['meter_ev_headroom','smartmeter_dual_ct_energy','device source scope watts observed expires limit','headroom_w ev_peak'],
+    ['stream_hourly_yield','stream','device','expected_wh measured_wh difference_wh hour_start'],
+    ['meter_headroom_held','smartmeter_dual_ct_energy','device limit level seconds','reading'],
+  ]) {
+    const trigger = id === 'meter_headroom_held';
+    const card = app.flow[trigger ? 'triggers' : 'actions'].find(c => c.id === id);
+    assert.equal(card.args[0].filter, 'driver_id=' + driver);
+    assert.deepEqual(card.args.map(a => a.name), keys.split(' '));
+    assert.deepEqual(card.tokens.map(t => t.name), tags.split(' '));
+    if (!trigger) assert.equal(card.advanced, true);
+  }
   const previews = app.drivers.filter(d => d.settings?.some(s => s.id === 'local_power_preview'));
   assert.deepEqual(previews.map(d => d.id), ['stream_5000_system']);
   assert.equal(previews[0].settings.find(s => s.id === 'local_power_preview').value, false);

@@ -210,3 +210,13 @@ test('untrusted receipt labels cannot qualify invalid power, timestamps or expir
     assert.equal(comparePower(input, ok, ok.at), undefined);
   }
 });
+
+test('classification explains small disagreements without changing Flow thresholds or direction',()=>{
+  const {powerDirection}=require('../.homeybuild/lib/stream5000PairDiagnostics');
+  for(const [a,b,key] of [[5,-5,'same'],[6,-5,'oneIdle'],[0,10,'oneIdle'],[6,-6,'lowOpposite'],
+    [31,-31,'lowOpposite'],[31.01,-6,'opposite'],[-120,100,'opposite'],[-150,-10,'same']]){
+    assert.equal(powerDirection(a,b),key);
+    assert.equal(powerDirection(b,a),key);
+    assert.equal(pair(99999,a,b).opposite,['lowOpposite','opposite'].includes(key));
+  }
+});

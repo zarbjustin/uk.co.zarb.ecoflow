@@ -143,10 +143,11 @@ export class SystemAlerts {
   }
 
   local(online: boolean | null, now: number, notify: Notify) {
-    if (online === null || now < this.lastLocal) {
+    if (online === null || !Number.isSafeInteger(now) || now < this.lastLocal) {
       this.online = undefined;
       this.missingSince = undefined;
     }
+    if (!Number.isSafeInteger(now) || now < this.lastLocal) return;
     this.lastLocal = now;
     if (online === null) return;
     if (online) this.missingSince = undefined;

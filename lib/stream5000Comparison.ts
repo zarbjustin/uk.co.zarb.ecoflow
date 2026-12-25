@@ -6,7 +6,7 @@ import type { SolarGeneration } from './stream5000Solar';
 import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
 
 type Solar = NonNullable<ReturnType<SolarGeneration['comparison']>> & {
-  main: string; scope: object; tileKwh: number;
+  main: string; scope: object; tileKwh: number; epoch?: object;
 };
 const ALIGN_MS = 30000;
 // A cached value can give context long after a numerical comparison is misleading.
@@ -147,7 +147,10 @@ export function linkedComparison(
   const ceiling = level('ceiling');
   const limits = ['chargeLimit', 'dischargeLimit', 'portInput', 'portOutput',
     'meterInput', 'meterOutput', 'inverterInput', 'inverterOutput'];
+  const currentProfile = sample.limitProfile === 'stream134';
+  if (currentProfile) limits.splice(6);
   const watts = (key: string) => {
+    if (sample.invalidKeys?.includes(key) || sample.unsupported?.includes(key)) return null;
     const value = read(key);
     return Number.isInteger(value) ? boundedWatts(value, false) : null;
   };
@@ -167,6 +170,15 @@ export function linkedComparison(
     diagnostic: {
       loadStatus: missingLoad || loadReceived ? loadStatus : 'unavailable',
       loadReason: loadReceived && loadStatus === 'invalid' ? sample.loadReason : undefined,
+      ...(currentProfile ? {
+        streamLimits: limits.map((key, i) => {
+          const value = bounds[i];
+          let status = 'read';
+          if (sample.unsupported?.includes(key)) status = 'unsupported';
+          else if (value === null) status = sample.invalidKeys.includes(key) || read(key) !== null ? 'invalid' : 'unavailable';
+          return { key, status, value };
+        }),
+      } : {}),
       allLimitsZero: zeroLimits === limits.length,
       validLimits,
       zeroLimits,

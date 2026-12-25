@@ -194,19 +194,21 @@ export function parseStream5000Configuration(frame: Buffer, expectedSerial: stri
  * Session-only, per-field age; no restored settings masquerade as live readback after restart.
  */
 export class Stream5000ConfigurationTracker {
-  private readonly entries = new Map<string, { value: unknown; at: number; epoch?: number }>();
+  private readonly entries = new Map<string, { value: unknown; at: number; epoch?: number; clockZone?: string }>();
   private readonly serial: string;
 
   constructor(serial: string) {
     this.serial = serial;
   }
 
-  observe(frame: Buffer, receivedAt: number, epoch?: number): void {
+  observe(frame: Buffer, receivedAt: number, epoch?: number, clockZone?: string): void {
     if (!Number.isFinite(receivedAt) || receivedAt < 0) return;
     for (const update of parseStream5000Configuration(frame, this.serial)) {
       for (const [key, value] of Object.entries(update)) {
         if (receivedAt < (this.entries.get(key)?.at ?? -1)) continue;
-        this.entries.set(key, { value, at: receivedAt, epoch });
+        this.entries.set(key, {
+          value, at: receivedAt, epoch, clockZone: key === 'tasks' ? clockZone : undefined,
+        });
       }
     }
   }
@@ -221,6 +223,7 @@ export class Stream5000ConfigurationTracker {
       controlsEnabled: false,
       values: Object.fromEntries([...this.entries].filter(([, entry]) => epoch === undefined || entry.epoch === epoch).map(([key, entry]) => [key, {
         ...(includeReceipt ? { at: entry.at } : {}),
+        ...(includeReceipt && entry.clockZone ? { clockZone: entry.clockZone } : {}),
         value: JSON.parse(JSON.stringify(entry.value)),
         ageSec: Number.isFinite(now) ? Math.max(0, Math.floor((now - entry.at) / 1000)) : null,
         stale: !Number.isFinite(now) || now < 0 || entry.at > now || now - entry.at > STALE_AFTER_MS,

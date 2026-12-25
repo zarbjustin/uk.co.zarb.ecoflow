@@ -7,6 +7,8 @@ export interface Sample {
   epoch: unknown;
   basis?: string;
   companion?: unknown;
+  // Keep the Solar delivery session separate from the battery route in a derived reading.
+  pvSession?: unknown;
 }
 export type Signals = Partial<Record<'direct' | 'ct2' | 'solar' | 'surplus' | 'today' | 'charge' | 'reserve'
   | 'ceiling' | 'usable' | 'space' | 'temperature' | 'power' | 'mode' | 'price' | 'floor', Sample>>;
@@ -32,11 +34,12 @@ export function combine(input: (Sample | undefined)[], now: number, skew = Infin
 // to solar, add unit watts, or use a meter from a neighbouring installation.
 export function spareSolar(pv: Sample, load: Sample, grid: Sample, battery: Sample, now: number) {
   const window = combine([pv, load, grid, battery], now, 5000);
-  if (!window || !bounded(pv.value, 0, 100000) || !bounded(load.value, 0, 100000)
+  if (!window || load.epoch !== battery.epoch || grid.epoch !== battery.epoch || !bounded(pv.value, 0, 100000) || !bounded(load.value, 0, 100000)
     || !bounded(grid.value, -100000, 100000) || !bounded(battery.value, -100000, 100000)) return undefined;
   return {
     ...window,
     companion: battery.epoch,
+    pvSession: pv.companion,
     value: Math.max(0, Math.min(-grid.value, pv.value - load.value - Math.max(0, battery.value),
       battery.value < 0 ? 0 : pv.value)),
   };

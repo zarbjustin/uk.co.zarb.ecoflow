@@ -38,11 +38,13 @@ export function comparisonChecks(sample: Snapshot, main: string, diagnostic: {
   const direction = (charge: boolean) => {
     const keys = charge ? ['availableCharge', 'chargeLimit', 'portInput', 'meterInput', 'inverterInput']
       : ['availableDischarge', 'dischargeLimit', 'portOutput', 'meterOutput', 'inverterOutput'];
+    if (sample.limitProfile === 'stream134') keys.pop();
     const limits = keys.map((key, i) => (i === 0 ? diagnostic.capability(key) : diagnostic.watts(key)));
     const zeroAt = limits.indexOf(0);
     if (zeroAt !== -1) return row('failed', 'zero', stamp(keys[zeroAt]));
     const time = latest(keys);
     if (time === null || !limits.every((w) => w !== null && w > 0)) return row('unknown', 'missing');
+    if (sample.limitProfile === 'stream134') return row('unknown', 'unconfirmed', time);
     return row('verified', 'positive', time);
   };
   const first = stamp('firmwareStart');
@@ -71,7 +73,7 @@ export function comparisonChecks(sample: Snapshot, main: string, diagnostic: {
   return {
     decision: 'hold' as const,
     evaluatedAt: last,
-    authority: authorityView(identified ? model : null, identified ? version : null, diagnostic),
+    authority: authorityView(identified ? model : null, identified ? version : null, diagnostic, sample.limitProfile === 'stream134'),
     model: identified ? model : null,
     firmware: identified ? version : null,
     checks: {

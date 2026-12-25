@@ -137,6 +137,15 @@ module.exports = class EcoFlowApp extends Homey.App {
         });
       }
       registerEnergyCards(this.homey);
+      this.homey.flow.getActionCard?.('meter_compare_reference').registerRunListener(
+        async (args: any) => args.device.compareProperty(args, 'grid'),
+      );
+      this.homey.flow.getActionCard?.('meter_ev_headroom').registerRunListener(
+        async (args: any) => args.device.compareProperty(args, 'ev'),
+      );
+      this.homey.flow.getActionCard?.('stream_hourly_yield').registerRunListener(
+        async (args: any) => args.device.hourlyYield(),
+      );
       registerPowerPreview(this.homey);
       registerBatterySimulation(this.homey);
       this.homey.flow.getConditionCard('stream_5000_power_difference').registerRunListener(

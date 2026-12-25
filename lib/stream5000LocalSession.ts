@@ -4,7 +4,7 @@ import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
 import { linkedComparison, selectedSolar } from './stream5000Comparison';
 import {
-  GroupCheck, LocalPollPlan, readControlState, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
+  GroupCheck, LocalPollPlan, readControlState, readLocalHealth, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
 } from './stream5000LocalComparison';
 import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
@@ -61,7 +61,7 @@ type GroupReader<T> = (address: unknown, sn: string, signal: AbortSignal,
 // An aggregate paired to a member may follow only a separately paired, confirmed
 // main. Check the member on both sides of the main reading, never add its echo.
 async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], device: Battery, main: Battery,
-  signal: AbortSignal, read: GroupReader<T>) {
+  signal: AbortSignal, read: GroupReader<T>, host = '') {
   if (signal.aborted) throw Error('unavailable');
   const abort = new AbortController();
   const cancel = () => abort.abort();
@@ -71,7 +71,7 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
     const inspectMember = () => withLocalBattery(homey, device, '',
       (address, sn, port) => readLocalMonitor(address, sn, abort.signal, undefined, port, true));
     const first = main === device ? null : await inspectMember();
-    const result = await withLocalBattery(homey, main, '',
+    const result = await withLocalBattery(homey, main, host,
       (address, sn, port) => read(address, sn, abort.signal, port, (key) => !first || first.groupKey === key));
     if (first && (first.groupKey !== result.groupKey || (await inspectMember()).groupKey !== first.groupKey)) {
       throw Error('scope');
@@ -105,7 +105,7 @@ export class LocalSession {
   private readonly device: Owner;
   private readonly owner = Symbol('local-monitor');
 
-  constructor(device: Owner, private readonly onPoll?: () => void) {
+  constructor(device: Owner, private readonly onPoll?: () => void, private readonly onRouteChange?: () => void) {
     this.device = device;
   }
 
@@ -126,6 +126,7 @@ export class LocalSession {
 
   private scope(serial: string, key: string) {
     const { device } = this;
+    if (this.blocked()) return null;
     const resolved = freshMain(cloud(device), Date.now());
     const solar = generation(device);
     if ((resolved && resolved !== serial) || (solar && solar.main !== serial)) return null;
@@ -193,34 +194,107 @@ export class LocalSession {
     resolve();
   }
 
-  private start(pin: LocalPin, main: string, plan: LocalPollPlan = { individual: false }) {
+  private blocked() {
+    const { device } = this;
+    try {
+      return device.homey.drivers.getDriver('stream_5000_solar').getDevices()
+        .some((s: any) => s.blocksReporter?.(device.getData().sn));
+    } catch {
+      // An absent Solar driver does not invalidate a separately verified pin.
+      return false;
+    }
+  }
+
+  private solarRoute(saved: string) {
+    const { device } = this;
+    const anchor = device.getData().sn;
+    const tiles = device.homey.drivers.getDriver('stream_5000_solar').getDevices();
+    const reports = tiles.map((solar: any) => solar.verifiedReporter?.(anchor, saved, Date.now())).filter(Boolean);
+    if (reports.length !== 1) return undefined;
+    const main = reports[0] as string;
+    // Require a single currently paired owner of this aggregate.
+    const owners = device.homey.drivers.getDriver('stream_5000_system').getDevices()
+      .filter((battery) => tiles
+        .some((solar: any) => solar.verifiedReporter?.(battery.getData().sn, saved, Date.now()) === main));
+    return owners.length === 1 && Object.is(owners[0], device) ? main : undefined;
+  }
+
+  // Watchdog only. A verified role swap can replace the monitoring connection,
+  // never the persisted pin, preview permission, pairing or counter authority.
+  followReporter() {
+    const { device } = this;
+    if (this.monitor?.reading || this.verifying || this.comparing || device.getSetting(settingKey) !== true) return;
+    const pin: LocalPin | null = device.getStoreValue(storeKey);
+    if (!pin || !/^[a-f0-9]{64}$/.test(pin.scope)) return;
+    const anchor = device.getData().sn;
+    const revision = appAuthCredentialsRevision(device.homey);
+    const saved = units(device).map((u) => u.getData().sn)
+      .find((id) => localPin(anchor, id, revision, '').target === pin.target);
+    if (!saved) return;
+    if (this.blocked()) {
+      if (this.liveMain || this.timer) this.stop();
+      return;
+    }
+    const main = this.solarRoute(saved);
+    if (!main || main === this.liveMain || !this.scope(main, '')) return;
+    const previous = this.liveMain;
+    if (!previous && main === saved && this.timer) return;
+    if (main !== saved && ![anchor, saved].includes(main) && anchor !== saved) return;
+    mainUnit(device, main);
+    if (anchor !== saved) mainUnit(device, saved);
+    if (!this.stillBound(pin)) return;
+    this.stop();
+    this.start({ ...pin }, main, { individual: false }, saved);
+  }
+
+  private start(pin: LocalPin, main: string, plan: LocalPollPlan = { individual: false }, saved = main) {
     const { device } = this;
     const owners = pollOwners.get(device.homey) ?? new Map<string, symbol>();
     pollOwners.set(device.homey, owners);
+    const route = (key: string) => {
+      if (!this.stillBound(pin)) return null;
+      const current = this.scope(main, key);
+      if (!current || main === saved) return current;
+      if (this.solarRoute(saved) !== main) return null;
+      return localPin(device.getData().sn, saved, appAuthCredentialsRevision(device.homey), key);
+    };
     const monitor = new LocalMonitor(pin,
       async (signal) => {
         const owner = owners.get(main);
         if (owner && owner !== this.owner) throw Error('busy');
         const target = mainUnit(device, main, true);
         owners.set(main, this.owner);
-        const result = await readLinked(device.homey, device, target, signal, plan);
-        if (mainUnit(device, main, true) !== target) throw Error('scope');
+        // Check the former main as member on both sides if the anchor became main.
+        const member = main !== saved && target === device ? mainUnit(device, saved) : device;
+        const result = await readGroup(device.homey, member, target, signal,
+          (address, sn, active, port, accepts) => readLocalMonitor(address, sn, active, undefined, port, false, plan,
+            (key) => accepts(key) && route(key)?.scope === pin.scope));
+        if (mainUnit(device, main, true) !== target || (member !== device && mainUnit(device, saved) !== member)) {
+          throw Error('scope');
+        }
         return result;
       },
-      (key) => (this.stillBound(pin) ? this.scope(main, key) : null), Date.now, () => {
+      route, Date.now, () => {
         if (owners.get(main) === this.owner) owners.delete(main);
         if (this.timer) device.homey.clearInterval(this.timer);
         this.timer = undefined;
       });
     this.liveMain = main;
     this.monitor = monitor;
+    this.onRouteChange?.();
     const tick = () => {
-      if (this.monitor !== monitor || this.comparing) return; // Do not create a busy failure against our own explicit read.
-      if (device.getSetting(settingKey) !== true) {
+      if (this.monitor !== monitor) return;
+      // Settings can disappear during teardown. Withdraw the session even during a read.
+      try {
+        if (device.getSetting(settingKey) !== true) {
+          this.stop();
+          return;
+        }
+      } catch {
         this.stop();
         return;
       }
-      if (monitor.reading) return;
+      if (this.comparing || monitor.reading) return;
       monitor.tick(() => device.localComparisonTotals?.()).catch(() => monitor.stop()).then(() => {
         if (this.monitor === monitor) this.onPoll?.();
       }).catch(() => {});
@@ -232,7 +306,7 @@ export class LocalSession {
 
   /** No opt-in, binding or setting is created by a one-off read. */
   private async explicitRead<T extends { groupKey: string }>(signal: AbortSignal,
-    read: GroupReader<T>) {
+    read: GroupReader<T>, host = '') {
     // A linked poll can be on the main while its member socket is free.
     // Keep the whole sequence exclusive, including both membership checks.
     if (this.comparing || this.verifying || this.monitor?.reading) throw Error('busy');
@@ -249,7 +323,7 @@ export class LocalSession {
       const enabled = device.getSetting(settingKey) === true;
       const stored: LocalPin | null = enabled ? device.getStoreValue(storeKey) : null;
       const saved = stored && { ...stored };
-      if (!target || (enabled && (!this.liveMain || saved?.target !== target))) throw Error('scope');
+      if (!target || (host && !enabled) || (enabled && (!this.liveMain || saved?.target !== target))) throw Error('scope');
       // Recheck the paired main and local binding after the opening wire
       // replies. Neither the saved tile identity nor a previous election is enough.
       const routePin = (key: string) => {
@@ -260,7 +334,7 @@ export class LocalSession {
         return pin;
       };
       const result = await readGroup(device.homey, device, main, request.signal,
-        (address, sn, active, port, linked) => read(address, sn, active, port, (key) => linked(key) && !!routePin(key)));
+        (address, sn, active, port, linked) => read(address, sn, active, port, (key) => linked(key) && !!routePin(key)), host);
       const pin = routePin(result.groupKey);
       if (!pin) throw Error('scope');
       const current = () => routePin(result.groupKey)?.scope === pin.scope;
@@ -274,9 +348,22 @@ export class LocalSession {
   }
 
   async counterSample(signal: AbortSignal) {
-    const { scope, result } = await this.explicitRead(signal,
+    const { scope, result, serial } = await this.explicitRead(signal,
       (address, sn, active, port, accepts) => readLocalCounters(address, sn, active, undefined, port, accepts));
-    return { scope, firmware: result.version, counters: result.counters };
+    const now = Date.now();
+    const sample = generation(this.device);
+    const solar = sample?.main === serial && sample.epoch ? {
+      scope: sample.scope, epoch: sample.epoch, at: sample.receivedAt, wh: sample.tileKwh * 1000, coveredMs: sample.coveredMs,
+    } : undefined;
+    let grid;
+    try {
+      const meters = this.device.homey.drivers.getDriver('smartmeter_dual_ct_energy').getDevices()
+        .map((meter: any) => meter.dailyGridEvidence?.(serial, now)).filter(Boolean);
+      if (meters.length === 1) [grid] = meters;
+    } catch { /* No independent meter of proven scope. */ }
+    return {
+      scope, firmware: result.version, counters: result.counters, grid, solar,
+    };
   }
 
   async controlStateSample(signal: AbortSignal) {
@@ -305,14 +392,22 @@ export class LocalSession {
     const { result, current } = await this.explicitRead(signal,
       (address, sn, active, port, accepts) => readPowerSnapshot(address, sn, active, undefined, port, accepts));
     const {
-      model, version, at, last, values, invalidKeys,
+      model, version, at, last, values, invalidKeys, limitProfile,
     } = result;
     return {
       snapshot: {
-        model, version, at, last, values, invalidKeys,
+        model, version, at, last, values, invalidKeys, limitProfile,
       },
       current,
     };
+  }
+
+  async healthSample(signal: AbortSignal, host: unknown) {
+    if (typeof host !== 'string' || /\.(?:0|255)$/.test(host)) throw Error('invalid');
+    const { result, current } = await this.explicitRead(signal,
+      (address, sn, active, port, accepts) => readLocalHealth(address, sn, active, undefined, port, accepts), host);
+    if (!current() || signal.aborted) throw Error('scope');
+    return result.summary;
   }
 
   async limitsSample(signal: AbortSignal) {
@@ -326,6 +421,15 @@ export class LocalSession {
     return this.device.getSetting(settingKey) === true && this.monitor?.current(key) === true;
   }
 
+  solarPoint(main: string) {
+    return main === this.liveMain && this.device.getSetting(settingKey) === true
+      ? this.monitor?.solarPoint() : undefined;
+  }
+
+  healthSnapshot() {
+    return this.device.getSetting(settingKey) === true ? this.monitor?.healthSnapshot() : undefined;
+  }
+
   batteryReceipt(now: number) {
     return this.device.getSetting(settingKey) === true ? this.monitor?.batteryReceipt(now) : undefined;
   }
@@ -334,7 +438,7 @@ export class LocalSession {
     return this.device.getSetting(settingKey) === true ? this.monitor?.batteryPoint() : undefined;
   }
 
-  snapshot(withExpiry = false, resetAt = 0) {
+  snapshot(withExpiry = false, resetAt = 0, routeAt = 0) {
     if (this.device.getSetting(settingKey) !== true) return null;
     if (!this.monitor) return monitoringView({}, {}, undefined, this.timer ? 'waiting' : 'scope', Date.now());
     let app: Report = {};
@@ -343,7 +447,13 @@ export class LocalSession {
     } catch { /* Keep valid local fields. */ }
     const solar = generation(this.device);
     const pv = solar && { systemPvW: { value: solar.watts, receivedAt: solar.receivedAt } };
-    const view = this.monitor.view(app, cloud(this.device)?.fields, pv, withExpiry, resetAt);
+    const afterRoute = (fields?: Report) => {
+      if (!fields?.systemBatteryW || fields.systemBatteryW.receivedAt > routeAt) return fields;
+      const next = { ...fields };
+      delete next.systemBatteryW;
+      return next;
+    };
+    const view = this.monitor.view(afterRoute(app) ?? {}, afterRoute(cloud(this.device)?.fields), pv, withExpiry, resetAt);
     return {
       ...view,
       widgetPreference: this.device.getSetting('local_widget_cloud_only') === true ? 'cloudOnly' : 'preferLocal',

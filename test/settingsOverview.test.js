@@ -11,7 +11,7 @@ const pair = { localAgeMs: 0, cloudAgeMs: 5000, gapMs: 5000,
   localStatus: 'ready', cloudStatus: 'ready', result: 'timing' };
 const system = { driver: 'stream_5000_system', available: true, local: true,
   cloudOnly: false, reserve: false, preview: true, practice: true, comparison: pair };
-const data = { version: '2.11.0', partial: false, devices: [system,
+const data = { version: '2.12.0', partial: false, devices: [system,
   { ...system, practice: false, available: false, comparison: null },
   { driver: 'smartmeter', available: true, role: 'included' },
   { driver: 'smartmeter_dual_ct_energy', available: true, role: 'unreviewed' }] };
@@ -83,7 +83,7 @@ test('overview on mobile in both themes and three languages keeps controls separ
     assert.deepEqual(await page.evaluate(()=>window.events),[]);
     await page.click('#checkOverview');
     for(const id of ['connections','modbusPanel','energySetup','automationPanel','supportPanel']) await page.click('#'+id+' > summary');
-    assert.equal(await page.textContent('#appVersion'),'v2.11.0');
+    assert.equal(await page.textContent('#appVersion'),'v2.12.0');
     const local = await page.innerText('#localRows');
     for (const text of [labels.timing,labels.unavailable,'0 ms','5000 ms']) assert.ok(local.includes(text));
     assert.ok((await page.innerText('#energyRows')).includes(labels.overlap));
@@ -177,4 +177,34 @@ test('mixed systems count each Home Battery once and keep unit monitors separate
   assert.equal(rows['Home batteries'], '2');
   assert.equal(rows['Unit monitors'], '2');
   assert.equal(rows['Solar systems'], '0');
+});
+
+test('only consistent fresh receipt pairs can report direction, with no raw telemetry',async()=>{
+  const {receiptSummary}=require('../.homeybuild/lib/receiptSummary');
+  const good={...pair,cloudAgeMs:4999,gapMs:4999,result:'paired',direction:'lowOpposite'};
+  const read=patch=>receiptSummary({getPowerComparisonDiagnostics:()=>({...good,watts:10,serial:'private',...patch})});
+  assert.deepEqual(read({}),good);
+  assert.equal(read({direction:'private'}).direction,undefined);
+  for(const patch of [{localAgeMs:null},{localAgeMs:20000,cloudAgeMs:20000,gapMs:0},
+    {cloudAgeMs:5000,gapMs:5000},{localStatus:'expired'},{cloudStatus:'unapplied'},{gapMs:5},{result:'local'}]){
+    assert.equal(read(patch),null);
+  }
+});
+
+test('paired low-power explanation clears on fallback and on a stale refresh',async t=>{
+  const b=await chromium.launch();t.after(()=>b.close());
+  const p=await open(b);
+  const labels=require('../locales/en.json').overview;
+  await p.evaluate(()=>{Object.assign(window.reply.devices[0].comparison,{
+    result:'paired',gapMs:50,cloudAgeMs:50,direction:'lowOpposite',
+  });});
+  await p.click('#checkOverview');
+  assert.ok((await p.textContent('#localRows')).includes(labels.lowOpposite));
+  for(const key of ['permissionHelp','limitsHelp','ownershipHelp','stopHelp']){
+    assert.ok((await p.textContent('#flowRows')).includes(labels[key]));
+  }
+  await p.evaluate(()=>{Object.assign(window.reply.devices[0].comparison,{localStatus:'expired',result:'local'});});
+  await p.click('#checkOverview');
+  assert.ok(!(await p.textContent('#localRows')).includes(labels.lowOpposite));
+  assert.ok((await p.textContent('#localRows')).includes(labels.fallback));
 });

@@ -1,3 +1,4 @@
+import type { DailyEnergyReport, GridEvidence } from './streamDailyEnergy';
 import { counterNames, type CounterName, type NativeCounters } from './stream5000LocalComparison';
 import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
 
@@ -6,9 +7,11 @@ export type BatteryInterval = {
   generation: number; samples: number; skipped: number; projectionFailures: number; gaps: number; coveredMs: number;
   at: number; chargedWh: number; dischargedWh: number;
   chargedTile: number; dischargedTile: number;
+  grid?: GridEvidence;
+  solar?: { scope: object; epoch: object; at: number; wh: number; coveredMs: number };
 };
 type Sample = BatteryInterval & { checkedAt: number };
-type ResultRow = {
+export type ResultRow = {
   name: CounterName;
   status: 'missing' | 'decreased' | 'jump' | 'unmatched' | 'stationary' | 'measured' | 'native';
   elapsedSec?: number; nativeWh?: number; resolutionWh?: number;
@@ -57,7 +60,36 @@ function change(name: CounterName, first: Sample, last: Sample): ResultRow {
   const measurement = {
     name, nativeWh, resolutionWh, elapsedSec: ms / 1000,
   };
-  if (name !== 'charged' && name !== 'discharged') return { ...measurement, status: 'native' };
+  if (name !== 'charged' && name !== 'discharged') {
+    const native: ResultRow = { ...measurement, status: 'native' };
+    // Consumption has no independent Homey counter of proven scope.
+    if (name === 'consumed') return native;
+    const a = first.grid;
+    const b = last.grid;
+    const { solar } = first;
+    const next = last.solar;
+    let from; let to; let delta;
+    if (name === 'generated') {
+      if (!solar || !next || !solar.scope || !solar.epoch || solar.scope !== next.scope || solar.epoch !== next.epoch
+        || ![solar.coveredMs, next.coveredMs, solar.wh, next.wh].every(valid)
+        || Math.abs(next.coveredMs - solar.coveredMs - (next.at - solar.at)) > 1000) return native;
+      from = solar.at; to = next.at; delta = next.wh - solar.wh;
+    } else {
+      if (!a?.meter || !b?.meter || !a.epoch || a.epoch !== b.epoch || !a.meter.scope || a.meter.scope !== b.meter.scope
+        || b.relay !== a.relay || b.direct - a.direct !== b.at - a.at || b.at <= a.at) return native;
+      from = a.meter.at; to = b.meter.at; delta = b.meter[name] - a.meter[name];
+    }
+    const skew = Math.max(Math.abs(from - before.at), Math.abs(to - after.at));
+    if (![from, to].every(Number.isSafeInteger) || to <= from || skew > skewMs
+      || !Number.isFinite(delta) || delta < 0 || delta > wattsBound(to - from) + 1) return native;
+    return {
+      ...measurement,
+      homeyWh: delta,
+      differenceWh: nativeWh - delta,
+      skewSec: skew / 1000,
+      status: nativeWh === 0 || delta === 0 ? 'stationary' : 'measured',
+    };
+  }
   const total = name === 'charged' ? 'chargedWh' : 'dischargedWh';
   const tile = name === 'charged' ? 'chargedTile' : 'dischargedTile';
   const homeyWh = (last[tile] - first[tile]) * 1000;
@@ -79,6 +111,15 @@ function change(name: CounterName, first: Sample, last: Sample): ResultRow {
 /** Two voluntary reads in one open Repair session. No timer, persistent state, offset or backfill. */
 export class CounterComparison {
   private first?: Sample;
+
+  private readonly daily?: DailyEnergyReport;
+  private readonly timezone?: () => string;
+
+  constructor(daily?: DailyEnergyReport, timezone?: () => string) {
+    this.daily = daily;
+    this.timezone = timezone;
+  }
+
   private pending?: AbortController;
 
   cancel() {
@@ -119,8 +160,12 @@ export class CounterComparison {
         return { status: 'gap' };
       }
       const rows = counterNames.map((name) => change(name, start, last));
+      let daily;
+      try {
+        if (this.daily && this.timezone) daily = this.daily.record(start, last, rows, this.timezone());
+      } catch { /* A missing clock zone must not invalidate the interval check. */ }
       return {
-        status: 'compared', rows, samples: last.samples - start.samples, homeySec: duration / 1000,
+        status: 'compared', rows, ...(this.daily ? { daily: daily ?? null } : {}), samples: last.samples - start.samples, homeySec: duration / 1000,
       };
     } catch (e) {
       if (request.signal.aborted) return { status: 'cancelled' };

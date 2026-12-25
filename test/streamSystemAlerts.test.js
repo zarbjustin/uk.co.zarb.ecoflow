@@ -114,3 +114,11 @@ test('a never-settled delivery cannot suppress future alerts beyond its validity
   assert.equal(d.current('local', {}, states[0]), false);
   assert.equal(d.current('local', {}, states[1]), true);
 });
+
+test('invalid local observation clocks cannot produce a loss or recovery Flow',()=>{
+  for (const stamp of [NaN,Infinity,-10,0.0001]) {
+    const {local,events}=fixture();
+    local(true,1);local(false,4);local(false,stamp);local(true,90);
+    assert.equal(events.length,0);
+  }
+});

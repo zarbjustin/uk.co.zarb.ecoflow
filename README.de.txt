@@ -4,6 +4,8 @@ Home-Battery-Flows prüfen Ladestand, Aktivität und Aktualität. Lokale Meldung
 
 Bei aktiver lokaler Überwachung können Flows der STREAM 5000 Home Battery gegensätzliche Leistungsrichtungen melden, die Differenz in Watt prüfen oder beide Werte im Advanced Flow vergleichen. Unter Reparieren kannst du das Stoppen simulieren. Modbus bleibt auf Lesezugriff beschränkt.
 
+Vergleiche aktuelle lokale und Cloud-Werte in den Einstellungen. Bei geringer Leistung können sich die Vorzeichen unterscheiden. Prüfe die Werte erneut unter konstanter Last. Die Simulation verwendet Beispieldaten und sendet keine Batteriebefehle. Simulierte Ereignisse können verknüpfte Flows auslösen. Teste zunächst nur mit einer Benachrichtigung.
+
 Behalte nach erneutem Verbinden der ursprünglichen STREAM-Geräte deine Solarkachel. Prüfe die Gruppe bei Bedarf unter Reparieren. kWh, Verlauf und Flows bleiben erhalten.
 
 Neue Flows für die ursprüngliche STREAM-Serie bieten Eigenversorgung und KI. Geplant und zeitabhängigen Tarif stellst du in der EcoFlow-App ein. Gespeicherte Aktionen für diese beiden Modi melden einen Fehler, ohne einen Befehl zu senden. Prüfe Folgeschritte und Fehlerpfade in Advanced Flow.

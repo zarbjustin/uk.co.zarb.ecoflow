@@ -4,6 +4,8 @@ Use Home Battery Flows for system charge, activity and data freshness. Local rea
 
 With local monitoring on, STREAM 5000 Home Battery Flows can flag opposite readings, check a difference in watts or compare both sources in Advanced Flow. Repair uses examples to practise stopping. Modbus stays read-only.
 
+Use Check status in settings to compare fresh local and cloud battery readings. Opposite signs at low power can occur near idle. Check again under steady load. The simulation cards use fictional data and send no battery commands. A simulated event can still run connected Flow actions. Start with a notification only.
+
 After relinking original STREAM units, keep your Solar tile. If prompted, use Repair to verify the original group and keep your kWh, history and Flows.
 
 New original STREAM Flows can set Self-powered or AI. Set Scheduled and Time-of-use in the EcoFlow app. Saved actions requesting either of those modes return an error without sending a command. Check dependent steps and Advanced Flow error paths.

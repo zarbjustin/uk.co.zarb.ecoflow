@@ -110,3 +110,23 @@ test('batteryEnergyMode: once counters seen, a counter-less sample is skipped (n
 test('batteryEnergyMode: counters never seen -> integrate power fallback', () => {
   assert.strictEqual(batteryEnergyMode(false, false), 'integrate');
 });
+
+test('finite but overflowing observations cannot poison Energy buckets or advance a native watermark',()=>{
+  const extreme=Number.MAX_VALUE;
+  const base=Object.freeze({posWh:123,negWh:456});
+  for(const watts of [extreme,-extreme])assert.deepStrictEqual(integrateSignedPower(base,watts,60000),base);
+  assert.equal(integratePositivePower(500,extreme,60000),500);
+  assert.deepStrictEqual(followResettableCounter(extreme,1,extreme),{totalWh:extreme,lastRawWh:1});
+});
+
+test('48 synthetic hours of alternating import, export and idle preserve units and suppress replayed samples',()=>{
+  let state={lastSampleAt:1000,posWh:15,negWh:27},solar=50;
+  for(let i=1;i<=2880;i++){
+    const t=1000+i*60000,watts=[0,600,-300][i%3];
+    state=integrateTimedSignedPower(state,watts,t);
+    state=integrateTimedSignedPower(state,watts,t);
+    solar=integratePositivePower(solar,watts,60000);
+  }
+  assert.deepStrictEqual(state,{posWh:9615,negWh:4827,lastSampleAt:172801000});
+  assert.equal(solar,9650);
+});

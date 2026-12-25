@@ -1,0 +1,43 @@
+{
+  "id": "solar_read_surplus",
+  "title": {
+    "en": "Read Solar generation and estimated surplus",
+    "de": "Solarleistung und geschätzten Überschuss abrufen",
+    "nl": "Zonneproductie en geschat overschot uitlezen"
+  },
+  "hint": {
+    "en": "Requires current Solar and Home Battery readings for the same system. Battery discharge counts as zero spare Solar.",
+    "de": "Erfordert aktuelle Solar- und Hausakkuwerte desselben Systems. Bei Entladung gilt der Überschuss als null.",
+    "nl": "Vereist actuele metingen van Solar en de thuisbatterij van hetzelfde systeem. Bij ontladen is het overschot nul."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_solar|stream_5000_solar"
+    }
+  ],
+  "advanced": true,
+  "tokens": [
+    {
+      "name": "generation_w",
+      "type": "number",
+      "title": {
+        "en": "Solar generation (W)",
+        "de": "Solarleistung (W)",
+        "nl": "Zonneproductie (W)"
+      },
+      "example": 500
+    },
+    {
+      "name": "surplus_w",
+      "type": "number",
+      "title": {
+        "en": "Estimated surplus (W)",
+        "de": "Geschätzter Überschuss (W)",
+        "nl": "Geschat overschot (W)"
+      },
+      "example": 250
+    }
+  ]
+}

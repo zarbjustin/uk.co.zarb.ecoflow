@@ -391,10 +391,11 @@ const limit = (key: string, offset: number): Point => ({
 const level = (key: string, offset: number): Point => ({
   key, offset, words: 1, unit: '%', decode: percentage,
 });
+const connection: Point = {
+  key: 'connection', offset: 0x2400, words: 1, decode: (b) => ['offGrid', 'onGrid'][b.readUInt16BE()] ?? null,
+};
 const limits: readonly Point[] = [
-  {
-    key: 'connection', offset: 0x2400, words: 1, decode: (b) => ['offGrid', 'onGrid'][b.readUInt16BE()] ?? null,
-  },
+  connection,
   capability('availableCharge', 0x1400), capability('availableDischarge', 0x1401),
   limit('chargeLimit', 0x1600), limit('dischargeLimit', 0x1602),
   level('floor', 0x2200), level('ceiling', 0x2201), level('reserve', 0x0217),
@@ -470,7 +471,7 @@ const previewFields: readonly Point[] = [
   {
     key: 'faults', offset: 0x0800, words: 1, decode: (b) => b.readUInt16BE(),
   },
-  ...limits, limit('inverterInput', 0x160a), limit('inverterOutput', 0x1608),
+  ...limits, // EcoFlow 26160a94 assigns 0x1608 and 0x160a only to DELTA 4.
   ...points.filter((p) => ['battery', 'grid', 'load', 'pv', 'soc'].includes(p.key)),
   controlPoint('pointAfter'), firmware,
 ];
@@ -495,6 +496,77 @@ export async function readPowerSnapshot(host: unknown, expectedSerial: string, s
   const invalidKeys = items.filter((field) => field.receivedAt !== null && field.value === null)
     .map((field) => field.key);
   return {
-    receipts, invalidKeys, loadStatus, loadReason: load?.loadReason, groupKey, version, model: expectedSerial.slice(0, 4), at, last: Date.now(), values,
+    limitProfile: 'stream134' as const,
+    unsupported: items.filter((field) => field.missing === 'unsupported').map((field) => field.key),
+    receipts,
+    invalidKeys,
+    loadStatus,
+    loadReason: load?.loadReason,
+    groupKey,
+    version,
+    model: expectedSerial.slice(0, 4),
+    at,
+    last: Date.now(),
+    values,
+  };
+}
+
+// Optional Repair snapshot. Read-only D2/D4/D5 and S1 fields from the
+// 26160a94 STREAM table. No periodic polling, alarm, raw codes or battery SNs.
+const countPoint = (key: string, offset: number): Point => ({
+  key, offset, words: 1, decode: (b) => (b.readUInt16BE() === 65535 ? null : b.readUInt16BE()),
+});
+const cellPoint = (key: string, offset: number): Point => ({
+  key,
+  offset,
+  words: 2,
+  decode: (b) => {
+    const v = b.readFloatBE();
+    return v >= -50 && v <= 120 ? v : null;
+  },
+});
+const members = countPoint('members', 0x1000);
+const online = countPoint('online', 0x1002);
+const healthFields: readonly Point[] = [
+  firmware, members, online, countPoint('systemFaults', 0x0800), countPoint('mainErrors', 0x2010),
+  connection, cellPoint('coolest', 0x2202), cellPoint('warmest', 0x2204), packCount,
+  ...[1, 2, 3].map((n): Point => ({
+    key: `health${n}`, offset: 0x22ff + n, words: 1, decode: percentage,
+  })),
+  packCount, online, members, firmware,
+];
+
+export async function readLocalHealth(host: unknown, expectedSerial: string, signal: AbortSignal,
+  connect: Connect = createConnection, port = 502, accepts?: GroupCheck) {
+  const { items, groupKey } = await readScoped(host, expectedSerial, signal, connect, port, false, healthFields, undefined, accepts);
+  const stable = (key: string) => {
+    const fields = items.filter((item) => item.key === key);
+    return fields.length && fields.every((item) => item.value === fields[0].value) ? fields[0].value : null;
+  };
+  const numeric = (key: string) => {
+    const value = stable(key);
+    return typeof value === 'number' ? value : null;
+  };
+  const version = stable('firmware');
+  if (typeof version !== 'string') throw Error('scope');
+  const total = numeric('members');
+  const reporting = numeric('online');
+  const lo = numeric('coolest');
+  const hi = numeric('warmest');
+  const range = lo !== null && hi !== null && lo <= hi;
+  const n = numeric('packs');
+  return {
+    groupKey,
+    summary: {
+      firmware: version,
+      // A responding main with zero devices online is contradictory.
+      offline: total !== null && reporting !== null && reporting >= 1 && total >= reporting ? total - reporting : null,
+      systemFaults: numeric('systemFaults'),
+      mainErrors: numeric('mainErrors'),
+      grid: stable('connection'),
+      coolest: range ? lo : null,
+      warmest: range ? hi : null,
+      packs: n === null ? null : Array.from({ length: n }, (_, i) => numeric(`health${i + 1}`)),
+    },
   };
 }

@@ -16,6 +16,7 @@ import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
 
 import { appAccountBinding, appAuthClientFromSettings } from '../../lib/appAuthPairing';
+import { LinkedSolarTracking } from '../../lib/linkedSolarTracking';
 import { solarContributorKey, solarSystems, systemSolarWatts } from '../../lib/stream5000SolarSystems';
 import { SolarGeneration } from '../../lib/stream5000Solar';
 import { getSavedCreds } from '../../lib/pairing';
@@ -54,6 +55,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   private energyKnown = false;
   private energyReadOnly = false;
 
+  private readonly linkedTracking = new LinkedSolarTracking();
   private linkedGeneration?: SolarGeneration;
   private verified?: { at: number; owners: string; credentials: string; members: string[]; scope: object };
   private verifying?: Promise<void>;
@@ -214,6 +216,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   protected onRealtimeOffline(): void {
+    this.linkedTracking.reset(this);
     this.linkedGeneration?.invalidate();
     this.resetLiveReadingReceipts();
   }
@@ -303,7 +306,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     if (!sample || this.getCapabilityValue('measure_power') !== sample.watts
       || (tileKwh !== sample.wh / 1000 && tileKwh !== Math.round(sample.wh) / 1000)) return null;
     return {
-      ...sample, tileKwh, main: binding.main, scope: verified.scope,
+      ...sample, tileKwh, epoch: this.linkedGeneration?.automationSession(), main: binding.main, scope: verified.scope,
     };
   }
 
@@ -318,6 +321,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
   }
 
   private async invalidateLinked(): Promise<void> {
+    this.linkedTracking.reset(this);
     this.linkedGeneration?.invalidate();
     this.resetLiveReadingReceipts();
     if (this.getCapabilityValue('measure_power') !== null) await this.setCapabilityValue('measure_power', null);
@@ -410,7 +414,12 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
       this.generatedWh = generation.wh;
       this.energyCheckpoint?.mark();
     }
-    await this.applyLiveReading('measure_power', watts, delivery.receivedAt);
+    const applied = await this.applyLiveReading('measure_power', watts, delivery.receivedAt);
+    if (applied && this.linkedVerified() && !this.isShuttingDown() && this.getCapabilityValue('measure_power') === watts) {
+      this.linkedTracking.observe(this, binding.main, {
+        watts, at: delivery.receivedAt, epoch: generation.automationSession(),
+      }, Date.now());
+    } else this.linkedTracking.reset(this);
     await this.projectEnergy();
     this.energyWatch.tick(true);
   }
@@ -654,13 +663,13 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
       this.mismatch = undefined;
       return;
     }
-    if (!last || ref.at < last.reference || tile - last.tile > 75000 || ref.at - last.reference > 75000) {
+    if (!last || tile < last.tile || ref.at < last.reference || tile - last.tile > 75000 || ref.at - last.reference > 75000) {
       this.mismatch = {
         start: tile, reference: ref.at, tile, warned: false,
       };
       return;
     }
-    if (ref.at === last.reference) return;
+    if (ref.at === last.reference || tile === last.tile) return;
     last.reference = ref.at;
     last.tile = tile;
     if (last.warned || tile - last.start < 120000) return;
@@ -695,6 +704,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     this.originalAttempt = undefined;
     this.verified = undefined;
     this.linkedSubscribed = false;
+    this.linkedTracking.reset(this);
     this.linkedGeneration?.invalidate();
     if (this.safetyTimer) this.homey.clearInterval(this.safetyTimer);
     this.safetyTimer = undefined;

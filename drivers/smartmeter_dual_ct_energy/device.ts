@@ -1,5 +1,7 @@
 import Homey from 'homey';
 import { randomUUID } from 'crypto';
+import { GridCoverage, type GridEvidence } from '../../lib/streamDailyEnergy';
+import { PropertyAdvice } from '../../lib/propertyAdvice';
 import { EnergyWatch, View } from '../../lib/energyFlows';
 import energyManifest from './driver.compose.json';
 import type { Stream5000PhysicalUnitDevice } from '../../lib/Stream5000UnitDevice';
@@ -43,6 +45,38 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     (now) => this.adapter?.publishedSinglePhaseWatts(this.getData().sn, now));
 
   private readonly linkedGrid = new DualCtLinkedEs21();
+  private readonly dailyGrid = new GridCoverage();
+
+  private observeSource(now: number) {
+    const { adapter } = this;
+    if (!adapter) return;
+    const host = this.linkedGrid.host(now);
+    let source: 'direct' | 'relay' | undefined;
+    if (host && this.getStoreValue('dualCtEnergyMode') !== 'three_phase_community' && this.getAvailable()
+      && this.meterSourceCurrent?.() && !this.gridNotificationAnchorPending) {
+      if (adapter.hasFreshDirectProjection(now)) source = 'direct';
+      else if (['displaying_linked_watts', 'phase_relay_available'].includes(this.linkedPowerStatus())) source = 'relay';
+    }
+    this.dailyGrid.observe(host, adapter, source, now);
+  }
+
+  dailyGridEvidence(host: string, now: number): GridEvidence | undefined {
+    if (this.linkedGrid.host(now) !== host || !this.meterSourceCurrent?.() || this.gridNotificationAnchorPending
+      || this.getStoreValue('dualCtEnergyMode') === 'three_phase_community' || !this.getAvailable()) return undefined;
+    if (!this.adapter) return undefined;
+    const evidence = this.dailyGrid.read(host, now, this.adapter);
+    const point = this.adapter?.counterReference(now);
+    if (evidence && point && point.wiring === 'single_phase' && this.ct1BelowDelivery?.isCurrent?.()) {
+      evidence.meter = {
+        at: point.receivedAt,
+        scope: point.scope,
+        imported: point.importedWh,
+        exported: point.exportedWh,
+      };
+    }
+    return evidence;
+  }
+
   private detachGridListener?: () => void;
   private linkedProtection = { ready: false, pending: false, retryAt: 0 };
   private linkedReadStatus: LinkedPowerStatus = 'link_unverified';
@@ -71,6 +105,13 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   });
 
   readonly energyWatch = new EnergyWatch(this, (now) => this.meterView(now));
+
+  private readonly advice = new PropertyAdvice();
+
+  compareProperty(args: Record<string, unknown>, kind: 'grid' | 'ev') {
+    const now = Date.now();
+    return this.advice.compare(args, this.meterView(now).direct, now, kind);
+  }
 
   private meterView(now: number): View {
     if (!this.getAvailable() || !this.meterSourceCurrent?.() || this.gridNotificationAnchorPending
@@ -294,6 +335,14 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       return sample.phaseOne ? 'phase_relay_available' : 'displaying_linked_watts';
     }
     return this.linkedReadStatus;
+  }
+
+  verifiedGridWatts(): number {
+    const now = Date.now();
+    const point = this.meterView(now).direct;
+    if (!point || !Number.isFinite(point.value) || Math.abs(point.value) > 100000
+      || this.getCapabilityValue('measure_power') !== point.value) throw Error('A current direct CT1 reading is required.');
+    return point.value;
   }
 
   gridPowerAbove(direction: string, watts: number): boolean {
@@ -545,6 +594,9 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       this.ticker = this.homey.setInterval(() => {
         if (generation !== this.generation || this.adapter !== adapter) return;
         const now = Date.now();
+        try {
+          this.observeSource(now);
+        } catch { /* Daily observations cannot interrupt accounting. */ }
         if (!this.linkedProtection.ready) this.protectLinkedTile().catch(() => {});
         this.tickGridNotifications(this.currentGridNotificationObservation(now), now);
         this.tickBelowNotifications('ct2', this.currentBelowObservation('ct2', now), now);
@@ -672,11 +724,23 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     return this.adapter?.counterReference(now) ?? null;
   }
 
+  private tileEvidence() {
+    try {
+      return {
+        availability: this.getAvailable(),
+        numericPower: Number.isFinite(this.getCapabilityValue('measure_power')),
+      };
+    } catch {
+      return {}; // Keep transport evidence during capability initialization.
+    }
+  }
+
   getDualCtEnergyDiagnostics() {
     const singlePhase = this.getStoreValue('dualCtEnergyMode') !== 'three_phase_community';
     return dualCtEnergyRecoverySnapshot({
       ...this.startupFailure,
       ...(singlePhase ? {
+        ...this.tileEvidence(),
         feed: this.singlePhaseFeed.snapshot(),
         linkedPowerStatus: this.linkedPowerStatus(),
         linkedRelay: this.linkedRelayDiagnostics(),

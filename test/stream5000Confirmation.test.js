@@ -8,9 +8,9 @@ const { profile, blockers } = require('../scripts/stream-5000-confirmation.cjs')
 test('shorter stop observations keep both member checks and the absolute exclusive deadline', async () => {
   const rows = await profile();
   assert.deepEqual(rows.map(r=>[r.linked,r.full,r.requests,r.trials,r.missed,r.latestAckMs,r.worstMs]), [
-    [false,true,40,63,45,1600,8600],
+    [false,true,38,63,44,1925,8200],
     [false,false,11,63,12,1975,2800],
-    [true,true,60,63,46,1900,12600],
+    [true,true,58,63,46,1850,12200],
     [true,false,21,63,28,1975,4800],
   ]);
 });

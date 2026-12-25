@@ -655,3 +655,155 @@ test('48 simulated hours keep separate Wh totals through dropouts and retries', 
   monitor.stop();
   assert.equal(monitor.batteryPoint(), undefined);
 });
+
+test('a settings read failure during a live poll releases the timer and aborts the in-flight read',async t=>{
+  const rig=localRig(t),session=rig.make(rig.main);
+  let pending,release;
+  rig.handle=signal=>new Promise(resolve=>{pending=signal;release=resolve;});
+  session.resume();await rig.step(0);
+  const stale=[...rig.timers][0];
+  const original=session.device.getSetting;
+  session.device.getSetting=()=>{throw Error('settings unavailable');};
+  try {
+    assert.doesNotThrow(stale);
+    assert.ok(pending.aborted);
+    assert.equal(rig.timers.size,0);
+  } finally {
+    session.device.getSetting=original;
+    release();
+  }
+  await rig.step();rig.handle=null;
+  session.resume();await rig.step(0);
+  stale();await rig.step(0);
+  assert.equal(rig.calls.length,2);
+  assert.equal(rig.timers.size,1);
+  assert.equal(session.snapshot().status,'ready');
+});
+
+test('lost discovery recovers on a new endpoint without polling on UI reads',async t=>{
+  const r=localRig(t);
+  const s=r.make(r.main);s.resume();await r.step(0);
+  const first=r.calls.length;
+  for(let i=0;i<1000;i++){s.snapshot();s.current('systemBatteryW');}
+  assert.equal(r.calls.length,first);
+  delete r.services[r.main];delete r.services[r.member];
+  for(let i=0;i<10;i++) await r.step();
+  assert.equal(s.snapshot().validMs,0);
+  r.advertise(r.main,24,502);r.advertise(r.member,25,502);
+  await r.step(60000);
+  assert.equal(r.calls.length,first+1);
+  assert.equal(r.calls.at(-1).host,'192.168.20.24');
+  assert.equal(s.snapshot().health.recoveries,1);
+  s.stop();assert.equal(r.timers.size,0);
+});
+
+test('12 simultaneous systems isolate failures, share no readings and recover without overlapping polls',async()=>{
+  let clock=1000000,reads=0,phase='healthy',finish;
+  const wait=new Promise(resolve=>{finish=resolve;});
+  const fleet=Array.from({length:12},(_,i)=>{
+    const pin=localPin('a'+i,'a'+i,'revision','group'+i);
+    return new LocalMonitor(pin,async()=>{
+      reads++;
+      if(phase==='slow')await wait;
+      if(phase==='unavailable' && i%2===0)throw Error('offline');
+      return {fields:{systemBatteryW:{value:i,receivedAt:clock}},groupKey:'group'+i};
+    },key=>localPin('a'+i,'a'+i,'revision',key),()=>clock);
+  });
+  const tick=()=>Promise.all(fleet.map(m=>m.tick()));
+  await tick();assert.equal(reads,12);
+  phase='slow';clock+=10000;
+  const active=tick();await tick();assert.equal(reads,24);finish();await active;
+  phase='unavailable';clock+=10000;await tick();
+  for(let i=0;i<12;i++){
+    const view=fleet[i].view({}, {systemBatteryW:{receivedAt:clock,value:100+i}});
+    assert.equal(view.readings.systemBatteryW.value,i%2?i:100+i);
+    assert.equal(view.source,i%2?'local':'remote');
+    for(let k=0;k<100;k++)fleet[i].view({});
+  }
+  assert.equal(reads,36);
+  phase='healthy';clock+=10000;await tick();assert.equal(reads,42);
+  clock+=10000;await tick();assert.equal(reads,54);
+  for(let i=0;i<12;i++){
+    const view=fleet[i].view({});
+    assert.equal(view.readings.systemBatteryW.value,i);
+    assert.equal(view.health.recoveries,i%2?0:1);
+    fleet[i].stop();
+  }
+  clock+=60000;await tick();assert.equal(reads,54);
+});
+
+test('cache optimisation keeps the same first frame as the full widget fallback sequence',()=>{
+  const report=(value,receivedAt)=>Object.fromEntries(['systemBatteryW','systemGridW','systemPvW','systemSoc','systemLoadW']
+    .map(k=>[k,{value,receivedAt}]));
+  const reports=[{},report(0,now),report(8,now-500),report(13,now-20500),report(25,now-30000),report(4,now+1)];
+  for(const local of reports)for(const app of reports)for(const cloud of reports)for(const pv of reports){
+    const fast=monitoringView(local,app,cloud,'ready',now,pv);
+    const full=monitoringView(local,app,cloud,'ready',now,pv,true);
+    assert.deepEqual(fast,{...full,later:[]});
+  }
+});
+
+test('monitor follows a confirmed role change only within its pinned group, without replacing the pin',async t=>{
+  const rig=localRig(t),options={},s=rig.make(rig.main,options);
+  const persisted=JSON.stringify(options.saved);
+  const original=rig.homey.drivers.getDriver;
+  let reporter=rig.main, switches=0;
+  s.onRouteChange=()=>{switches++;};
+  const owners=[s.device];
+  const solar={verifiedReporter:(a,b)=>a===rig.main&&b===rig.main?reporter:null};
+  rig.homey.drivers.getDriver=id=>id==='stream_5000_solar'?{getDevices:()=>[solar]}
+    :id==='stream_5000_system'?{getDevices:()=>owners}:original(id);
+  rig.units.push({getData:()=>({sn:rig.member})});
+  s.resume();await rig.step(0);
+  assert.equal(s.snapshot().status,'ready');
+  reporter=rig.member;
+  owners.push({getData:()=>({sn:rig.main})});
+  s.followReporter();assert.equal(rig.calls.length,1);
+  assert.equal(switches,1);
+  owners.pop();s.followReporter();await rig.step(0);
+  assert.equal(switches,2);
+  assert.deepEqual(rig.calls.slice(-3).map(x=>[x.sn,x.memberOnly]),[
+    [rig.main,true],[rig.member,false],[rig.main,true],
+  ]);
+  assert.equal(s.snapshot().status,'ready');
+  assert.equal(JSON.stringify(options.saved),persisted);
+  assert.equal(rig.timers.size,1);
+  await assert.rejects(s.previewSample(new AbortController().signal),/scope/);
+  solar.blocksReporter=anchor=>anchor===rig.main;
+  s.followReporter();
+  assert.equal(rig.timers.size,0);
+  solar.blocksReporter=()=>false;
+  s.followReporter();
+  await rig.step(0);
+  assert.equal(s.snapshot().status,'ready');
+  reporter=undefined;
+  await rig.step();
+  assert.equal(s.snapshot().validMs,0);
+  assert.equal(rig.timers.size,0);
+  assert.equal(JSON.stringify(options.saved),persisted);
+});
+
+test('optional health address is one shot, needs the exact pin and a matching member before and after',async t=>{
+ const rig=localRig(t),options={},s=rig.make(rig.member,options);
+ const local=require('../.homeybuild/lib/stream5000LocalComparison');
+ const signal=new AbortController().signal;
+ const address='192.168.20.90';
+ const saved=JSON.stringify(options.saved);
+ let calls=0;
+ t.mock.method(local,'readLocalHealth',async(host,sn,active,connect,port,accepts)=>{
+   calls++;assert.equal(host,address);assert.equal(sn,rig.main);assert.equal(port,undefined);
+   assert.equal(accepts('another'),false);assert.equal(accepts('linked'),true);
+   return {groupKey:'linked',summary:{grid:'onGrid',offline:0}};
+ });
+ await assert.rejects(s.healthSample(signal,address),/scope/);
+ assert.equal(calls,0);s.resume();await rig.step(0);
+ delete rig.services[rig.main];rig.calls.length=0;
+ for(const invalid of ['192.168.1.0','192.168.1.255',null])await assert.rejects(s.healthSample(signal,invalid),/invalid/);
+ assert.deepEqual(await s.healthSample(signal,address),{grid:'onGrid',offline:0});
+ assert.equal(calls,1);assert.deepEqual(rig.calls.map(x=>x.sn),[rig.member,rig.member]);
+ assert.equal(JSON.stringify(options.saved),saved);
+ await assert.rejects(s.healthSample(signal,''),/discovery/);
+ s.device.getSetting=()=>false;
+ await assert.rejects(s.healthSample(signal,address),/scope/);
+ assert.equal(calls,1);
+});

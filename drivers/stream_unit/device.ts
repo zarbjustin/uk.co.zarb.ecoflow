@@ -67,6 +67,28 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
     this.directionAlert.reset();
   }
 
+  unitCondition(kind: 'level' | 'activity', args: Record<string, unknown>) {
+    if (!this.mqttOffline && !this.isShuttingDown() && this.supportsUnitAlerts() && this.getAvailable()) {
+      if (kind === 'level') {
+        const value = this.socAlert.current(this.getCapabilityValue('measure_battery'));
+        const { level, direction } = args;
+        if (typeof value === 'number' && value >= 0 && value <= 100
+          && typeof level === 'number' && level >= 0 && level <= 100) {
+          if (direction === 'above') return value >= level;
+          if (direction === 'below') return value <= level;
+        }
+      }
+      if (kind === 'activity') {
+        const value = this.directionAlert.current(this.getCapabilityValue('battery_charging_state'));
+        if (value && ['charging', 'idle', 'discharging'].includes(value)
+          && typeof args.activity === 'string' && ['charging', 'idle', 'discharging'].includes(args.activity)) {
+          return value === args.activity;
+        }
+      }
+    }
+    throw Error('Select an Ultra X or AC Pro with a current unit reading and a valid comparison.');
+  }
+
   async matchesUnitAlert(card: string, args: { direction?: string; level?: number }, event?: UnitAlertEvent): Promise<boolean> {
     if (!event || this.mqttOffline || this.isShuttingDown() || !this.supportsUnitAlerts()) return false;
     if (card === UNIT_ALERT_CARDS.soc) {
@@ -78,9 +100,8 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
       return direction === 'above' ? previous < level && value >= level
         : direction === 'below' && previous > level && value <= level;
     }
-    if (card !== UNIT_ALERT_CARDS.charging && card !== UNIT_ALERT_CARDS.discharging) return false;
-    const direction = card === UNIT_ALERT_CARDS.charging ? 'charging' : 'discharging';
-    return event.value === direction && this.directionAlert.matches(event, this.getCapabilityValue('battery_charging_state'));
+    if (event.value !== 'idle' && event.value !== 'charging' && event.value !== 'discharging') return false;
+    return card === UNIT_ALERT_CARDS[event.value] && this.directionAlert.matches(event, this.getCapabilityValue('battery_charging_state'));
   }
 
   private emitUnitAlert(card: string, tokens: Record<string, number>, event: UnitAlertEvent): void {
@@ -155,15 +176,14 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
             this.powerHistory.observe('bmsBatteryW', batteryPower, at, appliedAt);
             this.powerHistory.observe('bmsChargeW', reading.chargeW, at, appliedAt);
             this.powerHistory.observe('bmsDischargeW', reading.dischargeW, at, appliedAt);
-            let state = 'idle';
+            let state: 'idle' | 'charging' | 'discharging' = 'idle';
             if (batteryPower > 5) state = 'charging';
             if (batteryPower < -5) state = 'discharging';
             const stateApplied = await this.applyLiveReading('battery_charging_state', state, at);
             if (active() && this.supportsUnitAlerts() && this.canUseAlertDelivery(delivery)) {
               const event = this.directionAlert.observe(stateApplied ? state : undefined, delivery, discontinuity);
-              if (event && state !== 'idle') {
-                const card = state === 'charging' ? UNIT_ALERT_CARDS.charging : UNIT_ALERT_CARDS.discharging;
-                this.emitUnitAlert(card, { power: batteryPower }, event);
+              if (event) {
+                this.emitUnitAlert(UNIT_ALERT_CARDS[state], { power: batteryPower }, event);
               }
             }
             await this.applyRemainingTimePower(batteryPower, at);

@@ -231,7 +231,9 @@ test('live comparison reads the cache only while opened and reports receipt skew
             };
             return { validMs: 18000, status: 'ready', contactAge: 2, source: 'mixed',
               widgetPreference: 'preferLocal', health: { attempts: 14, recoveries: 1, checking: false },
-              continuity: { pairedMs: 10000, homeyMs: 9000, unmatchedMs: 5000, breaks: 1,
+              reliability: { powerMissingOnly: 1, socMissingOnly: 2, bothMissing: 3, powerReturns: 4, socReturns: 2,
+                paired: 17, lowOpposite: 7, opposite: 1, difference500: 2, sameDirection500: 1 },
+              continuity: { alignedMs: 5000, chargeResidualWh: -1, dischargeResidualWh: 0, pairedMs: 10000, homeyMs: 9000, unmatchedMs: 5000, breaks: 1,
                 unmatchedByReason: { skew: 4000, repeated: 1000 }, missingSamples: 3, unmatchedInWh: 1, unmatchedOutWh: 0,
                 localInWh: 0, localOutWh: 1, homeyInWh: 0, homeyOutWh: 2 },
               readings: {
@@ -257,6 +259,10 @@ test('live comparison reads the cache only while opened and reports receipt skew
       assert.ok(display.includes(t.widgets.common.charging));
       assert.ok(display.includes(t.local_monitor.last + ' 2 ' + t.local_monitor.ago));
       assert.ok(display.includes(t.local_monitor.partial));
+      for (const key of ['localGaps','fieldReturns','directionCounts','largeGaps','alignedDelta']) {
+        assert.ok(display.includes(t.local_monitor[key]));
+      }
+      assert.ok(display.includes('1 / 2 / 3') && display.includes('7 / 1 / 17') && display.includes('-1 / 0 Wh'));
       for (const key of ['skew','repeated']) assert.ok(display.includes(t.local_monitor.reason[key]));
       for (const label of ['preferLocal','attempts','recoveries','energyHint','inOut','unpaired','missingSamples']) {
         assert.ok(display.includes(t.local_monitor[label]));
@@ -304,7 +310,11 @@ test('energy counter comparison makes two deliberate, translated reads with no c
           emit:async(name,phase)=>{
             window.calls.push([name,phase]);
             if(phase==='start')return {status:'started',earliest:60000,latest:1860000};
-            return {status:'compared',samples:31,homeySec:1800,rows:[
+            return {status:'compared',samples:31,homeySec:1800,daily:{
+              day:'2026-12-25',directMs:1000,relayMs:2000,unknownMs:3000,
+              rows:[{name:'imported',observedMs:3000,missingMs:3000,nativeWh:45,comparedMs:3000,homeyWh:44,differenceWh:1}],
+            },rows:[
+              {name:'generated',nativeWh:1,homeyWh:1,differenceWh:0,elapsedSec:1800,skewSec:0,resolutionWh:0.1,status:'measured'},
               {name:'charged',nativeWh:12,elapsedSec:1800,homeyWh:10,integratedWh:10.2,differenceWh:2,resolutionWh:0.03,skewSec:2,status:'measured'},
               {name:'discharged',nativeWh:0,elapsedSec:1800,homeyWh:0,integratedWh:0,differenceWh:0,resolutionWh:0,skewSec:0,status:'stationary'},
               {name:'imported',status:'missing'},{name:'consumed',status:'decreased'},
@@ -322,7 +332,7 @@ test('energy counter comparison makes two deliberate, translated reads with no c
       await panel.getByText(t.counter_check.finish,{exact:true}).click();
       const result = await panel.innerText();
       assert.match(result,/EcoFlow 12 Wh[\s\S]*Homey 10 Wh/);
-      for (const key of ['decreased','stationary','missing','delta']) assert.ok(result.includes(t.counter_check[key]));
+      for (const key of ['decreased','stationary','missing','delta','daily','direct','relay','unknown','missingTime','matched']) assert.ok(result.includes(t.counter_check[key]));
       assert.doesNotMatch(result,/undefined|NaN|counter_check\.|local_support\./);
       assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
       assert.deepEqual(await page.evaluate(()=>window.calls),['start','finish'].map(phase=>['compare_system_counters',phase]));
@@ -517,4 +527,41 @@ test('one-off local checks release a lost request, discard late replies and expi
       'compare_local_readings', 'compare_local_readings', 'compare_local_readings', 'compare_solar_endpoint',
     ]);
   } finally { await browser.close(); }
+});
+
+test('checking the timeline and optional health on demand never submits account repair or stores an address',async()=>{
+ const browser=await chromium.launch();
+ try{
+  for(const lang of ['en','de','nl']){
+   const page=await browser.newPage({viewport:{width:320,height:680},colorScheme:'dark'});
+   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   const source=fs.readFileSync(path.join(__dirname,'../drivers/stream_5000_system/repair/app_account_repair.html'),'utf8');
+   const translations=require('../locales/'+lang+'.json');
+   await page.setContent('<div id="root"></div>');
+   await page.evaluate(t=>{
+     window.calls=[];window.Homey={__:k=>k.split('.').reduce((o,p)=>o?.[p],t),emit:async (id,host)=>{
+       window.calls.push([id,host]);
+       if(id==='schedule_evidence')return {mode:'custom',state:'clockMatch',kind:'discharge',start:1385,end:60,watts:0};
+       if(id==='read_system_health')return {grid:null,firmware:'1.2.3.4',offline:0,systemFaults:0,mainErrors:1,packs:[96,null]};
+       throw Error(id);
+     }};
+   },translations);
+   await page.locator('#root').evaluate((root,content)=>{root.innerHTML=content;},source);
+   for(const block of source.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g))await page.addScriptTag({content:block[1]});
+   const labels=translations.installation_evidence;
+   await page.click('#installation-evidence summary');
+   assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+   await page.click('#schedule-evidence');
+   const schedule=await page.textContent('#schedule-report');
+   assert.ok(schedule.includes('23:05 – 01:00')&&schedule.includes('0 W')&&schedule.includes(labels.clockMatch));
+   await page.fill('#health-host','192.168.1.4');
+   await page.click('#health-read');
+   const text=await page.textContent('#health-report');
+   assert.ok(text.includes(labels.unknown)&&text.includes('96%')&&!text.includes('undefined'));
+   assert.equal(await page.evaluate(()=>document.getElementById('installation-evidence').scrollWidth<=document.getElementById('installation-evidence').clientWidth),true);
+   assert.deepEqual(await page.evaluate(()=>window.calls),[['schedule_evidence',undefined],['read_system_health','192.168.1.4']]);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  }
+ }finally{await browser.close();}
 });

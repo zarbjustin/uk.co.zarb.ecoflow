@@ -25,3 +25,6 @@ input[type=checkbox]{accent-color:var(--button);flex-shrink:0;width:20px;height:
 h3 {font-size:15px}
 [hidden]{display:none!important}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.control-checks dt{font-weight:600;margin-top:12px}
+.control-checks dd{margin:3px 0 0;line-height:1.45;overflow-wrap:anywhere}

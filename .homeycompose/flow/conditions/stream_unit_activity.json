@@ -1,0 +1,60 @@
+{
+  "id": "stream_unit_activity",
+  "title": {
+    "en": "Check whether the unit is charging, discharging or idle",
+    "de": "Akku des Geräts hat einen bestimmten Status",
+    "nl": "Apparaat heeft een bepaalde batterijstatus"
+  },
+  "titleFormatted": {
+    "en": "Unit battery state is [[activity]]",
+    "de": "Akkustatus des Geräts ist [[activity]]",
+    "nl": "Batterijstatus van apparaat is [[activity]]"
+  },
+  "hint": {
+    "en": "Ultra X and AC Pro only. Requires a current report from this unit.",
+    "de": "Nur Ultra X und AC Pro. Erfordert einen aktuellen Bericht dieses Geräts.",
+    "nl": "Alleen Ultra X en AC Pro. Vereist een actuele meting van dit apparaat."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_unit"
+    },
+    {
+      "name": "activity",
+      "type": "dropdown",
+      "title": {
+        "en": "Activity",
+        "de": "Aktivität",
+        "nl": "Activiteit"
+      },
+      "values": [
+        {
+          "id": "charging",
+          "title": {
+            "en": "charging",
+            "de": "Laden",
+            "nl": "laden"
+          }
+        },
+        {
+          "id": "discharging",
+          "title": {
+            "en": "discharging",
+            "de": "Entladen",
+            "nl": "ontladen"
+          }
+        },
+        {
+          "id": "idle",
+          "title": {
+            "en": "idle",
+            "de": "Leerlauf",
+            "nl": "in rust"
+          }
+        }
+      ]
+    }
+  ]
+}

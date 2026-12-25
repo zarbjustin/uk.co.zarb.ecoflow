@@ -1,6 +1,7 @@
 'use strict';
 
 import https from 'https';
+import { parseHours, HourlyWeather } from './hourlySolar';
 
 export interface SolarRadiation {
   /** shortwave_radiation_sum for today (MJ/m²), or null. */
@@ -10,6 +11,7 @@ export interface SolarRadiation {
   /** Provider-labelled calendar days and IANA zone, when supplied. Required by Flow freshness guards. */
   dates?: string[];
   timeZone?: string;
+  hours?: HourlyWeather;
 }
 
 export interface SolarForecast {
@@ -40,6 +42,8 @@ export function parseRadiation(json: any): SolarRadiation {
     result.dates = dates.slice(0, 2);
   }
   if (typeof json?.timezone === 'string') result.timeZone = json.timezone;
+  const hours = parseHours(json);
+  if (hours) result.hours = hours;
   return result;
 }
 
@@ -83,7 +87,7 @@ export async function fetchSolarRadiation(
   const lon = Number(longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return { today: null, tomorrow: null };
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}`
-    + `&longitude=${lon.toFixed(4)}&daily=shortwave_radiation_sum&timezone=${encodeURIComponent(timeZone)}&forecast_days=2`;
+    + `&longitude=${lon.toFixed(4)}&daily=shortwave_radiation_sum&hourly=shortwave_radiation&timezone=${encodeURIComponent(timeZone)}&forecast_days=2`;
   const json = await getJson(url);
   return parseRadiation(json);
 }

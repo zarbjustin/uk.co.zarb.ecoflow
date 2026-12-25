@@ -21,6 +21,7 @@ import {
 import { currentPriceIsFresh } from '../../lib/automationSafety';
 import { aboveBelow } from '../../lib/thresholds';
 import { fetchDailyEnergy, DailyEnergy } from '../../lib/streamHistory';
+import { HourlySolar } from '../../lib/hourlySolar';
 import { fetchSolarRadiation, toForecast } from '../../lib/solarForecast';
 import { powerDirection, PowerDirection, startedDirection } from '../../lib/flowStates';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
@@ -63,6 +64,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
   private reportingObservations: Record<string, ReportingObservation> = {};
   private limitObservations = new StreamLimitObservations();
   private legacyFlowReadings = new LegacyFlowReadings();
+  private hourlySolar = new HourlySolar();
   private forecastFlowReadings = new ForecastFlowReadings();
   private forecastGeneration = 0;
   private forecastPending: Promise<void> | null = null;
@@ -669,6 +671,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
     this.energyWatch.start('battery', 'legacy');
     this.legacyFlowReadings = new LegacyFlowReadings();
     this.forecastFlowReadings = new ForecastFlowReadings();
+    this.hourlySolar = new HourlySolar();
     this.forecastGeneration += 1;
     this.limitObservations = new StreamLimitObservations();
     this.counterContinuity = new StreamCounterContinuity();
@@ -807,6 +810,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
   private startSolarForecast(): void {
     this.forecastGeneration += 1;
     this.forecastFlowReadings = new ForecastFlowReadings();
+    this.hourlySolar = new HourlySolar();
     const generation = this.forecastGeneration;
     if (this.solarForecastTimer) this.homey.clearInterval(this.solarForecastTimer);
     const refresh = () => {
@@ -863,6 +867,9 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
     const { dates } = radiation;
     const dated = sameForecastZone(radiation.timeZone, context.timeZone) && dates?.[0] === requestDay
       && dates?.[1] === localForecastDay(requestedAt, context.timeZone, 1);
+    if (dated && radiation.hours) {
+      this.hourlySolar.forecast(radiation.hours, context.factor, requestedAt, Date.now(), context.timeZone, context.key);
+    }
     const fc = toForecast(radiation, context.factor);
     for (const [cap, value, day, raw] of [
       ['solar_forecast_today', fc.todayKwh, dates?.[0], radiation.today],
@@ -882,6 +889,12 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
         receipts.invalidate(cap); /* Failed writes never bless cached values. */
       }
     }
+  }
+
+  hourlyYield() {
+    const now = Date.now();
+    if (!this.getAvailable() || this.getSetting('solar_forecast') === false) throw this.legacyFlowError('forecast');
+    return this.hourlySolar.result(now, this.energyReporter(now), this.forecastContext().key);
   }
 
   solarForecastIs(day: 'today' | 'tomorrow', direction: 'above' | 'below', kwh: number): boolean {
@@ -905,6 +918,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
   private stopSolarForecast(remove: boolean): void {
     this.forecastGeneration += 1;
     this.forecastFlowReadings = new ForecastFlowReadings();
+    this.hourlySolar = new HourlySolar();
     if (this.forecastSettingsTimer) this.homey.clearTimeout(this.forecastSettingsTimer);
     this.forecastSettingsTimer = null;
     if (this.solarForecastTimer) {
@@ -1159,6 +1173,14 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
     const recordFlow = (cap: string, value: unknown) => {
       if (currentFlowSession()) {
         flowReceipts.observe(cap, value, this.getCapabilityValue(cap), receivedAt);
+        if (cap === 'measure_power.pv' && this.hourlySolar) {
+          try {
+            const now = Date.now();
+            this.hourlySolar.observe(this.input(cap), this.energyReporter(now), now);
+          } catch {
+            this.hourlySolar.observe(undefined, undefined, Date.now());
+          }
+        }
         if (!eventCaps.includes(cap)) return;
         if (this.monitoringRollbackPending || this.monitoringSettingsCount > 0) {
           flowReceipts.invalidateEvent(cap);
@@ -1776,6 +1798,7 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
     this.legacyFlowReadings = new LegacyFlowReadings();
     this.forecastGeneration += 1;
     this.forecastFlowReadings = new ForecastFlowReadings();
+    this.hourlySolar = new HourlySolar();
     if (this.forecastSettingsTimer) this.homey.clearTimeout(this.forecastSettingsTimer);
     this.forecastSettingsTimer = null;
     this.limitObservations = new StreamLimitObservations();

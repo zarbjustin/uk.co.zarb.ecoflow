@@ -1,0 +1,52 @@
+{
+  "id": "battery_at_limit",
+  "title": {
+    "en": "Battery has reached a limit",
+    "de": "Akku hat einen Grenzwert erreicht",
+    "nl": "Batterij heeft een grens bereikt"
+  },
+  "titleFormatted": {
+    "en": "Battery has reached the [[limit]]",
+    "de": "Akku hat den Grenzwert erreicht ([[limit]])",
+    "nl": "Batterij heeft de grens bereikt ([[limit]])"
+  },
+  "hint": {
+    "en": "At or below reserve, or at or above the charge limit. Requires a reported limit.",
+    "de": "Auf oder unter der Reserve bzw. am oder über dem Ladelimit. Erfordert einen gemeldeten Grenzwert.",
+    "nl": "Op of onder de reserve, of op of boven de laadlimiet. Vereist een gemelde grens."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream|stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "limit",
+      "title": {
+        "en": "Limit",
+        "de": "Grenze",
+        "nl": "Grens"
+      },
+      "values": [
+        {
+          "id": "reserve",
+          "title": {
+            "en": "reserve",
+            "de": "Reserve",
+            "nl": "reserve"
+          }
+        },
+        {
+          "id": "ceiling",
+          "title": {
+            "en": "charge limit",
+            "de": "Ladegrenze",
+            "nl": "laadlimiet"
+          }
+        }
+      ]
+    }
+  ]
+}
