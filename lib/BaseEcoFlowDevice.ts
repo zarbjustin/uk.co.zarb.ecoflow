@@ -158,8 +158,12 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
       if (this.hasCapability(cap) && this.getCapabilityValue(cap) !== null) await this.setCapabilityValue(cap, null);
     }, active);
     if (active() && !this.requiredLiveReadingsReady()) {
-      await this.setOnlineState(false, this.homey.__?.('stream_live.unavailable') || 'Waiting for fresh EcoFlow readings.');
+      await this.setOnlineState(false, this.missingLiveMessage());
     }
+  }
+
+  protected missingLiveMessage(): string {
+    return this.homey.__?.('stream_live.unavailable') || 'Waiting for fresh EcoFlow readings.';
   }
 
   private requiredLiveReadingsReady(): boolean {
@@ -384,6 +388,11 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
     this.log(`${this.constructor.name} initialised`);
   }
 
+  /** Only drivers with a dedicated receipt policy opt in. */
+  protected acceptsRealtimeQuota(_delivery?: MqttDelivery): boolean {
+    return true;
+  }
+
   /** Rebind this device's own handlers after an explicitly selected source change. */
   protected async connectRealtime(): Promise<boolean> {
     const generation = this.lifecycleGeneration;
@@ -394,6 +403,7 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
     this.subscribedSn = sn;
     const handler: QuotaHandler = (q, delivery) => {
       if (!active() || this.quotaHandler !== handler) return;
+      if (!this.acceptsRealtimeQuota(delivery)) return;
       this.lastRealtimeAt = Date.now();
       this.realtimeRevision += 1;
       if (q && typeof q === 'object') {
@@ -570,6 +580,7 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
       return diagnostics.run(source, async () => {
         if (generation !== this.lifecycleGeneration || this.developerApiQuarantineReason) return false;
         this.quotaApplyFailed ||= sample.accountingDiscontinuity === true;
+        if (source === 'mqtt' && !this.acceptsRealtimeQuota(sample.mqttDelivery)) return false;
         let selected = quota;
         if (source === 'rest' && requestedRevision !== this.realtimeRevision) {
           const reconciled = this.reconcileRestQuota(quota, newerFields);
@@ -700,7 +711,7 @@ export abstract class BaseEcoFlowDevice extends Homey.Device {
   protected async setOnlineState(online: boolean, message?: string): Promise<void> {
     if (this.developerApiQuarantineReason) return;
     if (online && !this.requiredLiveReadingsReady()) {
-      await this.setUnavailable(this.homey.__?.('stream_live.unavailable') || 'Waiting for fresh EcoFlow readings.').catch(() => {});
+      await this.setUnavailable(this.missingLiveMessage()).catch(() => {});
       return;
     }
     if (online) {

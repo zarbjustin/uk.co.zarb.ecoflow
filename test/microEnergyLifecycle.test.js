@@ -139,7 +139,9 @@ test('micro partial PV reports retain a fresh complete total but break accountin
 });
 
 test('micro partial reports cannot erase accepted receipt order or revive an older accounting anchor', async t => {
-  t.mock.method(Date, 'now', () => 2000000);
+  // Keep even the oldest synthetic report on the inclusive live boundary.
+  // Expired queued reports have their own rejection test.
+  t.mock.method(Date, 'now', () => 1180000);
   for (const partialAt of [1030000, 1090000]) {
     const { device } = harness(); await device.onInit();
     await sample(device, 1000000); await sample(device, 1060000);
@@ -404,4 +406,145 @@ test('sleeping micro retains a higher late tile if the next maintenance read is 
   } finally { await device.onUninit(); }
   assert.equal(device.store.microEnergyState.generatedWh, 2000);
   assert.equal(device.store.generatedWh, 2000);
+});
+
+test('micro distinguishes reported zero, missing reports, sparse PV and morning recovery without assuming darkness', async t => {
+  let now=1000000;
+  t.mock.method(Date,'now',()=>now);
+  const {device:d}=harness({generatedWh:1000},{meter_power:1});
+  d.homey.__=key=>key;
+  let reason;
+  d.setUnavailable=async message=>{reason=message;};
+  d.setOnlineState=require('../.homeybuild/lib/BaseEcoFlowDevice').BaseEcoFlowDevice.prototype.setOnlineState.bind(d);
+  await d.onInit();t.after(()=>d.onUninit());
+  assert.equal(d.generationStatus(),'waiting');
+  await sample(d,now,0);
+  assert.equal(d.generationStatus(),'reported_zero');
+  now+=180000;
+  assert.equal(d.generationStatus(),'reported_zero');
+  now++;await d.expireLiveReadings();
+  assert.equal(d.generationStatus(),'expired_after_zero');
+  assert.equal(reason,'stream_live.micro_after_zero');
+  assert.equal(d.values.measure_power,null);
+  now++;await d.applyQuota({powGetPv:5},{source:'mqtt',sourceSn:source,receivedAt:now});
+  assert.equal(d.generationStatus(),'partial');
+  assert.equal(reason,'stream_live.micro_partial');
+  now++;await sample(d,now,500);
+  assert.equal(d.generationStatus(),'generating');
+  assert.equal(d.values.meter_power,1);
+  now+=180001;await d.expireLiveReadings();
+  assert.equal(d.generationStatus(),'expired_after_generation');
+  assert.equal(reason,'stream_live.micro_missing');
+  assert.equal(d.values.measure_power,null);
+  await d.onUninit();await d.onInit();
+  assert.equal(d.generationStatus(),'waiting');
+});
+
+test('micro does not charge an expired queued measurement to Energy or bridge the rejected interval',async t=>{
+  let now=1000000;t.mock.method(Date,'now',()=>now);
+  const {device:d}=harness({generatedWh:1000},{meter_power:1});
+  await d.onInit();t.after(()=>d.onUninit());
+  await sample(d,now);
+  now+=240001;await sample(d,1060000);
+  assert.equal(d.values.meter_power,1);
+  await sample(d,now);
+  assert.equal(d.values.meter_power,1);
+});
+
+test('micro rejects implausible fields and totals before accounting, including overflow and cancelling inputs',async t=>{
+  let now=1000000;t.mock.method(Date,'now',()=>now);
+  const {device:d}=harness({generatedWh:1000},{meter_power:1});
+  await d.onInit();t.after(()=>d.onUninit());
+  await sample(d,now);
+  for(const values of [{powGetPv:100001,powGetPv2:0},{powGetPv:60000,powGetPv2:60000},
+    {powGetPv:100900,powGetPv2:-100000},{powGetPv:620,powGetPv2:-20},
+    {plugInInfoPvAmp:1e308,plugInInfoPvVol:1e308,powGetPv2:5}]) {
+    now+=10000;await d.applyQuota(values,{source:'mqtt',receivedAt:now});
+    assert.equal(d.values.meter_power,1);
+    assert.equal(d.values.measure_power,null);
+    assert.equal(d.generationStatus(),'invalid');
+    now+=10000;await sample(d,now);
+    assert.equal(d.values.meter_power,1);
+  }
+  now+=60000;await sample(d,now);
+  assert.equal(d.values.meter_power,1.01);
+});
+
+test('micro counts live solar once across replay, retired sessions, reconnect and a real zero', async t=>{
+  let now=1000000;t.mock.method(Date,'now',()=>now);
+  const {device:d}=harness({generatedWh:1000},{meter_power:1});
+  await d.onInit();t.after(()=>d.onUninit());
+  const send=(epoch,extra={},watts=600)=>d.applyQuota({powGetPv:watts,powGetPv2:0},{source:'mqtt',receivedAt:now,sourceSn:source,
+    mqttDelivery:{receivedAt:now,isCurrent:()=>true,retained:false,duplicate:false,connectionEpoch:epoch,...extra}});
+  await send(1);
+  now+=60000;await send(1);
+  assert.equal(d.values.meter_power,1.01);
+  for (const flags of [{retained:true},{duplicate:true},{isCurrent:()=>false}]) {
+    now+=10000;await send(1,flags,3000);
+    assert.equal(d.values.measure_power,600);
+    assert.equal(d.values.meter_power,1.01);
+  }
+  now+=10000;await send(2);
+  assert.equal(d.values.meter_power,1.01,'new connection anchors only');
+  now+=10000;await send(1,{},4000);
+  assert.equal(d.values.measure_power,600);
+  now+=50000;await send(2);
+  assert.equal(d.values.meter_power,1.02);
+  now+=10000;await send(2,{},0);
+  assert.equal(d.values.measure_power,0);
+  assert.equal(d.values.meter_power,1.02);
+  await d.onUninit();assert.equal(d.store.microEnergyState.generatedWh,1020);
+});
+
+test('malformed PV does not bridge a generation interval or suppress an independent grid field', async t => {
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const { device } = harness({ generatedWh: 1000 }, { meter_power: 1 });
+  await device.onInit();
+  t.after(() => device.onUninit());
+  await sample(device, now);
+  for (const values of [
+    { powGetPv: null, powGetPv2: 'invalid' },
+    { powGetPv: -1, powGetPv2: 200 },
+    { plugInInfoPvAmp: 2, plugInInfoPvVol: null, powGetPv2: 0 },
+  ]) {
+    now += 10000;
+    await device.applyQuota({ ...values, gridConnectionPower: 75 }, { source: 'mqtt', receivedAt: now });
+    assert.equal(device.values.measure_power, null);
+    assert.equal(device.values['measure_power.pv1'], null);
+    assert.equal(device.values['measure_power.grid'], 75);
+    assert.equal(device.generationStatus(), 'invalid');
+    now += 10000;
+    await sample(device, now);
+    assert.equal(device.values.meter_power, 1);
+  }
+  now += 60000;
+  await sample(device, now);
+  assert.equal(device.values.meter_power, 1.01);
+});
+
+test('a duplicate solar frame cannot displace valid REST generation, but newer live watts still win', async t => {
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const { device } = harness();
+  let emit;
+  device.homey.app.subscribeRealtime = async (_, callback) => { emit = callback; return true; };
+  await device.onInit();
+  t.after(() => device.onUninit());
+  delete device.poll;
+  const delivery = { receivedAt: now, connectionEpoch: 1, retained: false, isCurrent: () => true };
+  device.readPollQuota = async () => {
+    emit({ powGetPv: 1000, powGetPv2: 0 }, { ...delivery, duplicate: true });
+    return { powGetPv: 125, powGetPv2: 325 };
+  };
+  await device.poll();
+  assert.equal(device.values.measure_power, 450);
+  assert.equal(device.getLiveReadingFreshness().measure_power.stale, false);
+  now += 1000;
+  device.readPollQuota = async () => {
+    emit({ powGetPv: 100, powGetPv2: 0 }, { ...delivery, receivedAt: now, duplicate: false });
+    return { powGetPv: 125, powGetPv2: 325 };
+  };
+  await device.poll();
+  assert.equal(device.values.measure_power, 100);
 });

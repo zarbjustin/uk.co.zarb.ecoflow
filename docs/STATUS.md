@@ -1,5 +1,11 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 26 December 2026 — 2.17.0 reliability candidate
+
+- Sprints 126–130 are on `candidate/stream-217-reliability`, based on 2.16.2 at `4bee0d1`. Read `docs/STREAM_217_RELIABILITY_REVIEW.md`. The new `lib/energyReceipt.ts` protects both MQTT entry and queued application.
+- Receipt timing and failed poll diagnostics, Dual CT display handovers, microinverter freshness and original Smart Meter replay protection are covered by 21 additional tests. All 2,641 passed locally. Homey verified validation, release checks and the dependency audit passed. Five existing lint warnings remain.
+- The 2.16.2 observation continues separately. Its pre-soak startup gap remains open. Finish that review before considering hardware tests. Verify exact CI separately. No candidate installation, publication or hardware acceptance. Preserve existing controls, settings and release channels.
+
 ## 25 December 2026 — 2.16.2 startup visibility and counter recovery
 
 - Candidate on `candidate/stream-startup-visibility`, based on 2.16.1 at `7e5bcc0`. Read `docs/STREAM_COUNTER_VISIBILITY_REVIEW.md`. Three archived updates lost visibility at poll three and returned at poll four without an observed decrease. The responsible layer remains open.

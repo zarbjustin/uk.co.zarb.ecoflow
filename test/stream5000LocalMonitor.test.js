@@ -830,3 +830,30 @@ test('settings firmware is from a prior health check only, stops at role, time o
  assert.equal(s.cachedFirmware(rig.main,time),undefined);
  assert.equal(checks,1);
 });
+
+test('monitor comparison uses the same idle band as Flow and support, including delayed fallback frames', () => {
+  for (const [a,b,opposite] of [[5,-40,false],[-40,5,false],[-5,4,false],[-6,6,true],[0,-100,false]]) {
+    const view=monitoringView(power(a), power(b,15000), power(b), 'ready',now,undefined,true);
+    assert.equal(view.later[0].timing,'displayOnly');
+    assert.equal(view.later[0].opposite,opposite);
+    const primary=monitoringView(power(a),power(b),undefined, 'ready', now);
+    assert.equal(primary.opposite,opposite);
+    assert.equal(primary.differenceW,a-b);
+  }
+});
+
+test('a linked read that reaches the group deadline is diagnosed separately and retries on the existing schedule',async t=>{
+  const r=localRig(t),session=r.make(r.main);
+  let expire;
+  r.homey.setTimeout=(fn,ms)=>{assert.equal(ms,8000);expire=fn;return 1;};
+  r.homey.clearTimeout=()=>{};
+  r.handle=async signal=>{expire();assert.equal(signal.aborted,true);throw Error('unavailable');};
+  session.resume();await r.step(0);
+  assert.equal(session.healthSnapshot().timeoutFailures,1);
+  assert.equal(session.healthSnapshot().readFailures,0);
+  assert.equal(session.snapshot().readings.systemBatteryW,undefined);
+  r.handle=null;
+  await r.step();assert.equal(r.calls.length,1);
+  await r.step();assert.equal(r.calls.length,2);
+  assert.equal(session.snapshot().readings.systemBatteryW.value,0);
+});

@@ -1481,6 +1481,7 @@ test('future firmware only displays fresh labelled House relay watts with unchan
     sample = { host, watts: -250, receivedAt: now, until: now + 5000,
       phaseOne: meter ? { meter, power: -250, voltage: 240, current: -1 } : undefined };
     await render();
+    if (!meter) assert.equal(d.getDualCtEnergyDiagnostics().linkedPowerStatus, 'waiting_for_meter_field');
     assert.equal(d.getCapabilityValue('measure_power'), meter === sn ? -250 : null);
     assert.equal(d.available, meter === sn);
   }
@@ -2062,4 +2063,22 @@ test('new Flow readings require applied direct CT1 and a current connection and 
   assert.throws(()=>d.verifiedGridWatts());
   assert.deepEqual([...d.store],checkpoint);
   assert.equal(d.writes.length,writes);
+});
+
+test('a short CT1 gap retains the withheld reason after direct recovery, without revealing the other meter',async t=>{
+  const {d,step,checkpoint}=await renewalHarness(t,(_,host)=>host);
+  d.getAvailable=()=>d.available;
+  await step(1000,true);
+  const saved=checkpoint();
+  await step(5000,false,'OTHER_METER_PRIVATE');
+  const gap=()=>d.getDualCtEnergyDiagnostics().lastPowerGap;
+  assert.equal(d.getCapabilityValue('measure_power'),null);
+  assert.deepEqual(gap(),{reason:'sample_invalid',ageSec:0});
+  await step(1000,true);
+  await step(1000,true);
+  assert.equal(d.getDualCtEnergyDiagnostics().condition,'direct');
+  assert.deepEqual(gap(),{reason:'sample_invalid',ageSec:2});
+  assert.doesNotMatch(JSON.stringify(gap()),/PRIVATE/);
+  assert.equal(checkpoint().exportedWh,saved.exportedWh);
+  assert.equal(checkpoint().importedWh,saved.importedWh,'first returning direct packet anchors only');
 });

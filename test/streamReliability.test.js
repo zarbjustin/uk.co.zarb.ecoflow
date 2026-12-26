@@ -27,7 +27,10 @@ test('one-sided low readings and a large same-direction event stay distinct and 
   study.observe(pair(480000,-32,31));
   study.observe(pair(490000,0,12));
   assert.deepEqual(study.snapshot(),{paired:49,same:1,oneIdle:1,lowOpposite:46,opposite:1,
-    lowLocalDischarge:45,longestLowRun:44,difference100:1,difference500:1,sameDirection500:1});
+    lowLocalDischarge:45,longestLowRun:44,difference100:1,difference500:1,sameDirection500:1,
+    pairedUnder1s:49,paired1To2s:0,paired2To5s:0,
+    difference500Under1s:1,difference500At1To2s:0,difference500At2To5s:0,
+    difference500LocalLater:0,difference500CloudLater:1,difference500Simultaneous:0});
 });
 
 test('receipt reuse, a 20 s gap and an explicit interruption cannot extend a low-power run',()=>{
@@ -61,7 +64,8 @@ test('separate partial returns, startup absence and clock discontinuities are co
   h.update(60,true,true);
   const snap=h.snapshot();
   assert.deepEqual(snap,{bothMissing:2,healthy:2,powerMissingOnly:1,socMissingOnly:1,clockBreaks:0,
-    powerLosses:2,powerReturns:2,powerMaxMs:10,socLosses:1,socReturns:1,socMaxMs:20});
+    powerLosses:2,powerReturns:2,powerMaxMs:10,socLosses:1,socReturns:1,socMaxMs:20,
+    discoveryFailures:0,busyFailures:0,timeoutFailures:0,readFailures:0,emptyReplies:0,batteryFieldsAbsent:2});
   snap.healthy=99;
   h.update(70,false,false);
   h.update(69,false,false);
@@ -140,4 +144,109 @@ test('directional charge and discharge residuals require equal windows, with no 
   step(60000,120,5,3);
   assert.deepEqual(c.reconciliation(),{alignedIntervals:2,alignedMs:20000,offsetIntervals:1,
     chargeResidualWh:1,dischargeResidualWh:-1});
+});
+
+test('receipt skew partitions accepted comparisons once, including zero, both orders and exact thresholds', () => {
+  const study = new PairStudy();
+  for (const [i, skew] of [0, 999, -1000, 1999, -2000, 4999].entries()) {
+    const observation = pair(20000 + 10000 * i, 700, i % 2 ? 201 : 200, skew);
+    study.observe(observation);
+    study.observe(observation);
+    study.observe({...observation, cloudAt: observation.cloudAt + 1});
+  }
+  const s = study.snapshot();
+  assert.equal(s.paired, 6);
+  assert.equal(s.difference500, 3);
+  assert.equal(s.pairedUnder1s, 2);
+  assert.equal(s.paired1To2s, 2);
+  assert.equal(s.paired2To5s, 2);
+  assert.equal(s.difference500Under1s, 1);
+  assert.equal(s.difference500At1To2s, 1);
+  assert.equal(s.difference500At2To5s, 1);
+  assert.equal(s.difference500LocalLater, 2);
+  assert.equal(s.difference500CloudLater, 0);
+  assert.equal(s.difference500Simultaneous, 1);
+  assert.equal(pair(20000, 700, 200, 5000), undefined);
+  study.observe(pair(90000, -510, 10, 2001));
+  assert.equal(study.snapshot().difference500CloudLater, 1);
+  assert.equal(study.snapshot().difference500At2To5s, 2);
+});
+
+test('clock correction during a poll cannot be classified as a battery outage followed by recovery',async()=>{
+  let now=100000, call=0;
+  const pin=key=>localPin('test','test','test',key);
+  const m=new LocalMonitor(pin('group'),async()=>{
+    if(++call===2) now-=3000;
+    return {groupKey:'group',fields:{systemBatteryW:{value:0,receivedAt:now},systemSoc:{value:0,receivedAt:now}}};
+  },pin,()=>now);
+  await m.tick(); now+=10000; await m.tick();
+  assert.equal(m.batteryPoint(),undefined);
+  now+=10000; await m.tick();
+  const s=m.healthSnapshot();
+  assert.equal(s.clockBreaks,1);
+  assert.equal(s.powerLosses,0);
+  assert.equal(s.socReturns,0);
+  assert.equal(s.healthy,2);
+  assert.equal(m.batteryPoint().value,0);
+});
+
+test('local poll outcome counters separate backoff, busy, discovery, timeout, empty and partial replies', async () => {
+  let now=100000, call=0;
+  const pin=key=>localPin('test','test','test',key);
+  const m=new LocalMonitor(pin('group'),async()=>{
+    const value={value:0,receivedAt:now};
+    const reason=[null,'discovery','busy','timeout','PRIVATE_DETAIL'][call++];
+    if(reason)throw Error(reason);
+    return {groupKey:'group', fields: call===6 ? {} : call===7 ? {systemGridW:value} :
+      call===8 ? {systemSoc:value} : {systemSoc:value,systemBatteryW:value}};
+  },pin,()=>now);
+  for(let i=0;i<9;i++) {
+    await m.tick();
+    for(let j=0;j<3;j++){await m.tick();m.healthSnapshot();}
+    now+=60000;
+  }
+  const s=m.healthSnapshot();
+  assert.equal(call,9);
+  assert.deepEqual([s.discoveryFailures,s.busyFailures,s.timeoutFailures,s.readFailures,s.emptyReplies],[1,1,1,1,1]);
+  assert.equal(s.batteryFieldsAbsent,1);
+  assert.equal(s.powerReturns,1);
+  assert.equal(s.socReturns,1);
+  assert.equal(s.socMissingOnly,0);
+  assert.equal(s.powerMissingOnly,1);
+  assert.equal(s.healthy,2);
+  assert.doesNotMatch(JSON.stringify(s), /PRIVATE_DETAIL/);
+});
+
+test('last CT1 gap is anonymous, age-bounded and never attributed to community three-phase',()=>{
+  const project=(gap,mode='single_phase')=>dualCtEnergyRecoverySnapshot({mode,lastPowerGap:gap});
+  const good={reason:'sample_expired',ageSec:0};
+  assert.deepEqual(project({...good,host:'PRIVATE'}).lastPowerGap,good);
+  for(const bad of [{...good,ageSec:-1},{...good,ageSec:Infinity},{...good,reason:'PRIVATE'},null]) {
+    assert.equal(project(bad).lastPowerGap,undefined);
+  }
+  assert.equal(project(good,'three_phase_community').lastPowerGap,undefined);
+});
+
+test('a clock step during a failed Modbus read permits an immediate poll without a false outage', async () => {
+  let now = 100000, count = 0;
+  const pin = key => localPin('test', 'test', 'test', key);
+  const monitor = new LocalMonitor(pin('group'), async () => {
+    count++;
+    if (count === 2) {
+      now -= 60000;
+      throw Error('timeout');
+    }
+    return { groupKey: 'group', fields: { systemBatteryW: { value: 20, receivedAt: now }, systemSoc: { value: 10, receivedAt: now } } };
+  }, pin, () => now);
+  await monitor.tick();
+  now += 10000;
+  await monitor.tick();
+  await monitor.tick();
+  const health = monitor.healthSnapshot();
+  assert.equal(count, 3);
+  assert.equal(health.healthy, 2);
+  assert.equal(health.clockBreaks, 1);
+  assert.equal(health.timeoutFailures, 0);
+  assert.equal(health.powerLosses, 0);
+  assert.equal(health.powerReturns, 0);
 });

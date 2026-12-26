@@ -450,3 +450,73 @@ test('meter retains both late Homey floors through a second blank and breaks the
   assert.equal(d.store.importWh, 1500);
   assert.equal(d.store.exportWh, 625);
 });
+
+test('original meter ignores replays and never bills a reconnect or a switch between MQTT and REST',async t=>{
+  let now=1000000;
+  t.mock.method(Date,'now',()=>now);
+  const d=new TestMeter();await d.onInit();t.after(()=>d.onUninit());
+  const mqtt=(epoch,w,extra={})=>d.applyQuota({powGetSysGrid:w},{source:'mqtt',receivedAt:now,sourceSn:d.getRealtimeSn(),
+    mqttDelivery:{connectionEpoch:epoch,isCurrent:()=>true,retained:false,duplicate:false,receivedAt:now,...extra}});
+  const rest=()=>d.applyQuota({powGetSysGrid:-3600},{source:'rest',receivedAt:now,sourceSn:d.getReadSn()});
+  const totals=()=>[d.getCapabilityValue('meter_power.imported'),d.getCapabilityValue('meter_power.exported')];
+  await mqtt(3,3600);
+  now+=1000;await mqtt(3,3600);
+  assert.deepEqual(totals(),[.001,0]);
+  for(const flags of [{duplicate:true},{retained:true},{isCurrent:()=>false}]){
+    now+=1000;await mqtt(3,-3600,flags);
+    assert.deepEqual(totals(),[.001,0]);
+    assert.equal(d.verifiedGridWatts(),3600);
+  }
+  now+=1000;await mqtt(4,-3600);
+  assert.deepEqual(totals(),[.001,0]);
+  now+=500;await mqtt(3,3600);
+  assert.equal(d.verifiedGridWatts(),-3600);
+  now+=500;await mqtt(4,-3600);
+  assert.deepEqual(totals(),[.001,.001]);
+  now+=91000;await rest();
+  assert.deepEqual(totals(),[.001,.001]);
+  now+=1000;await rest();
+  assert.deepEqual(totals(),[.001,.002]);
+  now+=1000;await mqtt(4,3600);
+  assert.deepEqual(totals(),[.001,.002]);
+  now+=1000;await mqtt(4,3600);
+  assert.deepEqual(totals(),[.002,.002]);
+});
+
+test('a queued stale MQTT grid report cannot refresh the meter or bill its interval',async t=>{
+  let now=1000000;
+  t.mock.method(Date,'now',()=>now);
+  const d=new TestMeter();await d.onInit();t.after(()=>d.onUninit());
+  const send=at=>d.applyQuota({powGetSysGrid:3600},{source:'mqtt',receivedAt:now,
+    mqttDelivery:{connectionEpoch:2,isCurrent:()=>true,retained:false,duplicate:false,receivedAt:at}});
+  await send(now);
+  now+=91000;await send(now-90001);
+  assert.throws(()=>d.verifiedGridWatts());
+  assert.equal(d.getCapabilityValue('meter_power.imported'),0);
+});
+
+test('a replay cannot wake a meter or displace a live REST response already in flight', async t => {
+  const now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const d = new TestMeter();
+  await d.onInit();
+  t.after(() => d.onUninit());
+  const live = { receivedAt: now, retained: false, duplicate: false, connectionEpoch: 1, isCurrent: () => true };
+  const packet = { powGetSysGrid: -1200 };
+  await d.setUnavailable();
+  d.emit(packet, { ...live, retained: true });
+  await d.queueDeviceWork(async () => {});
+  assert.equal(d.available, false);
+  d.readPollQuota = async () => {
+    d.emit(packet, { ...live, duplicate: true });
+    return { powGetSysGrid: 200 };
+  };
+  await d.poll();
+  assert.equal(d.getCapabilityValue('measure_power'), 200);
+  d.readPollQuota = async () => {
+    d.emit(packet, live);
+    return { powGetSysGrid: 150 };
+  };
+  await d.poll();
+  assert.equal(d.getCapabilityValue('measure_power'), -1200);
+});

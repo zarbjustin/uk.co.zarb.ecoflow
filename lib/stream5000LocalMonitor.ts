@@ -2,8 +2,8 @@ import { createHash } from 'crypto';
 import { boundedWatts } from './stream5000LocalComparison';
 import type { Report, ReportField, CloudReport } from './stream5000Monitoring';
 import { ContinuityStudy, localLifetimeMs, type Totals } from './stream5000Continuity';
-import { BatteryHealth } from './streamReliability';
-import { pairWindowMs } from './stream5000PairDiagnostics';
+import { BatteryHealth, type PollFailure } from './streamReliability';
+import { pairWindowMs, powerDirection } from './stream5000PairDiagnostics';
 import { chargingState } from './streamAc5000Mapping';
 
 const receiptLimit = {
@@ -53,7 +53,8 @@ function select(options: Options, status: Status, elapsed: number, reset: boolea
   }
   const aligned = timing === 'paired' || timing === 'wide' || timing === 'displayOnly';
   const differenceW = aligned && battery && reference ? battery.value - reference.value : null;
-  const opposite = differenceW !== null && battery && reference ? battery.value * reference.value < 0 : false;
+  const direction = differenceW !== null && battery && reference ? powerDirection(battery.value, reference.value) : undefined;
+  const opposite = direction === 'opposite' || direction === 'lowOpposite';
   const selected = Object.values(readings);
   const count = selected.filter((r) => r.source === 'local').length;
   let source = 'waiting';
@@ -175,6 +176,7 @@ export class LocalMonitor {
       this.next = 0;
       this.pending?.abort();
       this.study.interrupt();
+      this.batteryHealth.clockBreak();
       this.lastSeen = 0;
       this.lastContact = undefined;
       this.interrupted = false;
@@ -202,6 +204,7 @@ export class LocalMonitor {
     this.pending = request;
     this.attempts += 1;
     const started = this.clock();
+    let failure: PollFailure | undefined;
     try {
       const result = await this.read(request.signal);
       if (request.signal.aborted || !this.valid(result.groupKey)) return;
@@ -215,7 +218,10 @@ export class LocalMonitor {
         if (key !== 'systemLoadW' && field && field.receivedAt >= started
           && observation(result.fields, key, 'local', finished)) received[key] = { ...field };
       }
-      if (!Object.keys(received).length) throw Error('unavailable');
+      if (!Object.keys(received).length) {
+        failure = 'empty';
+        throw Error('unavailable');
+      }
       if (!observation(this.sample, 'systemPvW', 'local', finished) || !received.systemPvW) this.pvEpoch = {};
       this.sample = received;
       // A suspended poller can outlive every field without receiving an error.
@@ -227,7 +233,7 @@ export class LocalMonitor {
       this.status = 'ready';
       this.failures = 0;
     } catch (err) {
-      if (this.stopped || request.signal.aborted) return;
+      if (request.signal.aborted || !this.valid()) return;
       if (this.lastContact !== undefined) this.interrupted = true;
       this.sample = {};
       const reason = err instanceof Error ? err.message : '';
@@ -235,21 +241,22 @@ export class LocalMonitor {
         this.status = reason;
         this.stop();
       } else {
+        failure ??= reason === 'busy' || reason === 'discovery' || reason === 'timeout' ? reason : 'read';
         this.status = reason === 'busy' || reason === 'discovery' ? reason : 'unavailable';
         this.failures = Math.min(3, this.failures + 1);
       }
     } finally {
       this.pending = undefined;
       // Sample once per completed attempt, never per widget, Flow or Repair refresh.
-      if (!this.stopped) {
+      if (!this.stopped && !request.signal.aborted) {
         let totals: Totals | undefined;
         try {
           totals = energy?.();
         } catch { /* Keep the interval unpaired. */ }
         const at = this.clock();
-        const report = request.signal.aborted ? undefined : this.sample;
+        const report = this.sample;
         this.batteryHealth.update(at, !!observation(report, 'systemBatteryW', 'local', at),
-          !!observation(report, 'systemSoc', 'local', at));
+          !!observation(report, 'systemSoc', 'local', at), failure);
         this.study.sample(at, report?.systemBatteryW, totals);
       }
       // A clock correction during an in-flight request must not re-arm the

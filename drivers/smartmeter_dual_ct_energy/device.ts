@@ -184,7 +184,10 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   }
 
   private readonly accountChanged = (key: string) => {
-    if (['accessKey', 'secretKey', 'host'].includes(key)) this.linkedGrid.reset();
+    if (['accessKey', 'secretKey', 'host'].includes(key)) {
+      this.linkedGrid.reset();
+      this.singlePhaseFeed = new DualCtSinglePhaseFeed();
+    }
     if (['appAuthEmail', 'appAuthPassword', 'appAuthHost'].includes(key)) {
       this.singlePhaseFeed = new DualCtSinglePhaseFeed();
       this.messageEvidence = new DualCtMessageEvidence();
@@ -252,8 +255,8 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       if (pending || generation !== this.generation || adapter !== this.adapter
         || adapter.hasFreshDirectProjection(now) || this.linkedGrid.host(now) !== host
         || this.linkedUnit(host) !== unit) return;
-      // Only accelerate recovery or a change in display authority. The normal
-      // expiry tick handles routine refreshes and remains independent of IO.
+      // Wake for recovery, a change of authority or a replacement in the
+      // last tick before expiry. Routine updates still use the expiry tick.
       if (!adapter.needsLinkedRefresh(now)) return;
       pending = true;
       adapter.refresh().then(() => {
@@ -493,7 +496,9 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         ) ? observation : null, now);
       }, community ? undefined : (now) => {
         const sample = this.readLinkedGrid(now);
-        if (relayOnly && sample?.phaseOne?.meter !== source.device) return null;
+        if (relayOnly && sample && sample.phaseOne?.meter !== source.device) {
+          return this.withholdLinked('waiting_for_meter_field');
+        }
         return sample;
       }, relayOnly ? this.homey.__('dual_ct_energy.firmwarePending') : undefined);
       this.adapter = adapter;
@@ -607,7 +612,17 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         this.details.render().catch(() => {});
         adapter.refresh(true).then(() => {
           if (generation !== this.generation || this.adapter !== adapter) return;
-          if (adapter.diagnostics().status === 'linked_grid_display') this.details.render().catch(() => {});
+          const { status, active } = adapter.diagnostics();
+          if (status === 'linked_grid_display') this.details.render().catch(() => {});
+          // Keep the latest affected tick after recovery. Observe only the actual
+          // display decision, never infer relay authority from battery freshness.
+          if (!community && active) {
+            if (status === 'waiting_for_fresh_power') this.singlePhaseFeed.recordPowerGap(this.linkedReadStatus, Date.now());
+            else if (status === 'linked_display_write_failed') this.singlePhaseFeed.recordPowerGap('display_write_failed', Date.now());
+            else if (status === 'linked_grid_display' && adapter.hasPublishedNetOnly(Date.now())) {
+              this.singlePhaseFeed.recordPowerGap('net_only', Date.now());
+            }
+          }
           if (!this.identityRefresh) checkLinkedHost();
           if (generation === this.generation && !adapter.diagnostics().active) this.recover(generation, dependencies.enabled).catch(() => {});
         }).catch(() => this.recover(generation, dependencies.enabled).catch(() => {}));
@@ -746,6 +761,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       ...(singlePhase ? {
         ...this.tileEvidence(),
         feed: this.singlePhaseFeed.snapshot(),
+        lastPowerGap: this.singlePhaseFeed.lastPowerGap(),
         linkedPowerStatus: this.linkedPowerStatus(),
         linkedRelay: this.linkedRelayDiagnostics(),
         transport: (this.homey.app as any).getAppRealtimeDiagnostics?.(this.getData().sn),

@@ -352,6 +352,9 @@
     "uncertain": "Reserveverzending is onzeker en kan nog worden toegepast. Geen automatische herhaling of herstel. Controleer EcoFlow vóór een nieuwe aanvraag."
   },
   "stream_live": {
+    "micro_after_zero": "De laatste zonnemeting was 0 W. De micro-omvormer staat mogelijk in slaapstand tot het weer licht is.",
+    "micro_partial": "De micro-omvormer stuurt gegevens. Wachten op beide zonne-ingangen in dezelfde update.",
+    "micro_missing": "Wachten op een nieuwe zonnemeting. Controleer de micro-omvormer in EcoFlow als het buiten licht is.",
     "unavailable": "Wachten op actuele EcoFlow-metingen."
   },
   "stream_5000_pairing": {

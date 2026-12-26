@@ -29,22 +29,52 @@ class FieldHealth {
   }
 }
 
+export type PollFailure = 'discovery' | 'busy' | 'timeout' | 'read' | 'empty';
+
 export class BatteryHealth {
   private readonly power = new FieldHealth();
   private readonly soc = new FieldHealth();
   private last = 0;
   private readonly counts = {
-    bothMissing: 0, powerMissingOnly: 0, socMissingOnly: 0, healthy: 0, clockBreaks: 0,
+    bothMissing: 0,
+    powerMissingOnly: 0,
+    socMissingOnly: 0,
+    healthy: 0,
+    clockBreaks: 0,
+    discoveryFailures: 0,
+    busyFailures: 0,
+    timeoutFailures: 0,
+    readFailures: 0,
+    emptyReplies: 0,
+    batteryFieldsAbsent: 0,
   };
 
-  update(now: number, power: boolean, soc: boolean) {
+  clockBreak() {
+    this.last = 0;
+    this.interruptFields();
+  }
+
+  private interruptFields() {
+    this.counts.clockBreaks += 1;
+    this.power.interrupt();
+    this.soc.interrupt();
+  }
+
+  update(now: number, power: boolean, soc: boolean, failure?: PollFailure) {
     if (!Number.isSafeInteger(now) || now <= this.last) {
-      this.counts.clockBreaks += 1;
-      this.power.interrupt();
-      this.soc.interrupt();
+      this.interruptFields();
       return;
     }
     this.last = now;
+    // Categorise only completed attempts. Neither skipped ticks nor cached reads vote.
+    switch (failure) {
+      case 'discovery': this.counts.discoveryFailures += 1; break;
+      case 'busy': this.counts.busyFailures += 1; break;
+      case 'timeout': this.counts.timeoutFailures += 1; break;
+      case 'read': this.counts.readFailures += 1; break;
+      case 'empty': this.counts.emptyReplies += 1; break;
+      default: if (!power && !soc) this.counts.batteryFieldsAbsent += 1;
+    }
     if (power) this.counts[soc ? 'healthy' : 'socMissingOnly'] += 1;
     else this.counts[soc ? 'powerMissingOnly' : 'bothMissing'] += 1;
     this.power.update(now, power);
@@ -82,6 +112,15 @@ export class PairStudy {
     difference100: 0,
     difference500: 0,
     sameDirection500: 0,
+    pairedUnder1s: 0,
+    paired1To2s: 0,
+    paired2To5s: 0,
+    difference500Under1s: 0,
+    difference500At1To2s: 0,
+    difference500At2To5s: 0,
+    difference500LocalLater: 0,
+    difference500CloudLater: 0,
+    difference500Simultaneous: 0,
   };
 
   interrupt() {
@@ -99,6 +138,11 @@ export class PairStudy {
     this.local = pair.localAt;
     this.cloud = pair.cloudAt;
     this.lastSign = sign;
+    // Receipt skew describes timing, not the measurement time of either sensor.
+    const gap = Math.abs(pair.localAt - pair.cloudAt);
+    if (gap < 1000) this.counts.pairedUnder1s += 1;
+    else if (gap < 2000) this.counts.paired1To2s += 1;
+    else this.counts.paired2To5s += 1;
     this.counts.paired += 1;
     this.counts[kind] += 1;
     if (kind === 'lowOpposite') {
@@ -109,6 +153,11 @@ export class PairStudy {
     if (Math.abs(pair.deltaW) >= 100) this.counts.difference100 += 1;
     if (Math.abs(pair.deltaW) >= 500) {
       this.counts.difference500 += 1;
+      if (gap < 1000) this.counts.difference500Under1s += 1;
+      else if (gap < 2000) this.counts.difference500At1To2s += 1;
+      else this.counts.difference500At2To5s += 1;
+      if (!gap) this.counts.difference500Simultaneous += 1;
+      else this.counts[pair.localAt > pair.cloudAt ? 'difference500LocalLater' : 'difference500CloudLater'] += 1;
       if (kind === 'same') this.counts.sameDirection500 += 1;
     }
   }

@@ -352,6 +352,9 @@
     "uncertain": "Reserve submission is uncertain and may still apply. No automatic retry or restoration. Check EcoFlow before another request."
   },
   "stream_live": {
+    "micro_after_zero": "The last solar reading was 0 W. The microinverter may be asleep until daylight.",
+    "micro_partial": "The microinverter is reporting. Waiting for both solar inputs in one update.",
+    "micro_missing": "Waiting for a fresh solar reading. If there is daylight, check the microinverter in EcoFlow.",
     "unavailable": "Waiting for fresh EcoFlow readings."
   },
   "stream_5000_pairing": {

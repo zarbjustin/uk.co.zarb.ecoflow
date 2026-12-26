@@ -27,6 +27,16 @@ export class DualCtSinglePhaseFeed {
   private acceptedAt: number | null = null;
   private rejectedAt: number | null = null;
   private reason: string | null = null;
+  private gap?: { at: number; reason: string };
+
+  recordPowerGap(reason: string, at: number) {
+    this.gap = { reason, at };
+  }
+
+  lastPowerGap(now = Date.now()) {
+    return this.gap && now >= this.gap.at
+      ? { reason: this.gap.reason, ageSec: Math.floor((now - this.gap.at) / 1000) } : undefined;
+  }
 
   packet(now: number): void {
     this.packetAt = now;
@@ -115,6 +125,9 @@ export function dualCtEnergyRecoverySnapshot(input: any) {
           condition: meterCondition(input.availability, input.numericPower, input.active === true ? input.linkedPowerStatus : null),
         } : {}),
         feed: singlePhaseFeedSnapshot(input.feed),
+        ...(Number.isSafeInteger(input.lastPowerGap?.ageSec) && input.lastPowerGap.ageSec >= 0
+          && (LINKED_POWER_STATUSES.includes(input.lastPowerGap.reason) || input.lastPowerGap.reason === 'net_only')
+          ? { lastPowerGap: { reason: input.lastPowerGap.reason as string, ageSec: input.lastPowerGap.ageSec as number } } : {}),
         linkedPowerStatus: LINKED_POWER_STATUSES.includes(input.linkedPowerStatus) ? input.linkedPowerStatus as string : null,
         transport: appMqttDiagnosticsSnapshot(input.transport),
         messageEvidence: messageEvidenceSnapshot(input.messageEvidence),

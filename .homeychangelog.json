@@ -1,4 +1,9 @@
 {
+  "2.17.0": {
+    "en": "Improved Dual CT recovery and Modbus diagnostics. The Smart Meter and microinverter now ignore replayed readings when calculating energy. The microinverter explains when it is waiting for solar data.",
+    "nl": "Verbeterd herstel van de Dual CT en meer Modbus-diagnostiek. De Smart Meter en micro-omvormer negeren opnieuw verzonden metingen bij het berekenen van energie. De micro-omvormer geeft aan wanneer hij wacht op zonnegegevens.",
+    "de": "Verbesserte Wiederherstellung des Dual CT und erweiterte Modbus-Diagnose. Smart Meter und Mikro-Wechselrichter ignorieren erneut gesendete Messwerte bei der Energieberechnung. Der Mikro-Wechselrichter zeigt an, wenn er auf Solardaten wartet."
+  },
   "2.16.2": {
     "en": "Protect energy totals when readings return after a restart. Battery and Solar calculations now skip the interval across a counter correction.",
     "nl": "Energiestanden blijven beter behouden als metingen na een herstart terugkomen. Bij een correctie van de tellerstand slaan de batterij en de zonnepanelen het betreffende meetinterval over.",

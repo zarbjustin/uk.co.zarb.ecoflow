@@ -566,3 +566,16 @@ test('power comparison support is limited to system receipt ages and fixed reaso
   assert.deepEqual(report.drivers.find(d => d.id === 'stream_5000_system').powerComparison, [{ deviceIndex: 0, ...view }]);
   assert.doesNotMatch(JSON.stringify(report), /PRIVATE_PAIR|91234|1700000000000/);
 });
+
+test('micro support uses only fixed generation states, omitting private or throwing evidence',()=>{
+  const instance=homey();
+  const statuses=['reported_zero','expired_after_zero','partial','expired_after_generation','waiting','generating','write_failed','invalid'];
+  instance.drivers.getDriver=id=>({getDevices:()=>id!=='stream_micro'?[]:[
+    ...statuses.map(status=>({generationStatus:()=>status})),
+    {generationStatus:()=> 'PRIVATE_DATA'}, {generationStatus:()=>{throw Error('PRIVATE_ERROR');}},
+  ].map(device=>({...device,getData:()=>({sn:'PRIVATE_MICRO'})}))});
+  const report=createSupportSnapshot(instance);
+  const rows=report.developerDelivery.filter(d=>d.driverId==='stream_micro');
+  assert.deepEqual(rows.map(row=>row.generationStatus),[...statuses,undefined,undefined]);
+  assert.doesNotMatch(JSON.stringify(report),/PRIVATE_/);
+});

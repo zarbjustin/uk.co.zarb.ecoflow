@@ -1,5 +1,14 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 26 December 2026 — Sprints 126–130 · 2.17.0 local review
+
+Review the 2.16.2 observation independently. Its startup gap remains open.
+After source review, exact CI and separate installation approval, validate
+natural CT1 handovers, Modbus recovery, daylight PV and meter continuity
+on 2.17.0. Compare receipt timing with independent readings before attributing
+power differences to either source. See `docs/STREAM_217_RELIABILITY_REVIEW.md`
+in the linked worktree on `candidate/stream-217-reliability`.
+
 ## 24 December 2026 — Sprints 72–78 · 2.9.0 local review
 
 The 2.9.0 candidate adds opt-in practice Flows and a diagnostic explanation

@@ -1,6 +1,7 @@
 'use strict';
 
 export const STREAM_LIVE_TTL_MS = 180000;
+export const STREAM_LIVE_MAX_MAGNITUDE = 100000;
 export const STREAM_SYSTEM_LIVE_CAPS = ['measure_power', 'battery_charging_state',
   'measure_power.pv', 'measure_power.pv1', 'measure_power.pv2', 'measure_power.pv3', 'measure_power.pv4',
   'measure_power.grid', 'measure_power.load', 'measure_power.schuko1', 'measure_power.schuko2',
@@ -35,7 +36,7 @@ export class StreamLiveReadings {
       || now - at > STREAM_LIVE_TTL_MS) return false;
     const old = this.fields[cap];
     if (old && old.receivedAt <= now && at < old.receivedAt) return false;
-    let valid = typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 100000;
+    let valid = typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= STREAM_LIVE_MAX_MAGNITUDE;
     if (cap === 'battery_charging_state') valid = ['charging', 'discharging', 'idle'].includes(String(value));
     if (cap === 'onoff') valid = typeof value === 'boolean';
     const entry: Entry = { receivedAt: at, appliedAt: null, failed: false };

@@ -132,6 +132,15 @@ function meterSnapshot(device: any): Record<string, unknown> | null {
   }
 }
 
+function microGeneration(device: any) {
+  try {
+    const generationStatus = device.generationStatus?.();
+    if (['reported_zero', 'expired_after_zero', 'partial', 'expired_after_generation',
+      'waiting', 'generating', 'write_failed', 'invalid'].includes(generationStatus)) return { generationStatus };
+  } catch { /* Preserve the independent subscription evidence. */ }
+  return {};
+}
+
 // Report subscription evidence separately from device and field freshness.
 function developerDelivery(homey: any) {
   const project = (route: any) => {
@@ -164,6 +173,7 @@ function developerDelivery(homey: any) {
             driverId,
             deviceIndex,
             connected: info?.connected === true,
+            ...(driverId === 'stream_micro' ? microGeneration(device) : {}),
             quota: project(info?.quota),
             status: project(info?.status),
             ...(source ? {

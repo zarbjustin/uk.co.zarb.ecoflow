@@ -5,6 +5,7 @@ import { METER_DETAIL_FRESH_MS, METER_FRESH_MS, SmartMeterTelemetry } from '../.
 import { accumulateEnergy, splitGridPower } from '../../lib/smartMeterMapping';
 import { toFiniteNumber } from '../../lib/quota';
 import { higherCounterWh, needsCounterRecovery } from '../../lib/energyIntegration';
+import { EnergyReceipt } from '../../lib/energyReceipt';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { migrateReadingTitle } from '../../lib/streamReadingScopes';
 
@@ -28,6 +29,7 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
   private importWh = 0;
   private exportWh = 0;
   private lastTs = 0;
+  private receipts = new EnergyReceipt();
   private pendingCaps = new Set<string>();
   private energyCheckpoint!: EnergyCheckpoint;
   private telemetry = new SmartMeterTelemetry();
@@ -49,6 +51,10 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     'measure_power.grid_import',
     'measure_power.grid_export',
   ];
+
+  protected acceptsRealtimeQuota(delivery: QuotaSampleContext['mqttDelivery']): boolean {
+    return this.receipts.accepts(delivery, Date.now());
+  }
 
   protected getReadSn(): string {
     // When the meter is part of a STREAM system its own SN is empty, so read the
@@ -132,6 +138,7 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
 
   protected async onReady(): Promise<void> {
     this.telemetry = new SmartMeterTelemetry();
+    this.receipts = new EnergyReceipt();
     this.lastTs = 0;
     this.powerSource = null;
     this.lastLoadAt = 0;
@@ -179,7 +186,15 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     }, 30000);
   }
 
-  async applyQuota(quota: Record<string, any>, context: QuotaSampleContext = { source: 'rest', receivedAt: Date.now() }): Promise<void> {
+  async applyQuota(quota: Record<string, any>, input: QuotaSampleContext = { source: 'rest', receivedAt: Date.now() }): Promise<void> {
+    const expected = input.source === 'mqtt' ? this.getRealtimeSn() : this.getReadSn();
+    if (input.accountingDiscontinuity) this.lastTs = 0;
+    if (input.sourceSn !== undefined && input.sourceSn !== expected) {
+      this.lastTs = 0;
+      return;
+    }
+    const context = this.receipts.admit(input, Date.now());
+    if (!context) return;
     if (context.accountingDiscontinuity) this.lastTs = 0;
     if (!Number.isFinite(context.receivedAt) || context.receivedAt <= 0 || context.receivedAt > Date.now()
       || Date.now() - context.receivedAt > METER_DETAIL_FRESH_MS) return;

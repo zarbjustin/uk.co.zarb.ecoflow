@@ -208,8 +208,13 @@ export class DualCtGridEnergyDeviceAdapter {
         try {
           // eslint-disable-next-line no-await-in-loop
           if (action === 'unavailable') await this.port.setUnavailable(goal.reason);
-          // eslint-disable-next-line no-await-in-loop
-          else await Promise.all([this.port.setCapabilityValue('measure_power', null), this.clearLinkedPower().catch(() => {})]);
+          else {
+            // Settle both writes before retrying. A late clear must never erase
+            // a newer projection, or leave stale linked watts on an available tile.
+            // eslint-disable-next-line no-await-in-loop
+            const writes = await Promise.allSettled([this.port.setCapabilityValue('measure_power', null), this.clearLinkedPower()]);
+            if (writes.some((write) => write.status === 'rejected')) throw Error('power_clear_failed');
+          }
         } catch {
           if (goal === this.clearGoal && this.handover) {
             this.handover = null;
@@ -373,7 +378,21 @@ export class DualCtGridEnergyDeviceAdapter {
               await this.port.setCapabilityValue(id, view.standardPower);
             }
           } else {
-            if (this.readLinked) await this.clearLinkedPower().catch(() => {});
+            if (this.readLinked) {
+              try {
+                await this.clearLinkedPower();
+              } catch {
+                if (this.current(generation)) await this.requestPowerClear(generation);
+                return;
+              }
+              if (!this.current(generation)) return;
+              // Clearing a previous relay may outlast the direct receipt.
+              const latest = this.presentation();
+              if (latest.host !== null || latest.standardPower !== values[id]
+                || latest.powerReceivedAt !== view.powerReceivedAt) {
+                superseded = true; break;
+              }
+            }
             if (!this.current(generation)) return;
             await this.port.setCapabilityValue(id, values[id]);
           }
@@ -477,6 +496,11 @@ export class DualCtGridEnergyDeviceAdapter {
       && now >= sample.at && now < sample.until ? 'linked' : null;
   }
 
+  /** A blank tile alone cannot identify which relay was published. */
+  hasPublishedNetOnly(now: number): boolean {
+    return this.publishedSource(now) === 'linked' && this.publishedPower?.relayQualified === false;
+  }
+
   /** Support reads only the published receipt. Rechecking session authority here can retire a session. */
   hasFreshDirectProjection(now = Date.now()): boolean {
     const published = this.publishedPower;
@@ -505,14 +529,17 @@ export class DualCtGridEnergyDeviceAdapter {
     return point;
   }
 
-  /** Only a change of authority needs a wake-up between normal projection ticks. */
+  /** Refresh a replacement that arrived before expiry but cannot wait for the next one-second tick. */
   needsLinkedRefresh(now: number): boolean {
     const current = this.publishedPower;
     if (!this.current(this.generation) || this.hasFreshDirectProjection(now)) return false;
     const sample = this.readLinked?.(now);
     if (!sample) return !!current && current.host !== null;
+    const qualified = this.session.acceptsRelayedPowerFrom(sample.phaseOne?.meter);
     return !current || current.host !== sample.host || now < current.at || now >= current.until
-      || current.relayQualified !== this.session.acceptsRelayedPowerFrom(sample.phaseOne?.meter);
+      || current.relayQualified !== qualified
+      || (qualified && current.receivedAt !== null && sample.receivedAt > current.receivedAt
+        && sample.until > current.until && current.until - now <= 1000);
   }
 
   /** A newer unit cache entry is not evidence that Homey has published that reading. */

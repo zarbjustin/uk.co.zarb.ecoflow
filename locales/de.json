@@ -352,6 +352,9 @@
     "uncertain": "Reserveübermittlung ungewiss; die Anfrage kann noch wirksam werden. Keine automatische Wiederholung oder Wiederherstellung. Vor einer weiteren Anfrage in EcoFlow prüfen."
   },
   "stream_live": {
+    "micro_after_zero": "Der letzte Solarwert lag bei 0 W. Der Mikro-Wechselrichter ist möglicherweise bis zum Tageslicht im Ruhemodus.",
+    "micro_partial": "Der Mikro-Wechselrichter sendet Daten. Beide Solareingänge müssen in derselben Meldung enthalten sein.",
+    "micro_missing": "Warten auf einen aktuellen Solarwert. Prüfe bei Tageslicht den Mikro-Wechselrichter in EcoFlow.",
     "unavailable": "Warte auf aktuelle EcoFlow-Messwerte."
   },
   "stream_5000_pairing": {

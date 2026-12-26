@@ -78,6 +78,11 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
     }
     if (abort.signal.aborted) throw Error('unavailable');
     return result;
+  } catch (error) {
+    // Keep cancellation and identity failures distinct from the shared deadline.
+    if (abort.signal.aborted && !signal.aborted
+      && !(error instanceof Error && ['identity', 'scope'].includes(error.message))) throw Error('timeout');
+    throw error;
   } finally {
     signal.removeEventListener('abort', cancel);
     homey.clearTimeout(timeout);

@@ -557,6 +557,7 @@ test('fresh same-meter handovers retire outgoing watts without a spurious device
   assert.equal(h.available(), true);
   assert.throws(() => h.adapter.currentPower());
   assert.equal(h.adapter.currentPowerObservation(7000), null);
+  assert.equal(h.adapter.hasPublishedNetOnly(7000), false);
   await h.sample(7100, 0);
   assert.equal(h.caps.get('measure_power'), 0);
   assert.equal(h.caps.get('dual_ct_linked_grid_power'), null);
@@ -596,6 +597,8 @@ test('a net-only replacement never bypasses withdrawal of the direct meter or ac
   assert(h.events.some(([event]) => event === 'unavailable'));
   assert.equal(h.caps.get('measure_power'), null);
   assert.equal(h.caps.get('dual_ct_linked_grid_power'), -200);
+  assert.equal(h.adapter.hasPublishedNetOnly(7000), true);
+  assert.equal(h.adapter.hasPublishedNetOnly(relay.until), false);
   assert.throws(() => h.adapter.currentPower());
 });
 
@@ -765,4 +768,73 @@ test('Dual CT does not replace an invalid late counter or grant it authority', a
     assert.equal(h.caps.has('meter_power.imported'),false);
     assert.equal(h.saved().exportedWh,0);
   }
+});
+
+test('a delayed linked clear cannot resurrect an expired direct value', async t => {
+  const { h } = handoverHarness(t);
+  await h.adapter.start();
+  // A residual linked detail exists before the first direct projection.
+  h.caps.set('dual_ct_linked_grid_power', -123);
+  const entered = deferred(), release = deferred(), write = h.port.setCapabilityValue;
+  h.port.setCapabilityValue = async (id, v) => {
+    if (id === 'dual_ct_linked_grid_power' && v === null) {
+      entered.resolve();
+      await release.promise;
+    }
+    return write(id,v);
+  };
+  const update = h.sample(1000, 300);
+  await entered.promise;
+  h.now(6000);
+  release.resolve();
+  await update;
+  assert.equal(h.events.some(e => e[1] === 'measure_power' && e[2] === 300), false);
+  assert.equal(h.available(), false);
+  assert.equal(h.caps.get('measure_power'), null);
+  assert.throws(() => h.adapter.currentPower());
+});
+
+test('failed withdrawal of linked watts stays unavailable until both tiles are safe, without replaying Energy', async t => {
+  const { h } = handoverHarness(t);
+  await h.adapter.start();
+  await h.sample(1000, 3600);await h.sample(2000, 3600);
+  h.now(7000); await h.adapter.refresh();
+  const before = structuredClone(h.saved());
+  const write=h.port.setCapabilityValue;
+  h.port.setCapabilityValue=async (id,v) => {
+    if (id==='dual_ct_linked_grid_power' && v===null) throw Error('synthetic SDK clear failure');
+    return write(id,v);
+  };
+  await h.sample(8000, 450);
+  assert.equal(h.available(),false);
+  assert.throws(()=>h.adapter.currentPower());
+  assert.equal(h.caps.get('measure_power'),null);
+  h.port.setCapabilityValue=write;
+  h.now(8500);await h.adapter.refresh(true);
+  assert.equal(h.available(),true);
+  assert.equal(h.caps.get('dual_ct_linked_grid_power'),null);
+  assert.equal(h.caps.get('measure_power'),450);
+  assert.equal(h.adapter.currentPower(),450);
+  assert.deepEqual(h.saved(),before);
+});
+
+test('renew a labelled relay before its final tick without offline flicker or extending an old receipt',async t=>{
+  const { h,relay }=handoverHarness(t);
+  await h.adapter.start();
+  await h.sample(1000,3600);await h.sample(2000,3600);
+  h.now(7000);await h.adapter.refresh();
+  h.events.length=0;
+  const before=structuredClone(h.saved());
+  assert.equal(h.adapter.needsLinkedRefresh(10500),false,'same receipt');
+  Object.assign(relay,{receivedAt:10500,until:15500,watts:0,phaseOne:{meter:scope.device,power:0}});
+  h.now(10500);
+  assert.equal(h.adapter.needsLinkedRefresh(10500),true);
+  await h.adapter.refresh();
+  h.now(11500);await h.adapter.refresh(true);
+  assert.equal(h.events.some(e=>e[0]==='unavailable'),false);
+  assert.equal(h.caps.get('measure_power'),0);
+  assert.equal(h.adapter.needsLinkedRefresh(14501),false,'cached zero');
+  h.now(15500);await h.adapter.refresh(true);
+  assert.equal(h.available(),false);
+  assert.deepEqual(h.saved(),before);
 });
