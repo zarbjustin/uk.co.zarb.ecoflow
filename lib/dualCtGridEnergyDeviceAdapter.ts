@@ -496,6 +496,21 @@ export class DualCtGridEnergyDeviceAdapter {
       && now >= sample.at && now < sample.until ? 'linked' : null;
   }
 
+  /** Support evidence only. Reading a tile must never renew or retire a source. */
+  powerPublication(now: number, tile: unknown) {
+    const origin = this.publishedSource(now);
+    const published = this.publishedPower;
+    if (!origin || !published) return { source: 'none', matchesTile: false, receiptAgeMs: null } as const;
+    const linked = published.relayQualified ? 'relay' : 'net_only';
+    const source = origin === 'direct' ? 'direct' : linked;
+    const at = published.receivedAt;
+    return {
+      source,
+      matchesTile: source !== 'net_only' && tile === published.value,
+      receiptAgeMs: at !== null && now >= at ? now - at : null,
+    } as const;
+  }
+
   /** A blank tile alone cannot identify which relay was published. */
   hasPublishedNetOnly(now: number): boolean {
     return this.publishedSource(now) === 'linked' && this.publishedPower?.relayQualified === false;

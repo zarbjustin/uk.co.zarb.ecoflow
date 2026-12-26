@@ -1,0 +1,117 @@
+'use strict';
+
+// Offline supplement for one linked battery, one single-phase Dual CT and one
+// microinverter. Call after the existing monitor has verified device scope.
+// Consume the same support GET. No client, scheduler, credentials or file I/O.
+const { PairStudy, BatteryHealth, reliabilitySummary } = require('../.homeybuild/lib/streamReliability');
+const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
+const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
+
+const VERSION = '2.17.1';
+const MINUTES = 48 * 60;
+const templates = {
+  battery: { ...new PairStudy().snapshot(), ...new BatteryHealth().snapshot() },
+  ct: new DualCtSinglePhaseFeed().powerCoverage(),
+  micro: new MicroGenerationCoverage().snapshot(false, 0),
+};
+const peaks = new Set(['longestLowRun', 'longestDifference500Run', 'powerMaxMs', 'socMaxMs']);
+const statuses = ['reported_zero', 'expired_after_zero', 'partial', 'expired_after_generation',
+  'waiting', 'generating', 'write_failed', 'invalid'];
+const valid = n => Number.isSafeInteger(n) && n >= 0;
+const age = n => Number.isFinite(n) && n >= 0 ? n : null;
+const only = rows => Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+
+function capture(support) {
+  if (support?.appVersion !== VERSION) throw Error('Unsupported observation version');
+  const driver = only(support.drivers?.filter(d => d.id === 'stream_5000_system'));
+  const battery = only(driver?.batteryReliability);
+  const micro = only(support.developerDelivery?.filter(d => d.driverId === 'stream_micro'));
+  const meter = dualCtEnergyRecoverySnapshot(only(support.dualCtEnergyRecovery));
+  if (driver?.pairedCount !== 1 || !Array.isArray(driver.batteryReliability) || driver.batteryReliability.length > 1
+      || (driver.batteryReliability.length === 1 && battery?.deviceIndex !== 0) || micro?.deviceIndex !== 0
+      || meter?.mode !== 'single_phase') throw Error('Ambiguous observation scope');
+  return {
+    version: VERSION,
+    battery: reliabilitySummary({ getBatteryReliability: () => battery }),
+    micro: safeMicroCoverage(micro.coverage) ?? null,
+    generation: statuses.includes(micro.generationStatus) ? micro.generationStatus : null,
+    ct: meter.powerCoverage ?? null,
+    condition: meter.condition ?? 'unknown',
+    publication: meter.publication ?? null,
+    lastAcceptedSec: age(meter.feed.lastAcceptedCt1AgeSec),
+    lastPacketSec: age(meter.feed.lastPacketAgeSec),
+    lastRejection: meter.feed.lastRejectionReason,
+    linkedStatus: meter.linkedPowerStatus,
+    lastGap: meter.lastPowerGap ?? null,
+    relayCache: meter.linkedRelay?.monitor?.cache ?? null,
+    relayAgeSec: age(meter.linkedRelay?.monitor?.cacheAgeSec),
+  };
+}
+
+function coherent(group, row) {
+  if (!row || !Object.entries(templates[group]).every(([key, example]) =>
+    typeof example === 'boolean' ? typeof row[key] === 'boolean' : valid(row[key]))) return false;
+  if (group === 'micro') return row.confirmedEchoIntervals <= row.intervals;
+  if (group !== 'battery') return true;
+  return row.paired === row.pairedUnder1s + row.paired1To2s + row.paired2To5s
+    && row.paired === row.same + row.oneIdle + row.lowOpposite + row.opposite
+    && row.difference500 <= row.difference100 && row.difference100 <= row.paired
+    && row.difference500 === row.difference500Under1s + row.difference500At1To2s + row.difference500At2To5s
+    && row.difference500 === row.difference500LocalLater + row.difference500CloudLater + row.difference500Simultaneous
+    && row.difference500 === row.difference500AfterStep + row.difference500WithoutStep + row.difference500Unanchored;
+}
+
+// Never combine minute comparisons with the app's independently received pairs.
+// Peaks already accumulated before slot zero are labelled session maxima.
+function coverageReport(start, samples) {
+  if (!valid(start) || !valid(start + (MINUTES + 1) * 60000) || !samples.length || samples[0]?.at !== start)
+    throw Error('Missing baseline');
+  const groups = {};
+  for (const [name, template] of Object.entries(templates)) {
+    const counts = Object.fromEntries(Object.entries(template).filter(([k, v]) => !peaks.has(k) && typeof v === 'number'));
+    groups[name] = { counts, sessionMax: {}, missing: 0, resets: 0, compared: 0 };
+  }
+  let lastSlot = -1, readOnlyChecks = 0, incompleteEvidence = 0;
+  const prev = {};
+  for (const { at, coverage: point } of samples) {
+    const slot = Math.floor((at - start) / 60000);
+    if (!valid(at) || slot <= lastSlot || slot > MINUTES) throw Error('Invalid observation slot');
+    if (point?.version !== VERSION) throw Error('Observation version changed');
+    let incomplete = !point.publication || !point.generation || !point.linkedStatus || point.condition === 'unknown';
+    if (point.micro?.readOnly === true) readOnlyChecks++;
+    for (const [name, group] of Object.entries(groups)) {
+      const row = point[name];
+      if (!coherent(name, row)) {
+        incomplete = true;
+        group.missing++;
+        delete prev[name];
+        continue;
+      }
+      const before = prev[name];
+      const keys = Object.keys(group.counts);
+      const maxima = Object.keys(templates[name]).filter(k => peaks.has(k));
+      for (const key of maxima) group.sessionMax[key] = Math.max(group.sessionMax[key] || 0, row[key]);
+      if (before && [...keys, ...maxima].some(k => row[k] < before[k])) group.resets++;
+      else if (before && slot === lastSlot + 1) {
+        for (const key of keys) {
+          const total = group.counts[key] + (row[key] - before[key]);
+          if (!valid(total)) throw Error('Invalid observation total');
+          group.counts[key] = total;
+        }
+        group.compared++;
+      }
+      prev[name] = row;
+    }
+    if (incomplete) incompleteEvidence++;
+    lastSlot = slot;
+  }
+  // A full timetable proves only sampling coverage. The existing preservation,
+  // availability and accuracy checks must still run separately.
+  return {
+    observations: samples.length, plannedObservations: MINUTES + 1,
+    elapsedMinutes: lastSlot, plannedMinutes: MINUTES, missedThroughLatest: lastSlot + 1 - samples.length,
+    readOnlyChecks, incompleteEvidence, groups,
+  };
+}
+
+module.exports = { capture, coverageReport };

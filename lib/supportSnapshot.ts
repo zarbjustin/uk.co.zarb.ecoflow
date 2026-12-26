@@ -26,6 +26,7 @@ import {
 } from './streamReporterEvidence';
 import { reporterShadowSnapshot } from './streamReporterShadow';
 import { monitoringTrialSnapshot } from './streamMonitoringTrial';
+import { safeMicroCoverage } from './microGenerationCoverage';
 import { reliabilitySummary } from './streamReliability';
 import { receiptSummary } from './receiptSummary';
 import { powerHistorySnapshot } from './streamPowerHistory';
@@ -133,10 +134,14 @@ function meterSnapshot(device: any): Record<string, unknown> | null {
 }
 
 function microGeneration(device: any) {
+  let coverage;
+  try {
+    coverage = safeMicroCoverage(device.getMicroCoverage?.());
+  } catch { /* A broken optional statistic cannot hide the generation status. */ }
   try {
     const generationStatus = device.generationStatus?.();
     if (['reported_zero', 'expired_after_zero', 'partial', 'expired_after_generation',
-      'waiting', 'generating', 'write_failed', 'invalid'].includes(generationStatus)) return { generationStatus };
+      'waiting', 'generating', 'write_failed', 'invalid'].includes(generationStatus)) return { generationStatus, ...(coverage ? { coverage } : {}) };
   } catch { /* Preserve the independent subscription evidence. */ }
   return {};
 }

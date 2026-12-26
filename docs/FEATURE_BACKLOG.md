@@ -1,5 +1,15 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 26 December 2026 — Sprints 131–136 · 2.17.1 local review
+
+Review `docs/STREAM_2171_COVERAGE_REVIEW.md` in the uncommitted
+`candidate/stream-2171-coverage` worktree. Preserve the separate 2.16.2
+observation. Before deployment, check exact CI, rollback and preservation.
+Validate native microinverter generation against the same daylight interval,
+measure startup counter visibility, separate committed Dual CT power from
+pending relay samples, and compare local and cloud power with an independent
+reference. The offline supplement cannot establish hardware acceptance.
+
 ## 26 December 2026 — Sprints 126–130 · 2.17.0 local review
 
 Review the 2.16.2 observation independently. Its startup gap remains open.

@@ -1,4 +1,9 @@
 {
+  "2.17.1": {
+    "en": "Improved microinverter energy counting when solar inputs report separately. Diagnostics now show brief Dual CT interruptions and help explain differences between local and cloud battery readings.",
+    "nl": "Verbeterde energietelling voor de micro-omvormer als de zonne-ingangen apart rapporteren. Diagnostiek toont korte Dual CT-onderbrekingen en helpt verschillen tussen lokale batterijmetingen en cloudgegevens te verklaren.",
+    "de": "Verbesserte Energiezählung beim Mikro-Wechselrichter, wenn die Solareingänge getrennt melden. Die Diagnose zeigt kurze Dual CT-Unterbrechungen und hilft, Unterschiede zwischen lokalen Batteriemessungen und Cloud-Daten zu erklären."
+  },
   "2.17.0": {
     "en": "Improved Dual CT recovery and Modbus diagnostics. The Smart Meter and microinverter now ignore replayed readings when calculating energy. The microinverter explains when it is waiting for solar data.",
     "nl": "Verbeterd herstel van de Dual CT en meer Modbus-diagnostiek. De Smart Meter en micro-omvormer negeren opnieuw verzonden metingen bij het berekenen van energie. De micro-omvormer geeft aan wanneer hij wacht op zonnegegevens.",

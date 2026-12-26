@@ -548,3 +548,150 @@ test('a duplicate solar frame cannot displace valid REST generation, but newer l
   await device.poll();
   assert.equal(device.values.measure_power, 100);
 });
+
+async function linkedReports(t, initialStore = { generatedWh: 1000 }) {
+  let now = 1000000;
+  t.mock.method(Date, 'now', () => now);
+  const { device: d } = harness(initialStore, { meter_power: 1 });
+  await d.onInit();
+  t.after(() => d.onUninit());
+  const send = async (offset, quota, changes = {}) => {
+    now = 1000000 + offset;
+    const { epoch = 1, ...context } = changes;
+    await d.applyQuota(quota, {
+      source: 'mqtt', sourceSn: source, receivedAt: now,
+      mqttDelivery: { receivedAt: now, connectionEpoch: epoch, isCurrent: () => true, retained: false, duplicate: false },
+      ...context,
+    });
+  };
+  return { d, send, tick: step => { now = 1000000 + step * 5000; return now; } };
+}
+
+const balancedPv = { powGetPv: 300, powGetPv2: 300 };
+
+test('micro ten minutes of complete renewable samples with intervening matching echoes count once', async t => {
+  const { d, tick } = await linkedReports(t);
+  for (let i = 0; i <= 120; i++) {
+    const prior = d.values.meter_power;
+    const echo = i % 4 === 1 ? { powGetPv: 300 } : { powGetPv2: 300 };
+    const now = tick(i);
+    d.quotaHandler(i % 2 ? echo : balancedPv, {
+      receivedAt: now, connectionEpoch: 2, isCurrent: () => true, retained: false, duplicate: false,
+    });
+    await d.queueDeviceWork(async () => {});
+    if (i % 2) assert.equal(d.values.meter_power, prior);
+    assert.equal(d.values.measure_power, 600);
+  }
+  assert.equal(Math.round(d.values.meter_power * 1000), 1100);
+  const c = d.getMicroCoverage();
+  assert.equal(c.positiveReports, 61);
+  assert.equal(c.partialReports, 60);
+  assert.equal(c.coveredMs, 600000);
+  assert.equal(c.confirmedEchoIntervals, 60);
+  assert.equal(c.intervals, 60);
+  await d.energyCheckpoint.flush();
+  assert.equal(Math.round(d.store.generatedWh), 1100);
+});
+
+test('micro only closes a short matching echo bracket on the next complete report', async t => {
+  const { d, send } = await linkedReports(t);
+  await send(0, balancedPv);
+  await send(2000, { powGetPv: 300 });
+  await send(6000, { powGetPv2: 300 });
+  assert.equal(d.values.meter_power, 1);
+  assert.equal(d.getReadingDiagnostics().measure_power.ageSec, 6);
+  assert.equal(d.getMicroCoverage().awaitingConfirmation, true);
+  await send(10000, balancedPv);
+  await send(10000, balancedPv);
+  await send(20000, balancedPv);
+  assert.equal(Math.round((d.values.meter_power - 1) * 3600000), 600 * 20000 / 1000);
+  assert.equal(d.getMicroCoverage().confirmedEchoIntervals, 1);
+  assert.equal(d.getMicroCoverage().coveredMs, 20000);
+});
+
+for (const [name, mid, end, changes, span] of [
+  ['changed channel', { powGetPv: 305 }, balancedPv],
+  ['compensating channels', { powGetPv: 300 }, { powGetPv: 305, powGetPv2: 295 }],
+  ['changed other channel', { powGetPv: 300 }, { ...balancedPv, powGetPv2: 0 }],
+  ['over 10 seconds', { powGetPv: 300 }, balancedPv, {}, 10001],
+  ['missing connection proof', { powGetPv: 300 }, balancedPv, { mqttDelivery: undefined }],
+  ['different epoch', { powGetPv: 300 }, balancedPv, { epoch: 2 }],
+  ['REST between MQTT reports', { powGetPv: 300 }, balancedPv, { source: 'rest', mqttDelivery: undefined }],
+  ['queue drop', { powGetPv: 300 }, balancedPv, { accountingDiscontinuity: true }],
+  ['invalid second input', { powGetPv: 300, powGetPv2: null }, balancedPv],
+  ['unresolved voltage', { powGetPv: 300, plugInInfoPv2Vol: 40 }, balancedPv],
+  ['no matching source', { powGetPv: 300 }, balancedPv, { sourceSn: undefined }],
+]) {
+  test('micro does not integrate an uncertain bracket with ' + name, async t => {
+    const { d, send } = await linkedReports(t);
+    await send(0, balancedPv);
+    await send(5000, mid, changes);
+    await send(span || 10000, end, name === 'different epoch' ? { epoch: 2 } : {});
+    assert.equal(d.values.meter_power, 1);
+    assert.equal(d.getMicroCoverage().coveredMs, 0);
+  });
+}
+
+test('micro partial echoes cannot replace a newer tile floor or mint a zero baseline', async t => {
+  const { d, send } = await linkedReports(t);
+  await send(0, balancedPv);
+  await send(5000, { powGetPv: 300 });
+  d.values.meter_power = 2;
+  await send(10000, balancedPv);
+  assert.equal(d.values.meter_power, 2);
+  assert.equal(d.getMicroCoverage().coveredMs, 0);
+  await send(20000, { powGetPv: 0, powGetPv2: 0 });
+  assert.equal(d.getMicroCoverage().zeroReports, 1);
+  assert.equal(d.getMicroCoverage().confirmedEchoIntervals, 0);
+});
+
+test('micro diagnostics distinguish a protected counter from missing generation', async t => {
+  const { d, send } = await linkedReports(t, { microEnergyState: { version: 7, sourceSn: source, generatedWh: 9876 } });
+  await send(0, balancedPv);
+  await send(10000, balancedPv);
+  assert.equal(d.getMicroCoverage().readOnly, true);
+  assert.equal(d.getMicroCoverage().coveredMs, 0);
+  assert.equal(d.getMicroCoverage().positiveReports, 2);
+  assert.equal(d.values.meter_power, 1);
+  assert.equal(d.store.microEnergyState.version, 7);
+});
+
+test('failed micro projections and checkpoint writes remain distinct after successful retry', async t => {
+  const { d, send } = await linkedReports(t);
+  const write = d.setCapabilityValue.bind(d);
+  const store = d.setStoreValue.bind(d);
+  await send(0, balancedPv);
+  d.setCapabilityValue = async (key, value) => {
+    if (key === 'meter_power') throw Error('synthetic projection failure');
+    await write(key, value);
+  };
+  await send(5000, { powGetPv: 300 });
+  await send(10000, balancedPv);
+  assert.equal(d.values.meter_power, 1);
+  assert.equal(d.getMicroCoverage().projectionFailures, 1);
+  d.setStoreValue = async () => { throw Error('synthetic checkpoint failure'); };
+  await assert.rejects(d.energyCheckpoint.flush(), /synthetic checkpoint/);
+  d.setCapabilityValue = write;
+  d.setStoreValue = store;
+  await d.energyCheckpoint.flush();
+  await d.expireLiveReadings();
+  assert.ok(Math.abs(d.values.meter_power - (1 + 1 / 600)) < 1e-10);
+  assert.equal(d.getMicroCoverage().projectionFailures, 1);
+  assert.equal(d.getMicroCoverage().checkpointFailures, 1);
+  assert.equal(d.getMicroCoverage().coveredMs, 10000);
+});
+
+test('a pending echo expires and never makes zero or stale generation look current', async t => {
+  const { d, send, tick } = await linkedReports(t);
+  await send(0, balancedPv);
+  await send(5000, { powGetPv: 300 });
+  tick(3);
+  assert.equal(d.getMicroCoverage().awaitingConfirmation, false);
+  await send(20000, { powGetPv: 0, powGetPv2: 0 });
+  await send(25000, { powGetPv: 0 });
+  await send(30000, { powGetPv: 0, powGetPv2: 0 });
+  assert.equal(d.generationStatus(), 'reported_zero');
+  assert.equal(d.getMicroCoverage().zeroReports, 2);
+  assert.equal(d.values.meter_power, 1);
+  assert.equal(d.getMicroCoverage().coveredMs, 10000);
+});

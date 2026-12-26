@@ -30,7 +30,8 @@ test('one-sided low readings and a large same-direction event stay distinct and 
     lowLocalDischarge:45,longestLowRun:44,difference100:1,difference500:1,sameDirection500:1,
     pairedUnder1s:49,paired1To2s:0,paired2To5s:0,
     difference500Under1s:1,difference500At1To2s:0,difference500At2To5s:0,
-    difference500LocalLater:0,difference500CloudLater:1,difference500Simultaneous:0});
+    difference500LocalLater:0,difference500CloudLater:1,difference500Simultaneous:0,
+    difference500AfterStep:1,difference500WithoutStep:0,difference500Unanchored:0,longestDifference500Run:1});
 });
 
 test('receipt reuse, a 20 s gap and an explicit interruption cannot extend a low-power run',()=>{
@@ -249,4 +250,28 @@ test('a clock step during a failed Modbus read permits an immediate poll without
   assert.equal(health.timeoutFailures, 0);
   assert.equal(health.powerLosses, 0);
   assert.equal(health.powerReturns, 0);
+});
+
+test('500 W comparisons distinguish a step from repeated differences and missing predecessors', () => {
+  const study = new PairStudy();
+  const sample = (t, l, c) => study.observe(pair(t, l, c));
+  sample(10000, 100, 600); // No ordered predecessor.
+  sample(20000, 600, 1100); // Exact step on both sides.
+  sample(20000, 100, 3000); // Repeated time must not change the baseline.
+  sample(30000, 600, 1100);
+  sample(40000, 1100, 1100); // Run ends.
+  sample(50000, 1100, 1600); // Cloud changes alone.
+  study.interrupt();
+  sample(51000, 1100, 1600);
+  sample(71000, 1100, 1600); // Lifetime boundary.
+  sample(72000, 1100, 1600);
+  const s = study.snapshot();
+  assert.equal(s.paired, 8);
+  assert.equal(s.difference500, 7);
+  assert.equal(s.difference500Unanchored, 3);
+  assert.equal(s.difference500AfterStep, 2);
+  assert.equal(s.difference500WithoutStep, 2);
+  assert.equal(s.longestDifference500Run, 3);
+  assert.equal(s.difference500, s.difference500Unanchored + s.difference500AfterStep + s.difference500WithoutStep);
+  assert.doesNotMatch(JSON.stringify(s), /1100|1600|72000/);
 });

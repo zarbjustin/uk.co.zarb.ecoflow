@@ -1,5 +1,12 @@
 # Codex cross-machine handover
 
+## 26 December 2026 — 2.17.1 local candidate for review
+
+- Sprints 131–136 are in the separate, uncommitted worktree on `candidate/stream-2171-coverage`, based on 2.17.0 at `1923eb62bb7dc4d0b50bd0fda3250138819294c2`. Use `git worktree list` to locate it. See `docs/STREAM_2171_COVERAGE_REVIEW.md` there. The prior 2.17.0 package and the active 2.16.2 observation are separate.
+- `drivers/stream_micro/device.ts` and `lib/microGenerationCoverage.ts` count one short interval only when unchanged partial input reports are confirmed by identical complete live MQTT readings. Support now distinguishes missing generation, counter protection and write failures. Dual CT diagnostics compare the actual tile to the published reading. Battery comparisons separate large differences by preceding power change. `scripts/stream-reliability-soak.cjs` is an offline supplement for a future monitor.
+- 2,669 tests passed. Lint had five existing warnings and no errors. Local release checks, Homey verified validation, compiled Modbus checks, notice comparison, dependency audit and separate synthetic replays passed. Source fingerprint `cd6c401897d7f67ad1ec9d0e667fe5654a3c31ab9c641d5151fc680eca8f8414`.
+- Review the final 2.16.2 results before any candidate decision. Its availability exceptions and earlier startup gap remain open. No new commit, push, CI run, hardware validation, installation, schedule change or publication. No permission to change controls or battery settings.
+
 ## 26 December 2026 — 2.17.0 reliability candidate
 
 - Sprints 126–130 are on `candidate/stream-217-reliability`, based on 2.16.2 at `4bee0d1`. Read `docs/STREAM_217_RELIABILITY_REVIEW.md`. The new `lib/energyReceipt.ts` protects both MQTT entry and queued application.

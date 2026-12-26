@@ -21,6 +21,31 @@ function safeRejection(value: unknown): string | null {
   return CT1_PACKET_REJECTIONS.includes(value) || otherSessionRejections.includes(value) ? value : 'other_rejection';
 }
 
+const emptyCoverage = () => ({
+  direct: 0, relay: 0, no_watts: 0, unavailable: 0, unverified: 0, unknown: 0, interruptions: 0, recoveries: 0,
+});
+
+function powerCoverageSnapshot(raw: any) {
+  if (!raw) return undefined;
+  const view = emptyCoverage();
+  for (const key of Object.keys(view) as (keyof typeof view)[]) {
+    if (!Number.isSafeInteger(raw[key]) || raw[key] < 0) return undefined;
+    view[key] = raw[key];
+  }
+  return view;
+}
+
+function publicationSnapshot(raw: any) {
+  if (raw === undefined) return undefined;
+  if (!raw || !['direct', 'relay', 'net_only', 'none'].includes(raw.source)
+    || typeof raw.matchesTile !== 'boolean') return { source: 'none', matchesTile: false, receiptAgeMs: null };
+  return {
+    source: raw.source as string,
+    matchesTile: raw.matchesTile && (raw.source === 'direct' || raw.source === 'relay'),
+    receiptAgeMs: Number.isSafeInteger(raw.receiptAgeMs) && raw.receiptAgeMs >= 0 ? raw.receiptAgeMs as number : null,
+  };
+}
+
 /** Observation only, scoped to one paired device and account. Store no frame, ID, or power value. */
 export class DualCtSinglePhaseFeed {
   private packetAt: number | null = null;
@@ -28,6 +53,35 @@ export class DualCtSinglePhaseFeed {
   private rejectedAt: number | null = null;
   private reason: string | null = null;
   private gap?: { at: number; reason: string };
+
+  private readonly ticks = emptyCoverage();
+  private lastTick = 0;
+  private healthy?: boolean;
+
+  // Count completed local refreshes. Support reads and duplicate callbacks
+  // cannot extend a gap or turn an observation count into a duration.
+  observeTile(at: number, available: unknown, numeric: unknown, published?: { source: string; matchesTile: boolean }) {
+    if (at === this.lastTick) return;
+    if (at < this.lastTick) this.healthy = undefined;
+    this.lastTick = at;
+    let origin;
+    if (published?.matchesTile && published.source === 'direct') origin = 'direct_ct1_active';
+    if (published?.matchesTile && published.source === 'relay') origin = 'phase_relay_available';
+    const kind = meterCondition(available, numeric, origin);
+    this.ticks[kind]++;
+    if (kind === 'unknown') {
+      this.healthy = undefined;
+      return;
+    }
+    const ok = kind === 'direct' || kind === 'relay';
+    if (this.healthy === true && !ok) this.ticks.interruptions++;
+    if (this.healthy === false && ok) this.ticks.recoveries++;
+    this.healthy = ok;
+  }
+
+  powerCoverage() {
+    return { ...this.ticks };
+  }
 
   recordPowerGap(reason: string, at: number) {
     this.gap = { reason, at };
@@ -112,6 +166,14 @@ function linkedRelaySnapshot(input: any) {
 export function dualCtEnergyRecoverySnapshot(input: any) {
   try {
     if (!input || !['single_phase', 'three_phase_community'].includes(input.mode)) return null;
+    const publication = publicationSnapshot(input.publication);
+    const powerCoverage = powerCoverageSnapshot(input.powerCoverage);
+    const origin = input.active === true ? input.linkedPowerStatus : null;
+    const condition = meterCondition(input.availability, input.numericPower, origin);
+    // Older snapshots did not carry a publication. New reports must agree on
+    // the committed source, its actual tile value and current source evidence.
+    const mismatch = publication && (condition === 'direct' || condition === 'relay')
+      && (!publication.matchesTile || publication.source !== condition);
     const stages = ['idle', 'source', 'contract', 'binding', 'admission', 'subscription', 'ready'];
     const admission = ['not_started', 'inventory_unknown', 'grid_source_overlap', 'external_overlap_review_required', 'consent_required',
       'source_qualification_mismatch', 'contract_blocked', 'checkpoint_invalid', 'checkpoint_rollback', 'projection_failed', 'waiting_for_fresh_power'];
@@ -119,10 +181,12 @@ export function dualCtEnergyRecoverySnapshot(input: any) {
       mode: input.mode as string,
       ...(input.mode === 'single_phase' ? {
         ...(input.linkedRelay ? { linkedRelay: linkedRelaySnapshot(input.linkedRelay) } : {}),
+        ...(publication ? { publication } : {}),
+        ...(powerCoverage ? { powerCoverage } : {}),
         ...(typeof input.availability === 'boolean' && typeof input.numericPower === 'boolean' ? {
           availability: input.availability,
           numericPower: input.numericPower,
-          condition: meterCondition(input.availability, input.numericPower, input.active === true ? input.linkedPowerStatus : null),
+          condition: mismatch ? 'unverified' : condition,
         } : {}),
         feed: singlePhaseFeedSnapshot(input.feed),
         ...(Number.isSafeInteger(input.lastPowerGap?.ageSec) && input.lastPowerGap.ageSec >= 0

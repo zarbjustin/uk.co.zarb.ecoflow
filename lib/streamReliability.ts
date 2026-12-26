@@ -100,6 +100,8 @@ export class PairStudy {
   private local = 0;
   private cloud = 0;
   private lowRun = 0;
+  private previous?: Pick<Pair, 'localW' | 'cloudW'>;
+  private differenceRun = 0;
   private lastSign = 0;
   private readonly counts = {
     paired: 0,
@@ -121,9 +123,15 @@ export class PairStudy {
     difference500LocalLater: 0,
     difference500CloudLater: 0,
     difference500Simultaneous: 0,
+    difference500AfterStep: 0,
+    difference500WithoutStep: 0,
+    difference500Unanchored: 0,
+    longestDifference500Run: 0,
   };
 
   interrupt() {
+    this.previous = undefined;
+    this.differenceRun = 0;
     this.lowRun = 0;
   }
 
@@ -133,8 +141,8 @@ export class PairStudy {
     if (pair.localAt <= this.local || pair.cloudAt <= this.cloud) return;
     const kind = powerDirection(pair.localW, pair.cloudW);
     const sign = Math.sign(pair.localW);
-    if (kind !== 'lowOpposite' || this.lastSign !== sign || pair.localAt - this.local >= localLifetimeMs
-      || pair.cloudAt - this.cloud >= localLifetimeMs) this.interrupt();
+    if (pair.localAt - this.local >= localLifetimeMs || pair.cloudAt - this.cloud >= localLifetimeMs) this.interrupt();
+    if (kind !== 'lowOpposite' || this.lastSign !== sign) this.lowRun = 0;
     this.local = pair.localAt;
     this.cloud = pair.cloudAt;
     this.lastSign = sign;
@@ -153,13 +161,22 @@ export class PairStudy {
     if (Math.abs(pair.deltaW) >= 100) this.counts.difference100 += 1;
     if (Math.abs(pair.deltaW) >= 500) {
       this.counts.difference500 += 1;
+      // A step may coincide with skew. Neither source proves the measurement time.
+      const { previous } = this;
+      if (!previous) this.counts.difference500Unanchored += 1;
+      else if (Math.abs(pair.localW - previous.localW) >= 500 || Math.abs(pair.cloudW - previous.cloudW) >= 500) {
+        this.counts.difference500AfterStep += 1;
+      } else this.counts.difference500WithoutStep += 1;
+      this.differenceRun += 1;
+      this.counts.longestDifference500Run = Math.max(this.counts.longestDifference500Run, this.differenceRun);
       if (gap < 1000) this.counts.difference500Under1s += 1;
       else if (gap < 2000) this.counts.difference500At1To2s += 1;
       else this.counts.difference500At2To5s += 1;
       if (!gap) this.counts.difference500Simultaneous += 1;
       else this.counts[pair.localAt > pair.cloudAt ? 'difference500LocalLater' : 'difference500CloudLater'] += 1;
       if (kind === 'same') this.counts.sameDirection500 += 1;
-    }
+    } else this.differenceRun = 0;
+    this.previous = { localW: pair.localW, cloudW: pair.cloudW };
   }
 
   snapshot() {

@@ -2082,3 +2082,43 @@ test('a short CT1 gap retains the withheld reason after direct recovery, without
   assert.equal(checkpoint().exportedWh,saved.exportedWh);
   assert.equal(checkpoint().importedWh,saved.importedWh,'first returning direct packet anchors only');
 });
+
+test('diagnostics require the actual direct or relay tile value to match the committed receipt', async t => {
+  const { d, step, checkpoint } = await renewalHarness(t, (_, host) => host);
+  d.getAvailable = () => d.available;
+  for (const direct of [true, false]) {
+    await step(direct ? 1000 : 5000, direct);
+    const read = () => d.getDualCtEnergyDiagnostics();
+    const prior = d.values.get('measure_power');
+    const writes = d.writes.length;
+    const saved = checkpoint();
+    assert.equal(read().condition, direct ? 'direct' : 'relay');
+    d.values.set('measure_power', prior + 1);
+    assert.equal(read().condition, 'unverified');
+    assert.equal(read().publication.matchesTile, false);
+    assert.equal(read().publication.source, direct ? 'direct' : 'relay');
+    assert.equal(read().publication.receiptAgeMs, 0);
+    d.values.set('measure_power', prior);
+    assert.equal(read().condition, direct ? 'direct' : 'relay');
+    assert.deepEqual(checkpoint(), saved);
+    assert.equal(d.writes.length, writes);
+  }
+});
+
+test('a recovered gap between support reads remains visible and reads never advance the ticker', async t => {
+  const { d, step } = await renewalHarness(t, (_, host) => host);
+  d.getAvailable = () => d.available;
+  await step(1000, true);
+  await step(5000, false, 'OTHER_METER_PRIVATE');
+  await step(1000, false, 'OTHER_METER_PRIVATE');
+  await step(1000, true);
+  await step(1000, true);
+  const read = () => d.getDualCtEnergyDiagnostics();
+  const counts = read().powerCoverage;
+  assert.equal(counts.interruptions, 1);
+  assert.equal(counts.recoveries, 1);
+  assert.equal(counts.direct + counts.relay + counts.no_watts + counts.unavailable + counts.unverified, 5);
+  assert.ok(counts.unavailable + counts.no_watts >= 2);
+  assert.deepEqual(read().powerCoverage, counts);
+  assert.doesNotMatch(JSON.stringify(counts), /OTHER_METER|3600/);
+});

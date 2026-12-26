@@ -4,6 +4,7 @@ import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevi
 import { perPvWatts } from '../../lib/streamMapping';
 import { higherCounterWh, integratePositivePower, needsCounterRecovery } from '../../lib/energyIntegration';
 import { toFiniteNumber } from '../../lib/quota';
+import { MicroGenerationCoverage } from '../../lib/microGenerationCoverage';
 import { EnergyReceipt } from '../../lib/energyReceipt';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { STREAM_LIVE_MAX_MAGNITUDE, STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
@@ -36,6 +37,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   private lastTs = 0;
   private lastReceiptTs = 0;
   private energyCheckpoint?: EnergyCheckpoint;
+  private coverage = new MicroGenerationCoverage();
   private receipts = new EnergyReceipt();
   private lastPvResult?: 'zero' | 'positive' | 'invalid';
   private energySourceSn: string | undefined;
@@ -82,6 +84,15 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     return this.lastPvResult === 'zero' ? 'expired_after_zero' : 'expired_after_generation';
   }
 
+  getMicroCoverage() {
+    return this.coverage.snapshot(this.energyReadOnly, this.energyCheckpoint?.diagnostics().failures ?? 0);
+  }
+
+  private breakInterval() {
+    this.lastTs = 0;
+    this.coverage.interrupt();
+  }
+
   protected missingLiveMessage(): string {
     const status = this.generationStatus();
     let key = 'micro_missing';
@@ -97,6 +108,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       this.lastReceiptTs = 0;
       this.generatedWh = 0;
       this.receipts = new EnergyReceipt();
+      this.coverage = new MicroGenerationCoverage();
       this.lastPvResult = undefined;
       this.energyKnown = false;
       this.energySourceSn = sourceSn(this.getData().sn);
@@ -141,46 +153,48 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   }
 
   async applyQuota(quota: Record<string, any>, context?: QuotaSampleContext): Promise<void> {
-    if (context?.accountingDiscontinuity) this.lastTs = 0;
     if (sourceSn(this.getReadSn()) !== this.energySourceSn
       || (context?.sourceSn !== undefined && sourceSn(context.sourceSn) !== this.energySourceSn)) {
-      this.lastTs = 0;
+      this.breakInterval();
       return;
     }
     const wallNow = Date.now();
     const receipt = this.receipts.admit(context ?? { source: 'rest', receivedAt: wallNow }, wallNow);
-    if (!receipt) return;
-    if (receipt.accountingDiscontinuity) this.lastTs = 0;
+    if (!receipt) {
+      if (context?.accountingDiscontinuity) this.breakInterval();
+      return;
+    }
+    if (receipt.accountingDiscontinuity) this.breakInterval();
     const at = receipt.receivedAt;
     if (!Number.isSafeInteger(at) || at <= 0 || at > wallNow || wallNow - at > STREAM_LIVE_TTL_MS) {
-      this.lastTs = 0;
+      this.breakInterval();
       return;
     }
     const pv1 = pvReading(quota, 1);
     const pv2 = pvReading(quota, 2);
     const total = typeof pv1 === 'number' && typeof pv2 === 'number' ? pv1 + pv2 : undefined;
+    const incompleteInput = (pv1 === undefined && (quota.plugInInfoPvAmp !== undefined || quota.plugInInfoPvVol !== undefined))
+      || (pv2 === undefined && (quota.plugInInfoPv2Amp !== undefined || quota.plugInInfoPv2Vol !== undefined));
     const invalid = pv1 === null || pv2 === null || (total !== undefined && total > STREAM_LIVE_MAX_MAGNITUDE);
     // Anchor and account receipt time before any SDK await; live tile latency is not energy time.
-    if (pv1 !== undefined || pv2 !== undefined) {
+    if (pv1 !== undefined || pv2 !== undefined || incompleteInput) {
       if (this.lastReceiptTs > wallNow) {
         this.lastReceiptTs = 0;
-        this.lastTs = 0;
+        this.breakInterval();
       }
       if (at <= this.lastReceiptTs) return;
       this.lastReceiptTs = at;
-      if (invalid || total === undefined) this.lastTs = 0;
-      else if (!this.energyReadOnly) {
-        this.retainFloor(this.getCapabilityValue('meter_power'));
-        const dtMs = this.lastTs > 0 && at - this.lastTs <= STREAM_LIVE_TTL_MS ? at - this.lastTs : 0;
-        this.lastTs = at;
-        const wasKnown = this.energyKnown;
-        this.energyKnown = true;
-        const next = integratePositivePower(this.generatedWh, total, dtMs);
-        if (validTotal(next) && next !== this.generatedWh) {
-          this.generatedWh = next;
-          this.energyCheckpoint?.mark();
-        }
-        if (!wasKnown) this.energyCheckpoint?.mark();
+      if (invalid) {
+        this.coverage.invalid();
+        this.lastTs = 0;
+      } else if (typeof pv1 !== 'number' || typeof pv2 !== 'number') {
+        // An unchanged single-input echo can only be confirmed by two
+        // matching, complete reports in the same short, live MQTT interval.
+        const keep = this.coverage.partial(receipt, this.lastTs,
+          incompleteInput ? undefined : pv1 ?? undefined, incompleteInput ? undefined : pv2 ?? undefined);
+        if (!keep) this.lastTs = 0;
+      } else {
+        this.accountComplete(receipt, pv1, pv2);
       }
     }
     for (const [value, caps] of [
@@ -215,6 +229,21 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     }
   }
 
+  private accountComplete(receipt: QuotaSampleContext, pv1: number, pv2: number) {
+    if (!this.energyReadOnly) this.retainFloor(this.getCapabilityValue('meter_power'));
+    const elapsed = receipt.receivedAt - this.lastTs;
+    const dt = this.lastTs > 0 && elapsed > 0 && elapsed <= STREAM_LIVE_TTL_MS ? elapsed : 0;
+    const ms = this.coverage.complete(receipt, this.lastTs, pv1, pv2, dt, this.energyReadOnly);
+    if (this.energyReadOnly) return;
+    this.lastTs = receipt.receivedAt;
+    const next = integratePositivePower(this.generatedWh, pv1 + pv2, ms);
+    if (validTotal(next) && (!this.energyKnown || next !== this.generatedWh)) {
+      this.energyKnown = true;
+      this.generatedWh = next;
+      this.energyCheckpoint?.mark();
+    }
+  }
+
   protected async expireLiveReadings(): Promise<void> {
     await super.expireLiveReadings();
     // A sleeping inverter may not send another PV report until morning.
@@ -241,7 +270,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     if (higher === undefined) return;
     this.energyKnown = true;
     this.generatedWh = higher;
-    this.lastTs = 0;
+    this.breakInterval();
     this.energyCheckpoint?.mark();
   }
 
@@ -250,7 +279,12 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     this.retainFloor(projection);
     const total = this.generatedWh / 1000;
     const next = validTotal(projection) ? Math.max(projection, total) : total;
-    if (projection !== next) await this.setCapabilityValue('meter_power', next).catch((e) => this.error('meter_power', e));
+    if (projection !== next) {
+      await this.setCapabilityValue('meter_power', next).catch((e) => {
+        this.coverage.projectionFailure();
+        this.error('meter_power', e);
+      });
+    }
   }
 
   private async ensureCapabilities(caps: string[]): Promise<void> {

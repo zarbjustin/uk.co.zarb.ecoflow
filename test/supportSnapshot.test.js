@@ -579,3 +579,23 @@ test('micro support uses only fixed generation states, omitting private or throw
   assert.deepEqual(rows.map(row=>row.generationStatus),[...statuses,undefined,undefined]);
   assert.doesNotMatch(JSON.stringify(report),/PRIVATE_/);
 });
+
+test('micro interval evidence survives redaction independently of a broken counter', () => {
+  const { MicroGenerationCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
+  const meter = new MicroGenerationCoverage();
+  meter.projectionFailure();
+  const coverage = meter.snapshot(true, 2);
+  const views = [{ ...coverage, sn: 'PRIVATE_SN', watts: 987654 }, { ...coverage, coveredMs: -1 },
+    { ...coverage, readOnly: 1 }, { ...coverage, positiveReports: 'PRIVATE_VALUE' }, null];
+  const instance = homey();
+  instance.drivers.getDriver = id => ({ getDevices: () => id !== 'stream_micro' ? [] : views.map(view => ({
+    generationStatus: () => 'partial', getData: () => ({ sn: 'PRIVATE_MICRO' }),
+    getMicroCoverage() { if (!view) throw Error('PRIVATE_ERROR'); return view; },
+  })) });
+  const report = createSupportSnapshot(instance);
+  const rows = report.developerDelivery.filter(d => d.driverId === 'stream_micro');
+  assert.deepEqual(rows.map(r => r.coverage), [coverage, undefined, undefined, undefined, undefined]);
+  assert.equal(rows[0].coverage.projectionFailures, 1);
+  assert.ok(rows.every(r => r.generationStatus === 'partial'));
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE_|987654/);
+});

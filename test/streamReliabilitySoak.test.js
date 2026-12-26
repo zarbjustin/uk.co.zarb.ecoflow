@@ -1,0 +1,182 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createSupportSnapshot } = require('../.homeybuild/lib/supportSnapshot');
+const { PairStudy, BatteryHealth } = require('../.homeybuild/lib/streamReliability');
+const { comparePower } = require('../.homeybuild/lib/stream5000PairDiagnostics');
+const { MicroGenerationCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
+const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
+const { capture, coverageReport } = require('../scripts/stream-reliability-soak.cjs');
+
+const start = 100000;
+const at = (slot, coverage) => ({ at: start + slot * 60000, coverage });
+const direct = { source: 'direct', receiptAgeMs: 47, matchesTile: true };
+function fixture() {
+  const pair = new PairStudy();
+  const health = new BatteryHealth();
+  const feed = new DualCtSinglePhaseFeed();
+  const micro = new MicroGenerationCoverage();
+  const devices = {
+    stream_5000_system: [{ getBatteryReliability: () => ({ ...health.snapshot(), ...pair.snapshot() }) }],
+    stream_micro: [{
+      getData: () => ({ sn: 'PRIVATE_MICRO' }), generationStatus: () => 'partial',
+      getMicroCoverage: () => micro.snapshot(false, 0),
+    }],
+    smartmeter_dual_ct_energy: [{ getDualCtEnergyDiagnostics: () => ({
+      mode: 'single_phase', active: true, availability: true, numericPower: true,
+      publication: direct, linkedPowerStatus: 'direct_ct1_active', powerCoverage: feed.powerCoverage(),
+      feed: feed.snapshot(start + 5000), lastPowerGap: feed.lastPowerGap(start + 5000),
+      linkedRelay: { monitor: { cache: 'same_meter', cacheAgeSec: 2 } },
+    }) }],
+  };
+  const report = () => createSupportSnapshot({
+    manifest: { version: '2.17.1' }, settings: { get: () => false },
+    drivers: { getDriver: id => ({ getDevices: () => devices[id] || [] }) },
+  });
+  return { pair, health, feed, micro, report, sample: slot => at(slot, capture(report())) };
+}
+
+test('supplement uses existing support fields, sees a recovery between minute checks and ignores unrelated fields', () => {
+  const { pair, health, feed, micro, sample, report } = fixture();
+  feed.observeTile(start, true, true, direct);
+  health.update(start, true, true);
+  const first = sample(0);
+  feed.observeTile(start + 1000, false, false);
+  feed.recordPowerGap('sample_expired', start + 1000);
+  feed.observeTile(start + 2000, true, true, { source: 'relay', matchesTile: true });
+  feed.observeTile(start + 3000, true, true, direct);
+  feed.outcome('anchor', start + 3000);
+  health.update(start + 10000, false, false, 'timeout');
+  health.update(start + 20000, true, true);
+  micro.invalid();
+  for (let i = 0; i < 6; i++) {
+    const t = start + 10000 * i;
+    pair.observe(comparePower({ at: t, value: 1823 }, { at: t + 1100, value: 973 }, t + 1100));
+  }
+  const support = report();
+  support.dualCtEnergyRecovery[0].publication.device = 'PRIVATE_SERIAL';
+  support.developerDelivery[0].coverage.sn = 'PRIVATE_INVERTER';
+  support.drivers.find(d => d.id === 'stream_5000_system').batteryReliability[0].user = 'PRIVATE';
+  const point = capture(support);
+  assert.equal(point.condition, 'direct');
+  assert.deepEqual(point.publication, direct);
+  assert.equal(point.lastAcceptedSec, 2);
+  assert.equal(point.relayCache, 'same_meter');
+  assert.deepEqual(point.lastGap, { reason: 'sample_expired', ageSec: 4 });
+  const result = coverageReport(start, [first, at(1, point)]);
+  assert.equal(result.groups.ct.counts.interruptions, 1);
+  assert.equal(result.groups.ct.counts.recoveries, 1);
+  assert.equal(result.groups.ct.counts.relay, 1);
+  assert.equal(result.groups.micro.counts.invalidReports, 1);
+  const battery = result.groups.battery;
+  assert.equal(battery.counts.difference500At1To2s, 6);
+  assert.equal(battery.counts.difference500WithoutStep, 5);
+  assert.equal(battery.sessionMax.longestDifference500Run, 6);
+  assert.equal(battery.counts.timeoutFailures, 1);
+  assert.equal(battery.counts.socReturns, 1);
+  assert.doesNotMatch(JSON.stringify([point, result]), /PRIVATE|1823|973/);
+});
+
+test('missing, mixed, multiple or incompatible devices cannot silently supply comparison data', () => {
+  const { report } = fixture();
+  for (const mutate of [
+    s => { s.appVersion = '2.16.2'; },
+    s => { s.dualCtEnergyRecovery[0].mode = 'three_phase_community'; },
+    s => s.developerDelivery.push(s.developerDelivery[0]),
+    s => s.dualCtEnergyRecovery.push(s.dualCtEnergyRecovery[0]),
+    s => { s.drivers.find(d => d.id === 'stream_5000_system').pairedCount = 2; },
+    s => { s.developerDelivery = []; },
+  ]) {
+    const s = report();
+    mutate(s);
+    assert.throws(() => capture(s));
+  }
+});
+
+test('never bridge a skipped slot, backwards statistic or omitted group', () => {
+  const { sample } = fixture();
+  const rows = [0, 1, 3, 4, 5].map(sample);
+  rows[1].coverage.ct.direct = 25;
+  rows[2].coverage.ct.direct = 30;
+  rows[2].coverage.micro = null;
+  rows[3].coverage.battery.paired++; // Partition totals no longer reconcile.
+  const r = coverageReport(start, rows);
+  assert.equal(r.groups.ct.resets, 1);
+  assert.equal(r.groups.ct.counts.direct, 25);
+  assert.equal(r.groups.ct.compared, 2);
+  assert.equal(r.groups.micro.missing, 1);
+  assert.equal(r.groups.micro.compared, 2);
+  assert.equal(r.groups.battery.missing, 1);
+  assert.equal(r.groups.battery.compared, 1);
+  assert.equal(r.missedThroughLatest, 1);
+  assert.equal(r.observations, 5);
+  assert.equal(r.elapsedMinutes, 5);
+});
+
+test('48 hours have 2881 observations and 2880 intervals without granting hardware acceptance', () => {
+  const { sample } = fixture();
+  const first = sample(0);
+  const samples = Array.from({ length: 2881 }, (_, slot) => at(slot, first.coverage));
+  const result = coverageReport(start, samples);
+  assert.equal(result.observations, 2881);
+  assert.equal(result.plannedObservations, 2881);
+  assert.equal(result.groups.battery.compared, 2880);
+  assert.equal(result.elapsedMinutes, 2880);
+  assert.equal(result.plannedMinutes, 2880);
+  assert.equal(result.missedThroughLatest, 0);
+  assert.equal(result.pass, undefined);
+  for (const bad of [[], [sample(1)], [first, first], [first, sample(2881)], [first, sample(2), sample(1)],
+    [first, at(1, { ...first.coverage, version: '2.17.0' })]]) {
+    assert.throws(() => coverageReport(start, bad));
+  }
+});
+
+test('invalid or unqualified tile evidence stays unverified across both support projections', () => {
+  const { report } = fixture();
+  const row = report().dualCtEnergyRecovery[0];
+  for (const publication of [null, { ...direct, matchesTile: false }, { ...direct, source: 'PRIVATE' },
+    { ...direct, source: 'net_only' }, { ...direct, source: 'relay' }]) {
+    const projected = dualCtEnergyRecoverySnapshot({ ...row, publication, powerCoverage: { ...row.powerCoverage, direct: -1 } });
+    assert.equal(projected.condition, 'unverified');
+    assert.equal(dualCtEnergyRecoverySnapshot(projected).condition, 'unverified');
+    assert.equal(projected.powerCoverage, undefined);
+    assert.doesNotMatch(JSON.stringify(projected), /PRIVATE/);
+  }
+  const three = dualCtEnergyRecoverySnapshot({ ...row, mode: 'three_phase_community' });
+  assert.equal(three.publication, undefined);
+  assert.equal(three.powerCoverage, undefined);
+});
+
+test('absent optional statistics leave a visible hole without losing the other groups', () => {
+  const { report, sample } = fixture();
+  const support = report();
+  const battery = support.drivers.find(d => d.id === 'stream_5000_system');
+  battery.batteryReliability = []; // Local session interrupted.
+  delete support.developerDelivery[0].coverage;
+  const middle = capture(support);
+  assert.equal(middle.battery, null);
+  assert.equal(middle.micro, null);
+  const r = coverageReport(start, [sample(0), at(1, middle), sample(2)]);
+  assert.equal(r.incompleteEvidence, 1);
+  assert.equal(r.groups.micro.missing, 1);
+  assert.equal(r.groups.battery.compared, 0);
+  assert.equal(r.groups.ct.compared, 2);
+  battery.batteryReliability = [{ deviceIndex: 0 }, { deviceIndex: 1 }];
+  assert.throws(() => capture(support));
+});
+
+test('unknown tile state or a clock reversal cannot invent a Dual CT recovery', () => {
+  const feed = new DualCtSinglePhaseFeed();
+  feed.observeTile(start, true, true, direct);
+  feed.observeTile(start + 1000, undefined, undefined);
+  feed.observeTile(start + 2000, true, true, direct);
+  feed.observeTile(start + 2000, false, false);
+  assert.equal(feed.powerCoverage().unknown, 1);
+  assert.equal(feed.powerCoverage().interruptions, 0);
+  assert.equal(feed.powerCoverage().recoveries, 0);
+  feed.observeTile(start + 3000, true, false);
+  feed.observeTile(start - 1000, true, true, direct);
+  assert.equal(feed.powerCoverage().interruptions, 1);
+  assert.equal(feed.powerCoverage().recoveries, 0);
+});

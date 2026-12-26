@@ -617,6 +617,8 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
           // Keep the latest affected tick after recovery. Observe only the actual
           // display decision, never infer relay authority from battery freshness.
           if (!community && active) {
+            const observed = this.tileEvidence();
+            this.singlePhaseFeed.observeTile(Date.now(), observed.availability, observed.numericPower, observed.publication);
             if (status === 'waiting_for_fresh_power') this.singlePhaseFeed.recordPowerGap(this.linkedReadStatus, Date.now());
             else if (status === 'linked_display_write_failed') this.singlePhaseFeed.recordPowerGap('display_write_failed', Date.now());
             else if (status === 'linked_grid_display' && adapter.hasPublishedNetOnly(Date.now())) {
@@ -745,9 +747,11 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
 
   private tileEvidence() {
     try {
+      const power = this.getCapabilityValue('measure_power');
       return {
         availability: this.getAvailable(),
-        numericPower: Number.isFinite(this.getCapabilityValue('measure_power')),
+        numericPower: Number.isFinite(power),
+        publication: this.adapter?.powerPublication(Date.now(), power),
       };
     } catch {
       return {}; // Keep transport evidence during capability initialization.
@@ -761,6 +765,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       ...(singlePhase ? {
         ...this.tileEvidence(),
         feed: this.singlePhaseFeed.snapshot(),
+        powerCoverage: this.singlePhaseFeed.powerCoverage(),
         lastPowerGap: this.singlePhaseFeed.lastPowerGap(),
         linkedPowerStatus: this.linkedPowerStatus(),
         linkedRelay: this.linkedRelayDiagnostics(),
