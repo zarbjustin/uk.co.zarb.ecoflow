@@ -22,6 +22,11 @@ export class MicroGenerationCoverage {
     confirmedEchoIntervals: 0,
     intervals: 0,
     coveredMs: 0,
+    energyAdvances: 0,
+    wholeWhAdvances: 0,
+    projectionAttempts: 0,
+    projectionConfirmed: 0,
+    projectionUnconfirmed: 0,
     projectionFailures: 0,
   };
 
@@ -33,6 +38,21 @@ export class MicroGenerationCoverage {
   invalid() {
     this.counts.invalidReports++;
     this.interrupt();
+  }
+
+  // Count progress, never export household totals. A restored floor is not new generation.
+  integrated(beforeWh: number, afterWh: number) {
+    if (afterWh <= beforeWh) return;
+    this.counts.energyAdvances++;
+    if (Math.floor(afterWh) > Math.floor(beforeWh)) this.counts.wholeWhAdvances++;
+  }
+
+  projectionAttempt() {
+    this.counts.projectionAttempts++;
+  }
+
+  projectionReadback(matches: boolean) {
+    this.counts[matches ? 'projectionConfirmed' : 'projectionUnconfirmed']++;
   }
 
   projectionFailure() {

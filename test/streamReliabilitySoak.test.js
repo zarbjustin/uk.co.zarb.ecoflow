@@ -31,7 +31,7 @@ function fixture() {
     }) }],
   };
   const report = () => createSupportSnapshot({
-    manifest: { version: '2.17.1' }, settings: { get: () => false },
+    manifest: { version: '2.17.2' }, settings: { get: () => false },
     drivers: { getDriver: id => ({ getDevices: () => devices[id] || [] }) },
   });
   return { pair, health, feed, micro, report, sample: slot => at(slot, capture(report())) };
@@ -82,6 +82,7 @@ test('missing, mixed, multiple or incompatible devices cannot silently supply co
   const { report } = fixture();
   for (const mutate of [
     s => { s.appVersion = '2.16.2'; },
+    s => { s.appVersion = '2.17.1'; },
     s => { s.dualCtEnergyRecovery[0].mode = 'three_phase_community'; },
     s => s.developerDelivery.push(s.developerDelivery[0]),
     s => s.dualCtEnergyRecovery.push(s.dualCtEnergyRecovery[0]),
@@ -179,4 +180,69 @@ test('unknown tile state or a clock reversal cannot invent a Dual CT recovery', 
   feed.observeTile(start - 1000, true, true, direct);
   assert.equal(feed.powerCoverage().interruptions, 1);
   assert.equal(feed.powerCoverage().recoveries, 0);
+});
+
+test('Dual CT counts a gap once at onset without assigning a later reason to earlier ticks', () => {
+  const { feed, sample } = fixture();
+  const base = sample(0);
+  const net = { source: 'net_only', matchesTile: false };
+  feed.observeTile(start, true, true, direct);
+  feed.observeTile(start + 1000, true, false, net);
+  feed.observeTile(start + 2000, false, false, undefined, 'sample_expired');
+  feed.observeTile(start + 3000, true, true, direct);
+  feed.observeTile(start + 4000, false, false, undefined, 'sample_expired');
+  feed.observeTile(start + 5000, true, true, direct);
+  feed.observeTile(start + 6000, true, true, undefined, 'PRIVATE');
+  feed.observeTile(start + 7000, true, true, direct);
+  const end = sample(1);
+  const { counts } = coverageReport(start, [base, end]).groups.ct;
+  assert.equal(counts.interruptions, 3);
+  assert.equal(counts.recoveries, 3);
+  assert.equal(counts.netOnlyStarts, 1);
+  assert.equal(counts.expiredStarts, 1);
+  assert.equal(counts.otherStarts, 1);
+  assert.doesNotMatch(JSON.stringify(end), /PRIVATE/);
+});
+
+test('supplement flags impossible generation, gap and comparison statistics without bridging them', () => {
+  const { sample } = fixture();
+  const invalid = sample(1);
+  invalid.coverage.micro.energyAdvances = 1;
+  invalid.coverage.ct.netOnlyStarts = 1;
+  invalid.coverage.battery.difference500NextUnder100 = 1;
+  const report = coverageReport(start, [sample(0), invalid, sample(2)]);
+  assert.equal(report.incompleteEvidence, 1);
+  for (const group of Object.values(report.groups)) {
+    assert.equal(group.compared, 0);
+    assert.equal(group.missing, 1);
+  }
+});
+
+test('the daylight comparison flags a flat external counter without equating SDK acknowledgement with growth', () => {
+  const { sample } = fixture();
+  const rows = [0, 1, 2].map(sample);
+  for (const [i, row] of rows.entries()) Object.assign(row.coverage.micro, {
+    positiveReports: i + 1, intervals: i, energyAdvances: i, wholeWhAdvances: i, coveredMs: i * 60000,
+    projectionAttempts: i, projectionConfirmed: i,
+  });
+  const status = () => coverageReport(start, rows).microCounter;
+  assert.equal(status(), 'unobserved');
+  for (const row of rows) row.microKWh = 12.345678;
+  assert.equal(status(), 'flat_with_progress');
+  assert.doesNotMatch(JSON.stringify(coverageReport(start, rows)), /12\.345678/);
+  assert.equal(coverageReport(start, rows.slice(0, 2)).microCounter, 'flat');
+  rows[2].microKWh += 0.001;
+  assert.equal(status(), 'advanced');
+  rows[1].microKWh = 0;
+  assert.equal(status(), 'decrease');
+  rows[1].microKWh = null;
+  assert.equal(status(), 'incomplete');
+  rows[1].microKWh = rows[0].microKWh;
+  rows[1].coverage.micro.readOnly = true;
+  assert.equal(status(), 'protected');
+  rows[1].coverage.micro.readOnly = false;
+  rows[2].microKWh = rows[0].microKWh;
+  assert.equal(coverageReport(start, [rows[0], rows[2]]).microCounter, 'incomplete');
+  rows[2].coverage.micro = rows[0].coverage.micro;
+  assert.equal(status(), 'incomplete');
 });

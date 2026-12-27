@@ -618,7 +618,8 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
           // display decision, never infer relay authority from battery freshness.
           if (!community && active) {
             const observed = this.tileEvidence();
-            this.singlePhaseFeed.observeTile(Date.now(), observed.availability, observed.numericPower, observed.publication);
+            this.singlePhaseFeed.observeTile(Date.now(), observed.availability, observed.numericPower, observed.publication,
+              status === 'waiting_for_fresh_power' ? this.linkedReadStatus : undefined);
             if (status === 'waiting_for_fresh_power') this.singlePhaseFeed.recordPowerGap(this.linkedReadStatus, Date.now());
             else if (status === 'linked_display_write_failed') this.singlePhaseFeed.recordPowerGap('display_write_failed', Date.now());
             else if (status === 'linked_grid_display' && adapter.hasPublishedNetOnly(Date.now())) {

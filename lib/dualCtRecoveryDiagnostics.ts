@@ -22,7 +22,17 @@ function safeRejection(value: unknown): string | null {
 }
 
 const emptyCoverage = () => ({
-  direct: 0, relay: 0, no_watts: 0, unavailable: 0, unverified: 0, unknown: 0, interruptions: 0, recoveries: 0,
+  direct: 0,
+  relay: 0,
+  no_watts: 0,
+  unavailable: 0,
+  unverified: 0,
+  unknown: 0,
+  interruptions: 0,
+  recoveries: 0,
+  netOnlyStarts: 0,
+  expiredStarts: 0,
+  otherStarts: 0,
 });
 
 function powerCoverageSnapshot(raw: any) {
@@ -60,7 +70,8 @@ export class DualCtSinglePhaseFeed {
 
   // Count completed local refreshes. Support reads and duplicate callbacks
   // cannot extend a gap or turn an observation count into a duration.
-  observeTile(at: number, available: unknown, numeric: unknown, published?: { source: string; matchesTile: boolean }) {
+  observeTile(at: number, available: unknown, numeric: unknown, published?: { source: string; matchesTile: boolean },
+    waitingReason?: string) {
     if (at === this.lastTick) return;
     if (at < this.lastTick) this.healthy = undefined;
     this.lastTick = at;
@@ -74,7 +85,14 @@ export class DualCtSinglePhaseFeed {
       return;
     }
     const ok = kind === 'direct' || kind === 'relay';
-    if (this.healthy === true && !ok) this.ticks.interruptions++;
+    if (this.healthy === true && !ok) {
+      // The last reason can change several times within one interruption.
+      // Count the first observable condition only, without retaining input text.
+      this.ticks.interruptions++;
+      if (kind === 'no_watts' && published?.source === 'net_only') this.ticks.netOnlyStarts++;
+      else if (waitingReason === 'sample_expired') this.ticks.expiredStarts++;
+      else this.ticks.otherStarts++;
+    }
     if (this.healthy === false && ok) this.ticks.recoveries++;
     this.healthy = ok;
   }

@@ -4,7 +4,7 @@ import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
 import { linkedComparison, selectedSolar } from './stream5000Comparison';
 import {
-  GroupCheck, LocalPollPlan, readControlState, readLocalHealth, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
+  GroupCheck, LocalPollPlan, readControlState, readDeadline, readLocalHealth, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
 } from './stream5000LocalComparison';
 import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
@@ -65,18 +65,29 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
   if (signal.aborted) throw Error('unavailable');
   const abort = new AbortController();
   const cancel = () => abort.abort();
-  const timeout = homey.setTimeout(cancel, 8000);
+  // A busy event loop can deliver a network promise before its overdue
+  // timeout callback. Check the original group deadline between all legs.
+  const limitMs = 8000;
+  const expired = readDeadline(limitMs);
+  const checkDeadline = () => {
+    if (expired()) cancel();
+    if (abort.signal.aborted) throw Error('unavailable');
+  };
+  const timeout = homey.setTimeout(cancel, limitMs);
   signal.addEventListener('abort', cancel, { once: true });
   try {
     const inspectMember = () => withLocalBattery(homey, device, '',
       (address, sn, port) => readLocalMonitor(address, sn, abort.signal, undefined, port, true));
     const first = main === device ? null : await inspectMember();
+    checkDeadline();
     const result = await withLocalBattery(homey, main, host,
       (address, sn, port) => read(address, sn, abort.signal, port, (key) => !first || first.groupKey === key));
-    if (first && (first.groupKey !== result.groupKey || (await inspectMember()).groupKey !== first.groupKey)) {
-      throw Error('scope');
+    if (first && first.groupKey !== result.groupKey) throw Error('scope');
+    checkDeadline();
+    if (first) {
+      if ((await inspectMember()).groupKey !== first.groupKey) throw Error('scope');
+      checkDeadline();
     }
-    if (abort.signal.aborted) throw Error('unavailable');
     return result;
   } catch (error) {
     // Keep cancellation and identity failures distinct from the shared deadline.

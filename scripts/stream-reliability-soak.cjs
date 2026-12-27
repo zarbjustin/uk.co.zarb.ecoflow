@@ -7,7 +7,7 @@ const { PairStudy, BatteryHealth, reliabilitySummary } = require('../.homeybuild
 const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
 
-const VERSION = '2.17.1';
+const VERSION = '2.17.2';
 const MINUTES = 48 * 60;
 const templates = {
   battery: { ...new PairStudy().snapshot(), ...new BatteryHealth().snapshot() },
@@ -51,14 +51,50 @@ function capture(support) {
 function coherent(group, row) {
   if (!row || !Object.entries(templates[group]).every(([key, example]) =>
     typeof example === 'boolean' ? typeof row[key] === 'boolean' : valid(row[key]))) return false;
-  if (group === 'micro') return row.confirmedEchoIntervals <= row.intervals;
-  if (group !== 'battery') return true;
+  if (group === 'micro') {
+    const settled = row.projectionConfirmed + row.projectionUnconfirmed + row.projectionFailures;
+    return row.confirmedEchoIntervals <= row.intervals && row.wholeWhAdvances <= row.energyAdvances
+      && row.energyAdvances <= row.intervals && row.energyAdvances <= row.positiveReports
+      && row.projectionAttempts >= settled && row.projectionAttempts - settled <= 1;
+  }
+  if (group === 'ct') return row.interruptions === row.netOnlyStarts + row.expiredStarts + row.otherStarts;
+  const reviewed = row.difference500NextUnder100 + row.difference500Next100To499
+    + row.difference500Next500 + row.difference500Interrupted;
+  if (row.difference500 < reviewed || row.difference500 - reviewed > 1) return false;
   return row.paired === row.pairedUnder1s + row.paired1To2s + row.paired2To5s
     && row.paired === row.same + row.oneIdle + row.lowOpposite + row.opposite
     && row.difference500 <= row.difference100 && row.difference100 <= row.paired
     && row.difference500 === row.difference500Under1s + row.difference500At1To2s + row.difference500At2To5s
     && row.difference500 === row.difference500LocalLater + row.difference500CloudLater + row.difference500Simultaneous
     && row.difference500 === row.difference500AfterStep + row.difference500WithoutStep + row.difference500Unanchored;
+}
+
+// The calling monitor can associate its existing, independently read
+// microinverter capability with each support sample. No array position,
+// Home Battery or whole-system Solar reading can stand in for this device.
+function microCounterStatus(samples, group, protectedChecks) {
+  if (samples.every(row => row.microKWh === undefined)) return 'unobserved';
+  let previous;
+  let advanced = false;
+  let missing = false;
+  for (const { microKWh: value } of samples) {
+    if (!Number.isFinite(value) || value < 0) {
+      missing = true;
+      previous = undefined;
+      continue;
+    }
+    if (previous !== undefined && value < previous) return 'decrease';
+    if (previous !== undefined && value > previous) advanced = true;
+    previous = value;
+  }
+  if (missing || group.missing || group.resets || samples.length < 2 || group.compared !== samples.length - 1) {
+    return 'incomplete';
+  }
+  if (protectedChecks) return 'protected';
+  if (advanced) return 'advanced';
+  // A single crossing can still display the same whole Wh after rounding.
+  // This flag prompts a same-window comparison, never an automatic correction.
+  return group.counts.wholeWhAdvances >= 2 ? 'flat_with_progress' : 'flat';
 }
 
 // Never combine minute comparisons with the app's independently received pairs.
@@ -111,6 +147,7 @@ function coverageReport(start, samples) {
     observations: samples.length, plannedObservations: MINUTES + 1,
     elapsedMinutes: lastSlot, plannedMinutes: MINUTES, missedThroughLatest: lastSlot + 1 - samples.length,
     readOnlyChecks, incompleteEvidence, groups,
+    microCounter: microCounterStatus(samples, groups.micro, readOnlyChecks),
   };
 }
 

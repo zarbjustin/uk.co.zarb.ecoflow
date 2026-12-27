@@ -1,4 +1,9 @@
 {
+  "2.17.2": {
+    "en": "Improved Dual CT recovery and filtering of late Modbus readings. Added checks for microinverter energy totals and differences between local and cloud power readings.",
+    "nl": "Verbeterd herstel van de Dual CT en betere filtering van late Modbus-metingen. Extra controles voor de energieteller van de micro-omvormer en verschillen tussen lokale en cloudmetingen van het vermogen.",
+    "de": "Verbesserte Wiederherstellung beim Dual CT und Filterung verspäteter Modbus-Messwerte. Zusätzliche Prüfungen für den Energiezähler des Mikro-Wechselrichters und Unterschiede zwischen lokalen und Cloud-Leistungswerten."
+  },
   "2.17.1": {
     "en": "Improved microinverter energy counting when solar inputs report separately. Diagnostics now show brief Dual CT interruptions and help explain differences between local and cloud battery readings.",
     "nl": "Verbeterde energietelling voor de micro-omvormer als de zonne-ingangen apart rapporteren. Diagnostiek toont korte Dual CT-onderbrekingen en helpt verschillen tussen lokale batterijmetingen en cloudgegevens te verklaren.",

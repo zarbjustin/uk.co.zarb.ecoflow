@@ -299,3 +299,16 @@ test('a corrupted power or energy response after a valid identity cannot produce
     assert.ok(h.requests.every(req=>req[7]===3));
   }
 });
+
+test('a late socket event cannot bypass the explicit comparison deadline when timers are queued', async t => {
+  let time = 100000;
+  t.mock.method(Date, 'now', () => time);
+  for (const stage of [1, 2]) {
+    const h = await exchange(t, (socket, frame, n) => {
+      if (n === stage) time += 4000;
+      socket.write(frame);
+    });
+    await assert.rejects(h.run(), /timeout/);
+    assert.equal(h.requests.length, stage);
+  }
+});

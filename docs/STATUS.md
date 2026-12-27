@@ -1,5 +1,12 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 27 December 2026 — Sprints 137–140 · 2.17.2 local candidate
+
+- Separate uncommitted worktree on `candidate/stream-2172-reliability`, based on `d68439a6097823293684c3833dd6f7808788ff3e`. Use `git worktree list` and read `docs/STREAM_2172_RELIABILITY_REVIEW.md` there. Runtime source fingerprint `2fce52ddae6025028fbf4d77c6ddc21464a5e84b75562ef666b6c6c094af2e69`.
+- Microinverter accounting checks source ownership and distinguishes calculated increases from SDK readbacks. Fixed a Dual CT offline pulse across an overlapping same-host relay renewal and closed a Modbus deadline race. New diagnostics group interruptions and the next independent power comparison. The 2.17.2 offline supplement can flag a flat microinverter tile when the app records progress.
+- 2,687 tests passed, including 18 new tests. Lint had five existing warnings and no errors. Release consistency, dependency audit, Homey verified validation, notice and compiled read-only Modbus checks passed. Three additional synthetic daylight replays passed.
+- Keep the 2.17.1 observation and its scripts separate through 28 December at 21:32:52 GMT. Review the startup visibility gap separately. The flat external microinverter counter and the physical causes of interruptions are unresolved. No exact-commit CI, installation, publication, battery changes or hardware acceptance for 2.17.2.
+
 ## 26 December 2026 — 2.17.1 local candidate for review
 
 - Sprints 131–136 are in the separate, uncommitted worktree on `candidate/stream-2171-coverage`, based on 2.17.0 at `1923eb62bb7dc4d0b50bd0fda3250138819294c2`. Use `git worktree list` to locate it. See `docs/STREAM_2171_COVERAGE_REVIEW.md` there. The prior 2.17.0 package and the active 2.16.2 observation are separate.

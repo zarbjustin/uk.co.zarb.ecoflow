@@ -147,10 +147,15 @@ export class DualCtGridEnergyDeviceAdapter {
       || view.projectionNow < previous.at || view.projectionNow >= previous.until) {
       // Withdraw the outgoing watts and Flow observation immediately. Avoid
       // an offline/online pair only for a ready, qualified same-meter swap.
+      // A delayed tick can also cross the outgoing deadline while a newer
+      // labelled reading from the very same host already covers the boundary.
+      const renewal = previous.relayQualified && previous.host !== null && view.host === previous.host
+        && view.relayQualified && previous.receivedAt !== null && view.powerReceivedAt !== null
+        && view.powerReceivedAt > previous.receivedAt;
       const swap = newRefresh && !this.refreshPending && view.projectionNow >= previous.at
         && view.powerReceivedAt !== null && view.powerReceivedAt <= previous.until
         && view.standardPower !== null && ((previous.host === null && view.relayQualified)
-          || (previous.relayQualified && view.host === null));
+          || (previous.relayQualified && view.host === null) || renewal);
       if (swap && view.powerFreshUntil !== null) {
         this.handover = { host: view.host, at: view.projectionNow, until: Math.min(view.projectionNow + 1000, view.powerFreshUntil) };
       }

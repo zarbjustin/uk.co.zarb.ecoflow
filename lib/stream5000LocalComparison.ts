@@ -48,6 +48,17 @@ export type GroupCheck = (groupKey: string) => boolean;
 type OpeningCheck = (roleReply: Response, groupReply: Response) => 'scope' | 'unavailable' | undefined;
 type Result = { replies: Response[]; stopped?: Stop; split?: boolean };
 
+// The event loop may dispatch a queued socket event before the timeout callback.
+// Check both clocks so a suspended process or wall clock adjustment cannot revive it.
+export function readDeadline(limitMs: number) {
+  const wall = Date.now();
+  const mono = performance.now();
+  return () => {
+    const elapsed = Date.now() - wall;
+    return elapsed < 0 || elapsed >= limitMs || performance.now() - mono >= limitMs;
+  };
+}
+
 /** Only the fixed plans in this module can reach the wire. D1 is always first. */
 async function readPaired(host: unknown, expectedSerial: string, connect: Connect, port: number,
   requested: readonly Read[], diagnostic: boolean, signal?: AbortSignal,
@@ -56,6 +67,8 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !privateAddress(host) || typeof expectedSerial !== 'string'
     || !/^[A-Z0-9]{8,16}$/.test(expectedSerial) || !isSupportedStream5000Sn(expectedSerial)) throw Error('invalid');
   return new Promise((resolve, reject) => {
+    const limitMs = diagnostic ? 8000 : 4000;
+    const expired = readDeadline(limitMs);
     const socket = connect({ host, port });
     const plan = [...requested];
     const replies: Response[] = [];
@@ -77,9 +90,12 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
     };
     cancel = () => finish('unavailable');
     signal?.addEventListener('abort', cancel, { once: true });
-    deadline = setTimeout(() => finish('timeout'), diagnostic ? 8000 : 4000);
+    deadline = setTimeout(() => finish('timeout'), limitMs);
     const request = () => {
       if (done) return;
+      if (expired()) {
+        finish('timeout'); return;
+      }
       const block = step === 0 ? reads[0] : plan[step - 1];
       const frame = Buffer.from([0, step + 1, 0, 0, 0, 6, unit, 3, 0, 0, 0, block.words]);
       frame.writeUInt16BE(addressBase + block.offset, 8);
@@ -90,6 +106,9 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
     socket.once('close', () => finish('unavailable'));
     socket.on('data', (chunk: Buffer) => {
       if (done) return;
+      if (expired()) {
+        finish('timeout'); return;
+      }
       const block: Read = step === 0 ? reads[0] : plan[step - 1];
       const bytes = block.words * 2;
       if (buffer.length + chunk.length > bytes + 9) {

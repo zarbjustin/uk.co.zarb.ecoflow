@@ -126,10 +126,15 @@ export class PairStudy {
     difference500AfterStep: 0,
     difference500WithoutStep: 0,
     difference500Unanchored: 0,
+    difference500NextUnder100: 0,
+    difference500Next100To499: 0,
+    difference500Next500: 0,
+    difference500Interrupted: 0,
     longestDifference500Run: 0,
   };
 
   interrupt() {
+    if (this.differenceRun) this.counts.difference500Interrupted++;
     this.previous = undefined;
     this.differenceRun = 0;
     this.lowRun = 0;
@@ -158,8 +163,16 @@ export class PairStudy {
       this.counts.longestLowRun = Math.max(this.counts.longestLowRun, this.lowRun);
       if (sign < 0) this.counts.lowLocalDischarge += 1;
     }
-    if (Math.abs(pair.deltaW) >= 100) this.counts.difference100 += 1;
-    if (Math.abs(pair.deltaW) >= 500) {
+    // A later independent comparison can show convergence, never which
+    // instrument was correct. Leave the latest difference open until then.
+    const difference = Math.abs(pair.deltaW);
+    if (this.differenceRun) {
+      if (difference < 100) this.counts.difference500NextUnder100++;
+      else if (difference < 500) this.counts.difference500Next100To499++;
+      else this.counts.difference500Next500++;
+    }
+    if (difference >= 100) this.counts.difference100 += 1;
+    if (difference >= 500) {
       this.counts.difference500 += 1;
       // A step may coincide with skew. Neither source proves the measurement time.
       const { previous } = this;

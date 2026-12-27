@@ -838,3 +838,63 @@ test('renew a labelled relay before its final tick without offline flicker or ex
   assert.equal(h.available(),false);
   assert.deepEqual(h.saved(),before);
 });
+
+test('same-meter relay received before expiry survives a delayed tick without an offline pulse', async t => {
+  const { h, relay } = handoverHarness(t);
+  await h.adapter.start();
+  await h.sample(1000, 3600); await h.sample(2000, 3600);
+  h.now(7000); await h.adapter.refresh();
+  const saved = structuredClone(h.saved());
+  h.events.length = 0;
+  Object.assign(relay, { receivedAt: 10499, until: 15499, watts: 0, phaseOne: { meter: scope.device, power: 0 } });
+  h.now(10499);
+  assert.equal(h.adapter.needsLinkedRefresh(10499), false);
+  h.now(11501); await h.adapter.refresh(true);
+  assert.equal(h.events.some(e => e[0] === 'unavailable'), false);
+  assert.equal(h.caps.get('measure_power'), 0);
+  assert.equal(h.adapter.powerPublication(11501, 0).receiptAgeMs, 1002);
+  assert.throws(() => h.adapter.currentPower());
+  h.now(15499); await h.adapter.refresh(true);
+  assert.equal(h.available(), false);
+  assert.equal(h.caps.get('measure_power'), null);
+  assert.deepEqual(h.saved(), saved);
+});
+
+test('a relay gap, changed host or missing label still withdraws the old reading', async t => {
+  for (const change of [{ receivedAt: 11501 }, { host: 'OTHERHOST' }, { phaseOne: undefined }]) {
+    const { h, relay } = handoverHarness(t);
+    await h.adapter.start(); await h.sample(2000, 100);
+    h.now(7000); await h.adapter.refresh();
+    h.events.length = 0;
+    Object.assign(relay, { receivedAt: 10499, until: 15499, ...change });
+    h.now(11502); await h.adapter.refresh(true);
+    assert.ok(h.events.some(e => e[0] === 'unavailable'));
+    assert.throws(() => h.adapter.currentPower());
+  }
+});
+
+test('a same-host relay renewal cannot leave stale power available during a blocked SDK write', async t => {
+  const { h, relay } = handoverHarness(t);
+  await h.adapter.start();
+  await h.sample(2000, 100);
+  h.now(7000); await h.adapter.refresh();
+  const entered = deferred(), release = deferred(), write = h.port.setCapabilityValue;
+  h.port.setCapabilityValue = async (id, value) => {
+    if (id === 'dual_ct_linked_grid_power' && value === 150) { entered.resolve(); await release.promise; }
+    return write(id, value);
+  };
+  Object.assign(relay, { receivedAt: 10200, until: 15200, watts: 150, phaseOne: { meter: scope.device, power: 150 } });
+  h.now(11501);
+  const pending = h.adapter.refresh(true);
+  try {
+    await entered.promise;
+    assert.equal(h.caps.get('measure_power'), null);
+    assert.throws(() => h.adapter.currentPower());
+    h.now(12501); h.adapter.refresh(true); await new Promise(setImmediate);
+    assert.equal(h.available(), false);
+    h.now(15200);
+  } finally { release.resolve(); await pending; }
+  assert.equal(h.available(), false);
+  assert.equal(h.caps.get('measure_power'), null);
+  assert.equal(h.caps.get('dual_ct_linked_grid_power'), null);
+});

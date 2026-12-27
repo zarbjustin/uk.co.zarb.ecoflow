@@ -85,7 +85,21 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   }
 
   getMicroCoverage() {
-    return this.coverage.snapshot(this.energyReadOnly, this.energyCheckpoint?.diagnostics().failures ?? 0);
+    return this.coverage.snapshot(!this.ownsCounter(), this.energyCheckpoint?.diagnostics().failures ?? 0);
+  }
+
+  // The same ownership boundary applies to live receipts, recovery and persistence.
+  // A later store replacement must not let this unit overwrite another source.
+  private ownsCounter(): boolean {
+    try {
+      if (this.energyReadOnly || !this.energySourceSn || sourceSn(this.getData().sn) !== this.energySourceSn) return false;
+      const state = this.getStoreValue('microEnergyState');
+      const mirror = this.getStoreValue('generatedWh');
+      return (state == null || (state.version === 1 && sourceSn(state.sourceSn) === this.energySourceSn))
+        && (mirror == null || typeof mirror !== 'object');
+    } catch {
+      return false; // Keep current power independent of an unreadable checkpoint.
+    }
   }
 
   private breakInterval() {
@@ -135,12 +149,15 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       const boundSource = this.energySourceSn;
       this.energyCheckpoint = new EnergyCheckpoint(this.homey, async () => {
         if (this.energyReadOnly || !this.energyKnown) return;
-        const current = this.getStoreValue('microEnergyState');
-        const mirror = this.getStoreValue('generatedWh');
-        if ((current != null && (current.version !== 1 || sourceSn(current.sourceSn) !== boundSource))
-          || (mirror != null && typeof mirror === 'object')) throw new Error('Microinverter checkpoint ownership changed; preserving unsupported state.');
+        const guard = () => {
+          if (this.energySourceSn !== boundSource || !this.ownsCounter()) {
+            throw new Error('Microinverter checkpoint ownership changed; preserving unsupported state.');
+          }
+        };
+        guard();
         const { generatedWh } = this;
         await this.setStoreValue('microEnergyState', { version: 1, sourceSn: boundSource, generatedWh });
+        guard();
         await this.setStoreValue('generatedWh', generatedWh);
       });
       await this.ensureCapabilities(StreamMicroDevice.LIVE_POWER_CAPS);
@@ -230,15 +247,20 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   }
 
   private accountComplete(receipt: QuotaSampleContext, pv1: number, pv2: number) {
-    if (!this.energyReadOnly) this.retainFloor(this.getCapabilityValue('meter_power'));
+    const writable = this.ownsCounter();
+    if (writable) this.retainFloor(this.getCapabilityValue('meter_power'));
     const elapsed = receipt.receivedAt - this.lastTs;
     const dt = this.lastTs > 0 && elapsed > 0 && elapsed <= STREAM_LIVE_TTL_MS ? elapsed : 0;
-    const ms = this.coverage.complete(receipt, this.lastTs, pv1, pv2, dt, this.energyReadOnly);
-    if (this.energyReadOnly) return;
+    const ms = this.coverage.complete(receipt, this.lastTs, pv1, pv2, dt, !writable);
+    if (!writable) {
+      this.lastTs = 0;
+      return;
+    }
     this.lastTs = receipt.receivedAt;
     const next = integratePositivePower(this.generatedWh, pv1 + pv2, ms);
     if (validTotal(next) && (!this.energyKnown || next !== this.generatedWh)) {
       this.energyKnown = true;
+      this.coverage.integrated(this.generatedWh, next);
       this.generatedWh = next;
       this.energyCheckpoint?.mark();
     }
@@ -247,12 +269,11 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   protected async expireLiveReadings(): Promise<void> {
     await super.expireLiveReadings();
     // A sleeping inverter may not send another PV report until morning.
-    if (this.isShuttingDown() || this.energyReadOnly
-      || sourceSn(this.getData().sn) !== this.energySourceSn) return;
-    const state = this.getStoreValue('microEnergyState');
-    const mirror = this.getStoreValue('generatedWh');
-    if ((state != null && (state.version !== 1 || sourceSn(state.sourceSn) !== this.energySourceSn))
-      || (mirror != null && typeof mirror === 'object')) return;
+    if (this.isShuttingDown()) return;
+    if (!this.ownsCounter()) {
+      if (this.lastTs) this.breakInterval();
+      return;
+    }
     const tile = this.getCapabilityValue('meter_power');
     this.retainFloor(tile);
     if (this.energyKnown && needsCounterRecovery(tile, this.generatedWh, true)) await this.projectEnergy();
@@ -275,16 +296,31 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   }
 
   private async projectEnergy(): Promise<void> {
+    if (!this.ownsCounter()) {
+      if (this.lastTs) this.breakInterval();
+      return;
+    }
     const projection = this.getCapabilityValue('meter_power');
     this.retainFloor(projection);
     const total = this.generatedWh / 1000;
     const next = validTotal(projection) ? Math.max(projection, total) : total;
-    if (projection !== next) {
-      await this.setCapabilityValue('meter_power', next).catch((e) => {
-        this.coverage.projectionFailure();
-        this.error('meter_power', e);
-      });
+    if (projection === next) return;
+    this.coverage.projectionAttempt();
+    try {
+      await this.setCapabilityValue('meter_power', next);
+    } catch (e) {
+      this.coverage.projectionFailure();
+      this.error('meter_power', e);
+      return;
     }
+    // An SDK acknowledgement alone cannot confirm the capability changed.
+    // Never re-integrate or force another write here. The existing maintenance
+    // tick rechecks any shortfall against the latest same-source floor.
+    let observed: unknown;
+    try {
+      observed = this.getCapabilityValue('meter_power');
+    } catch { /* Missing readback is separate from a rejected write. */ }
+    this.coverage.projectionReadback(observed === next || observed === Math.round(this.generatedWh) / 1000);
   }
 
   private async ensureCapabilities(caps: string[]): Promise<void> {

@@ -857,3 +857,58 @@ test('a linked read that reaches the group deadline is diagnosed separately and 
   await r.step();assert.equal(r.calls.length,2);
   assert.equal(session.snapshot().readings.systemBatteryW.value,0);
 });
+
+test('a delayed deadline callback cannot admit late Modbus data or start another member check', async t => {
+  const r = localRig(t);
+  r.homey.setTimeout = () => 1; // The event loop is busy when the network promise settles.
+  r.homey.clearTimeout = () => {};
+  const session = r.make(r.member);
+  r.handle = async () => { if (r.calls.length === 2) await r.step(8000); };
+  session.resume();
+  await r.step(0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(r.calls.length, 2, 'deadline expired before the final member check');
+  assert.equal(session.healthSnapshot().timeoutFailures, 1);
+  assert.equal(session.current('systemBatteryW'), false);
+  assert.equal(session.snapshot().readings.systemBatteryW, undefined);
+  r.handle = null;
+  await r.step(11999); assert.equal(r.calls.length, 2);
+  await r.step(1); assert.equal(r.calls.length, 5);
+  assert.equal(session.current('systemBatteryW'), true);
+});
+
+test('main-only Modbus values received at the group deadline cannot replace fresh fallback', async t => {
+  const r = localRig(t);
+  r.homey.setTimeout = () => 1;
+  r.homey.clearTimeout = () => {};
+  const session = r.make(r.main);
+  r.handle = async () => r.step(8000);
+  session.resume(); await r.step(0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(session.healthSnapshot().timeoutFailures, 1);
+  assert.equal(session.current('systemBatteryW'), false);
+});
+
+test('group deadline covers both member checks and accepts a complete bracket just inside the limit', async t => {
+  const r = localRig(t);
+  const session = r.make(r.member);
+  r.homey.setTimeout = () => 1;
+  r.homey.clearTimeout = () => {};
+  r.handle = async () => {
+    if (r.calls.length === 3) await r.step(7999);
+    if (r.calls.length === 6) await r.step(8000);
+    if (r.calls.length === 7) await r.step(8000);
+  };
+  const step = async ms => { await r.step(ms); await new Promise(resolve => setImmediate(resolve)); };
+  session.resume();
+  await step(0);
+  assert.equal(session.current('systemBatteryW'), true);
+  await step(2001);
+  assert.equal(r.calls.length, 6);
+  assert.equal(session.current('systemBatteryW'), false);
+  await step(12000);
+  assert.equal(r.calls.length, 7, 'late opening member check cannot start the main read');
+  assert.equal(session.healthSnapshot().timeoutFailures, 2);
+  assert.equal(session.healthSnapshot().powerLosses, 1);
+  assert.equal(session.healthSnapshot().powerReturns, 0);
+});

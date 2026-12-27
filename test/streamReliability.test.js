@@ -31,7 +31,8 @@ test('one-sided low readings and a large same-direction event stay distinct and 
     pairedUnder1s:49,paired1To2s:0,paired2To5s:0,
     difference500Under1s:1,difference500At1To2s:0,difference500At2To5s:0,
     difference500LocalLater:0,difference500CloudLater:1,difference500Simultaneous:0,
-    difference500AfterStep:1,difference500WithoutStep:0,difference500Unanchored:0,longestDifference500Run:1});
+    difference500AfterStep:1,difference500WithoutStep:0,difference500Unanchored:0,longestDifference500Run:1,
+    difference500NextUnder100:1,difference500Next100To499:0,difference500Next500:0,difference500Interrupted:0});
 });
 
 test('receipt reuse, a 20 s gap and an explicit interruption cannot extend a low-power run',()=>{
@@ -274,4 +275,27 @@ test('500 W comparisons distinguish a step from repeated differences and missing
   assert.equal(s.longestDifference500Run, 3);
   assert.equal(s.difference500, s.difference500Unanchored + s.difference500AfterStep + s.difference500WithoutStep);
   assert.doesNotMatch(JSON.stringify(s), /1100|1600|72000/);
+});
+
+test('large Modbus differences are reviewed only on the next independent timely pair', () => {
+  const study = new PairStudy();
+  const add = (time, difference) => study.observe(pair(time, 100, 100 + difference));
+  add(10000, 500);
+  add(10000, 0); // No new local reading.
+  add(20000, 500);
+  add(30000, 100);
+  add(40000, 500);
+  add(50000, 99);
+  add(60000, 501);
+  study.interrupt();
+  add(70000, 5);
+  add(80000, 500);
+  add(100000, 0); // Receipt lifetime elapsed.
+  add(110000, 500); // No next receipt yet.
+  const stats = study.snapshot();
+  assert.equal(stats.difference500, 6);
+  assert.equal(stats.difference500NextUnder100, 1);
+  assert.equal(stats.difference500Next100To499, 1);
+  assert.equal(stats.difference500Next500, 1);
+  assert.equal(stats.difference500Interrupted, 2);
 });

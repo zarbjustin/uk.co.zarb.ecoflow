@@ -1,5 +1,16 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 27 December 2026 — 2.17.2 review and validation
+
+Review `docs/STREAM_2172_RELIABILITY_REVIEW.md` in the separate
+`candidate/stream-2172-reliability` worktree. Finish the existing 2.17.1
+observation unchanged. Before any future approved installation, check
+exact-source CI, rollback compatibility and preservation. Validate the
+microinverter against its own daylight production, including a separate
+same-sample `microKWh` for the offline comparison. Check startup counters,
+Dual CT interruption categories, Modbus recovery and next-pair differences.
+Keep full release and physical control validation open.
+
 ## 26 December 2026 — Sprints 131–136 · 2.17.1 local review
 
 Review `docs/STREAM_2171_COVERAGE_REVIEW.md` in the uncommitted

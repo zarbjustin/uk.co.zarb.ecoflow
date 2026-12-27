@@ -695,3 +695,132 @@ test('a pending echo expires and never makes zero or stale generation look curre
   assert.equal(d.values.meter_power, 1);
   assert.equal(d.getMicroCoverage().coveredMs, 10000);
 });
+
+test('micro separates energy added, rejected writes and resolved writes without a matching tile', async t => {
+  const { d, send } = await linkedReports(t);
+  const write = d.setCapabilityValue.bind(d);
+  d.setCapabilityValue = async (cap, value) => {
+    if (cap !== 'meter_power') await write(cap, value);
+  };
+  await send(0, balancedPv);
+  await send(120000, balancedPv);
+  await d.energyCheckpoint.flush();
+  const before = d.getMicroCoverage();
+  assert.equal(d.store.microEnergyState.generatedWh, 1020);
+  assert.equal(d.values.meter_power, 1);
+  assert.equal(before.energyAdvances, 1);
+  assert.equal(before.wholeWhAdvances, 1);
+  assert.equal(before.projectionAttempts, 1);
+  assert.equal(before.projectionFailures, 0);
+  assert.equal(before.projectionUnconfirmed, 1);
+  assert.equal(before.projectionConfirmed, 0);
+  d.setCapabilityValue = write;
+  await d.expireLiveReadings();
+  await d.expireLiveReadings();
+  assert.equal(d.values.meter_power, 1.02);
+  assert.equal(d.getMicroCoverage().projectionAttempts, 2);
+  assert.equal(d.getMicroCoverage().projectionConfirmed, 1);
+  assert.equal(d.getMicroCoverage().energyAdvances, 1);
+});
+
+test('micro recognises whole Wh readback while retaining precision across low power and a restart', async t => {
+  const { d, send } = await linkedReports(t);
+  const write = d.setCapabilityValue.bind(d);
+  d.setCapabilityValue = (cap, value) => write(cap, cap === 'meter_power' ? Math.round(value * 1000) / 1000 : value);
+  const low = { powGetPv: 3, powGetPv2: 0 };
+  for (let i = 0; i <= 12; i++) await send(i * 120000, low);
+  await d.energyCheckpoint.flush();
+  assert.equal(d.getMicroCoverage().projectionUnconfirmed, 0);
+  assert.equal(d.getMicroCoverage().energyAdvances, 12);
+  assert.equal(d.getMicroCoverage().wholeWhAdvances, 1);
+  assert.equal(d.values.meter_power, 1.001);
+  assert.ok(Math.abs(d.store.generatedWh - 1001.2) < 1e-8);
+  await d.onUninit();
+  await d.onInit();
+  assert.equal(d.getMicroCoverage().energyAdvances, 0);
+  assert.ok(Math.abs(d.generatedWh - 1001.2) < 1e-8);
+});
+
+test('micro live packets respect a changed checkpoint owner and re-anchor after recovery', async t => {
+  const { d, send } = await linkedReports(t);
+  await send(0, balancedPv);
+  await d.energyCheckpoint.flush();
+  const saved = d.store.microEnergyState;
+  d.store.microEnergyState = { version: 1, sourceSn: 'OTHER', generatedWh: 1000 };
+  await send(60000, balancedPv);
+  assert.equal(d.values.meter_power, 1);
+  assert.equal(d.generatedWh, 1000);
+  assert.equal(d.values.measure_power, 600);
+  assert.equal(d.getMicroCoverage().readOnly, true);
+  d.store.microEnergyState = saved;
+  await send(120000, balancedPv);
+  assert.equal(d.values.meter_power, 1);
+  await send(180000, balancedPv);
+  assert.equal(d.values.meter_power, 1.01);
+  assert.equal(d.getMicroCoverage().readOnly, false);
+});
+
+test('micro never publishes against a checkpoint replaced while a live tile write is pending', async t => {
+  const { d, send } = await linkedReports(t);
+  await send(0, balancedPv);
+  await d.energyCheckpoint.flush();
+  const saved = d.store.microEnergyState;
+  const write = d.setCapabilityValue.bind(d);
+  d.setCapabilityValue = async (cap, value) => {
+    if (cap === 'measure_power') d.store.microEnergyState = { ...saved, version: 2 };
+    await write(cap, value);
+  };
+  try {
+    await send(60000, { powGetPv: 600, powGetPv2: 300 });
+    assert.equal(d.values.meter_power, 1);
+    assert.equal(d.store.microEnergyState.version, 2);
+    assert.equal(d.getMicroCoverage().readOnly, true);
+  } finally { d.store.microEnergyState = saved; }
+});
+
+test('unreadable checkpoint stops only counter work, and the next trusted reading is an anchor', async t => {
+  const { d, send } = await linkedReports(t);
+  await send(0, balancedPv);
+  const get = d.getStoreValue.bind(d);
+  try {
+    d.getStoreValue = () => { throw Error('temporary unavailability'); };
+    await send(60000, { powGetPv: 400, powGetPv2: 200 });
+    assert.equal(d.values['measure_power.pv1'], 400);
+    assert.equal(d.getMicroCoverage().readOnly, true);
+    assert.equal(d.values.meter_power, 1);
+  } finally { d.getStoreValue = get; }
+  await send(120000, balancedPv);
+  assert.equal(d.values.meter_power, 1);
+  await send(180000, balancedPv);
+  assert.equal(d.values.meter_power, 1.01);
+});
+
+test('a changed state during a checkpoint write prevents a conflicting legacy mirror write', async t => {
+  const { d, send } = await linkedReports(t);
+  await send(0, balancedPv);
+  await d.energyCheckpoint.flush();
+  await send(60000, balancedPv);
+  const save = d.setStoreValue.bind(d);
+  d.setStoreValue = async (key, value) => {
+    await save(key, value);
+    if (key === 'microEnergyState') d.store.microEnergyState = { sourceSn: 'OTHER', version: 1, generatedWh: 400 };
+  };
+  try {
+    await assert.rejects(d.energyCheckpoint.flush(), /ownership changed/);
+    assert.equal(d.store.generatedWh, 1000);
+    assert.equal(d.store.microEnergyState.generatedWh, 400);
+  } finally {
+    d.setStoreValue = save;
+    d.store.microEnergyState = { sourceSn: source, version: 1, generatedWh: 1010 };
+  }
+});
+
+test('a tiny accepted interval retains sub-Wh precision and never appears as a full Wh advance', async t => {
+  const { d, send } = await linkedReports(t);
+  await send(0, balancedPv);
+  await send(1000, balancedPv);
+  assert.ok(d.values.meter_power > 1 && d.values.meter_power < 1.001);
+  assert.equal(d.getMicroCoverage().energyAdvances, 1);
+  assert.equal(d.getMicroCoverage().wholeWhAdvances, 0);
+  assert.equal(d.getMicroCoverage().projectionConfirmed, 1);
+});
