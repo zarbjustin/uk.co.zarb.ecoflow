@@ -174,6 +174,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   private readonly commandStats = new Map<string, { frames: number; parsed: number; unparsed: number }>();
   private chargedWh = 0;
   private dischargedWh = 0;
+  private energyKnown = { chargedWh: false, dischargedWh: false };
   private energyReadOnly = false;
   private lastEnergySampleAt = 0;
   private energyCheckpoint?: EnergyCheckpoint;
@@ -379,9 +380,13 @@ export class Stream5000UnitDevice extends Homey.Device {
   private observePowerPair() {
     if (this.isStopped() || !this.homey.flow) return;
     const local = this.localPowerPoint();
-    const pair = local && this.powerPair(local);
+    const now = Date.now();
+    const cloud = this.cloudPowerPoint(now);
+    const pair = comparePower(local, cloud, now);
     if (pair) this.pairStudy.observe(pair);
-    else if (!local) this.pairStudy.interrupt();
+    // Staggered fresh receipts are normal. A lost or stale source breaks
+    // continuity even if the next pair arrives within one poll period.
+    else if (receiptDiagnostics(local, cloud, now).result !== 'timing') this.pairStudy.interrupt();
     const alert = this.directionAlert;
     if (!alert.update(local?.at, pair) || !pair) return;
     this.notify('disagreement', 'direction', comparisonTags(pair), () => {
@@ -654,7 +659,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     if (this.isEnergyAggregate()) {
       const charged = this.storedEnergyWh('chargedWh');
       const discharged = this.storedEnergyWh('dischargedWh');
-      this.energyReadOnly = charged === undefined || discharged === undefined;
+      this.energyReadOnly = charged === null || discharged === null;
+      this.energyKnown = { chargedWh: charged != null, dischargedWh: discharged != null };
       this.chargedWh = charged ?? 0;
       this.dischargedWh = discharged ?? 0;
       if (this.energyReadOnly) this.error('STREAM 5000 energy history requires reconciliation; preserving existing counters and stores.');
@@ -1521,16 +1527,19 @@ export class Stream5000UnitDevice extends Homey.Device {
     return entry.value;
   }
 
-  private storedEnergyWh(key: string): number | undefined {
+  // Null protects unsupported history. Undefined is an unobserved direction.
+  private storedEnergyWh(key: string): number | null | undefined {
     const value = this.getStoreValue(key);
+    if (value !== null && typeof value === 'object') return null;
     const capability = key === 'chargedWh' ? 'meter_power.charged' : 'meter_power.discharged';
     const projected = this.getCapabilityValue(capability);
     const savedWh = typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
     const projectedWh = typeof projected === 'number' && Number.isFinite(projected)
       && projected >= 0 && Number.isFinite(projected * 1000) ? projected * 1000 : undefined;
-    if (savedWh === undefined && projectedWh === undefined && (value != null || projected != null)) return undefined;
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0
-      && savedWh !== undefined && projected === Math.round(savedWh) / 1000) return savedWh;
+    if (savedWh === undefined && projectedWh === undefined) {
+      return value == null && projected == null ? undefined : null;
+    }
+    if (savedWh !== undefined && projected === Math.round(savedWh) / 1000) return savedWh;
     return Math.max(savedWh ?? 0, projectedWh ?? 0);
   }
 
@@ -1559,8 +1568,10 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private retainEnergyFloor(key: 'chargedWh' | 'dischargedWh', projected: unknown): boolean {
+    if (projected === 0) this.energyKnown[key] = true;
     const higher = higherCounterWh(projected, this[key]);
     if (higher === undefined) return false;
+    this.energyKnown[key] = true;
     this[key] = higher;
     if (this.lastEnergySampleAt > 0) this.ignoredEnergyGaps += 1;
     this.lastEnergySampleAt = 0;
@@ -1578,6 +1589,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     // and make the higher Homey floor undetectable at projection time.
     this.retainEnergyFloor('chargedWh', this.getCapabilityValue('meter_power.charged'));
     this.retainEnergyFloor('dischargedWh', this.getCapabilityValue('meter_power.discharged'));
+    this.energyKnown.chargedWh = true;
+    this.energyKnown.dischargedWh = true;
     this.energySamples += 1;
     if (this.lastEnergySampleAt > 0
       && sampleAt - this.lastEnergySampleAt > Math.min(MAX_GAP_MS, stream5000ReadingLimitMs('measure_power', this.unavailableAfterMs()))) {
@@ -1614,10 +1627,9 @@ export class Stream5000UnitDevice extends Homey.Device {
       const wh = this[key];
       const kWh = wh / 1000;
       const projected = this.getCapabilityValue(capability);
-      if (matchesEnergyTile(projected, wh)) continue;
-      // Recheck on maintenance and after any intervening SDK await.
       if (this.retainEnergyFloor(key, projected)) continue;
-      if (recovery && !needsCounterRecovery(projected, wh, wh === 0 && this.getStoreValue(key) === 0)) continue;
+      if (!this.energyKnown[key] || matchesEnergyTile(projected, wh)) continue;
+      if (recovery && !needsCounterRecovery(projected, wh, this.energyKnown[key])) continue;
       try {
         // eslint-disable-next-line no-await-in-loop
         await this.setCapabilityValue(capability, kWh);
@@ -1634,8 +1646,9 @@ export class Stream5000UnitDevice extends Homey.Device {
     if (this.energyReadOnly) return;
     const { chargedWh } = this;
     const { dischargedWh } = this;
-    await this.setStoreValue('chargedWh', chargedWh);
-    await this.setStoreValue('dischargedWh', dischargedWh);
+    const { chargedWh: saveCharged, dischargedWh: saveDischarged } = this.energyKnown;
+    if (saveCharged) await this.setStoreValue('chargedWh', chargedWh);
+    if (saveDischarged) await this.setStoreValue('dischargedWh', dischargedWh);
   }
 
   /** Private session evidence; supportSnapshot projects it without identifiers. */
@@ -1658,8 +1671,8 @@ export class Stream5000UnitDevice extends Homey.Device {
       chargedCounterSeen: false,
       dischargedCounterSeen: false,
       lastSampleAgeSec: this.lastEnergySampleAt > 0 ? Math.max(0, Math.round((Date.now() - this.lastEnergySampleAt) / 1000)) : null,
-      chargedKWh: this.energyReadOnly ? null : this.chargedWh / 1000,
-      dischargedKWh: this.energyReadOnly ? null : this.dischargedWh / 1000,
+      chargedKWh: this.energyReadOnly || !this.energyKnown.chargedWh ? null : this.chargedWh / 1000,
+      dischargedKWh: this.energyReadOnly || !this.energyKnown.dischargedWh ? null : this.dischargedWh / 1000,
       checkpoint: this.energyCheckpoint?.diagnostics(),
     };
   }

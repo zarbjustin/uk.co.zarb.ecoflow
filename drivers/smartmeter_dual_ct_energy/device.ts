@@ -250,9 +250,17 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     const { adapter } = this;
     if (!unit?.onLinkedGridChange || !adapter) return;
     let pending = false;
+    let changed = false;
+    let detached = false;
     const refresh = () => {
+      if (detached) return;
+      // Keep one wake-up, never a cached reading, while a projection is in flight.
+      if (pending) {
+        changed = true;
+        return;
+      }
       const now = Date.now();
-      if (pending || generation !== this.generation || adapter !== this.adapter
+      if (generation !== this.generation || adapter !== this.adapter
         || adapter.hasFreshDirectProjection(now) || this.linkedGrid.host(now) !== host
         || this.linkedUnit(host) !== unit) return;
       // Wake for recovery, a change of authority or a replacement in the
@@ -260,14 +268,24 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
       if (!adapter.needsLinkedRefresh(now)) return;
       pending = true;
       adapter.refresh().then(() => {
-        if (generation === this.generation && adapter === this.adapter) this.details.render().catch(() => {});
+        if (!detached && generation === this.generation && adapter === this.adapter) this.details.render().catch(() => {});
       }).catch(() => {}).finally(() => {
         pending = false;
+        if (changed) {
+          changed = false;
+          refresh();
+        }
       });
     };
     // A slow capability update can complete after another proof renewal.
     this.detachGridListener?.();
-    this.detachGridListener = unit.onLinkedGridChange(refresh);
+    const unsubscribe = unit.onLinkedGridChange(refresh);
+    this.detachGridListener = () => {
+      if (detached) return;
+      detached = true;
+      changed = false;
+      unsubscribe();
+    };
     refresh();
   }
 

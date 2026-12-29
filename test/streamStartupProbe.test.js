@@ -145,3 +145,129 @@ test('incomplete metadata, failed reads, nulls and device replacements never pro
   assert.equal(result.status,'missing');
   assert.doesNotMatch(JSON.stringify([row,result]),/private/);
 });
+
+test('failure to read availability cannot conceal a decrease, including a drop to zero', () => {
+  const devices = fixture();
+  const { initial, read } = createStartupProbe(devices);
+  Object.defineProperty(devices.privateA, 'available', { get() { throw Error('private availability'); } });
+  devices.privateA.capabilitiesObj['meter_power.exported'].value = 0;
+  const row = read(devices, 1);
+  assert.deepEqual(row.available.slice(-2), [null, null]);
+  assert.deepEqual(row.counters.slice(-2), [6, 0]);
+  assert.equal(startup(initial, [row, read(fixture(), 2)]).status, 'decrease');
+  assert.doesNotMatch(JSON.stringify(row), /private/);
+});
+
+test('each pair of totals uses one device map, even when a getter returns different snapshots', () => {
+  const devices = fixture();
+  const { read } = createStartupProbe(devices);
+  const ct = devices.privateB;
+  let reads = 0;
+  const full = ct.capabilitiesObj;
+  Object.defineProperty(ct, 'capabilitiesObj', { get: () => ++reads === 1 ? full : {} });
+  assert.deepEqual(read(devices, 1).counters.slice(0, 2), [0, 1]);
+  assert.equal(reads, 1);
+  assert.deepEqual(read(devices, 2).maps.slice(0, 2), ['empty','empty']);
+  assert.equal(reads, 2);
+});
+
+function comparisonFixture() {
+  const devices = fixture();
+  for (const d of Object.values(devices)) d.capabilities = Object.keys(d.capabilitiesObj);
+  for (const [id, driver] of [['sibling','uk.co.zarb.ecoflow:stream_unit'], ['peer','another.app:m']]) {
+    devices[id] = {id, driverId:'homey:app:' + driver, capabilitiesObj:{privateKey:{get value() { throw Error('sensitive'); }}}};
+  }
+  return devices;
+}
+
+function gap(devices) {
+  for (const [id, d] of Object.entries(devices)) if (id.startsWith('private')) {
+    d.available = false;
+    d.capabilitiesObj = {};
+  }
+}
+
+test('only an in-poll declared empty-map gap compares anonymised peer maps', () => {
+  const devices = comparisonFixture();
+  const {initial,read} = createStartupProbe(devices);
+  assert.equal(read(devices, 1).scope, undefined);
+  gap(devices);
+  devices.sibling.capabilitiesObj = {};
+  const row = read(devices, 2);
+  assert.deepEqual(row.scope,{sameApp:'empty',otherApps:'populated'});
+  assert.doesNotMatch(JSON.stringify(row), /private|sibling|peer|uk\.co|another|sensitive/);
+  devices.peer.capabilitiesObj = {};
+  const widespread = read(devices, 3);
+  assert.equal(widespread.scope.otherApps, 'empty');
+  const report = startup(initial, [row, widespread, read(comparisonFixture(), 4)]);
+  assert.equal(report.declaredEmptyMapGaps, 2);
+  assert.equal(report.appScopedGaps, 1);
+  assert.equal(report.allGroupGaps, 1);
+  assert.equal(report.status,'returned-with-gap');
+  const partial = { ...row,declared:row.declared.map((v,i)=>i===2?null:v) };
+  const later = { ...widespread,maps:Array(8).fill('populated') };
+  assert.equal(startup(initial,[partial,later]).declaredEmptyMapGaps,undefined);
+});
+
+test('absent, replaced or unreadable peers cannot localise an outage or suppress a total', () => {
+  const devices = comparisonFixture();
+  const {initial,read} = createStartupProbe(devices);
+  gap(devices);
+  devices.sibling.capabilitiesObj = {};
+  for (const peer of [undefined,{...devices.peer,driverId:'other'}, {...devices.peer,capabilitiesObj:[]},
+    {...devices.peer,get capabilitiesObj(){throw Error('private');}}]) {
+    const r = read({...devices,peer}, 1);
+    assert.equal(r.scope.otherApps,'unknown');
+    const summary = startup(initial,[r]);
+    assert.equal(summary.appScopedGaps,undefined);
+    assert.equal(summary.allGroupGaps,undefined);
+    assert.equal(summary.status,'missing');
+  }
+});
+
+test('a broken metadata field never becomes proof of an empty capability map', () => {
+  const devices = comparisonFixture();
+  const {initial,read} = createStartupProbe(devices);
+  gap(devices);
+  devices.privateC.capabilitiesObj = new Date();
+  const row=read(devices,1);
+  assert.equal(row.maps[5],'unknown');
+  assert.equal(startup(initial,[row]).emptyMapGaps,undefined);
+});
+
+test('mixed groups, absent baseline peers and unrelated new devices do not establish scope', () => {
+  const devices = comparisonFixture();
+  devices.peer2 = {...devices.peer,id:'peer2'};
+  devices.originallyEmpty = {...devices.peer,id:'originallyEmpty',capabilitiesObj:{}};
+  const {read,initial} = createStartupProbe(devices);
+  gap(devices);
+  devices.sibling.capabilitiesObj = {};
+  devices.peer2.capabilitiesObj = {};
+  const row = read(devices, 1);
+  assert.deepEqual(row.scope, {sameApp:'empty',otherApps:'mixed'});
+  assert.equal(startup(initial,[row]).appScopedGaps, undefined);
+  devices.peer2.capabilitiesObj = devices.peer.capabilitiesObj;
+  assert.equal(read(devices, 2).scope.otherApps, 'populated');
+  const isolated = createStartupProbe(fixture()).read(devices, 3);
+  assert.deepEqual(isolated.scope, {sameApp:'unknown',otherApps:'unknown'});
+  assert.equal(startup(initial,[isolated]).allGroupGaps,undefined);
+});
+
+test('no peer value or field is accessed and one broken counter does not conceal its partner', () => {
+  const devices = comparisonFixture();
+  let touches = 0;
+  Object.defineProperty(devices.peer.capabilitiesObj, 'privateKey', {
+    get(){ touches++; throw Error('sensitive'); },
+  });
+  const {initial,read} = createStartupProbe(devices);
+  Object.defineProperty(devices.privateA.capabilitiesObj, 'meter_power.imported', {
+    get(){ throw Error('sensitive'); },
+  });
+  devices.privateA.capabilitiesObj['meter_power.exported'].value = 0;
+  const row = read(devices,1);
+  assert.deepEqual(row.states.slice(-2), ['read-error','present']);
+  assert.equal(startup(initial,[row]).status, 'decrease');
+  gap(devices);
+  assert.equal(read(devices,2).scope.otherApps, 'populated');
+  assert.equal(touches, 0);
+});

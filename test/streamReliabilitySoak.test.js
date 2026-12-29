@@ -31,7 +31,7 @@ function fixture() {
     }) }],
   };
   const report = () => createSupportSnapshot({
-    manifest: { version: '2.17.2' }, settings: { get: () => false },
+    manifest: { version: '2.17.3' }, settings: { get: () => false },
     drivers: { getDriver: id => ({ getDevices: () => devices[id] || [] }) },
   });
   return { pair, health, feed, micro, report, sample: slot => at(slot, capture(report())) };
@@ -83,6 +83,7 @@ test('missing, mixed, multiple or incompatible devices cannot silently supply co
   for (const mutate of [
     s => { s.appVersion = '2.16.2'; },
     s => { s.appVersion = '2.17.1'; },
+    s => { s.appVersion = '2.17.2'; },
     s => { s.dualCtEnergyRecovery[0].mode = 'three_phase_community'; },
     s => s.developerDelivery.push(s.developerDelivery[0]),
     s => s.dualCtEnergyRecovery.push(s.dualCtEnergyRecovery[0]),
@@ -245,4 +246,37 @@ test('the daylight comparison flags a flat external counter without equating SDK
   assert.equal(coverageReport(start, [rows[0], rows[2]]).microCounter, 'incomplete');
   rows[2].coverage.micro = rows[0].coverage.micro;
   assert.equal(status(), 'incomplete');
+});
+
+test('a gap does not hide a battery statistics reset or create a paired comparison', () => {
+  const { sample, health } = fixture();
+  health.update(start, true, true);
+  const rows = [sample(0), sample(1), sample(2), fixture().sample(3)];
+  rows[1].coverage.battery = rows[2].coverage.battery = null;
+  const result = coverageReport(start, rows).groups.battery;
+  assert.equal(result.missing, 2);
+  assert.equal(result.resets, 1);
+  assert.equal(result.compared, 0);
+  health.update(start + 10000, true, true);
+  rows[3] = sample(3);
+  const clean = coverageReport(start, rows).groups.battery;
+  assert.equal(clean.resets, 0);
+  assert.equal(clean.counts.healthy, 0);
+});
+
+test('decrease across a blank micro sample takes precedence over incomplete evidence', () => {
+  const { sample } = fixture();
+  const rows = [3, null, 2].map((microKWh, i) => ({ ...sample(i), microKWh }));
+  assert.equal(coverageReport(start, rows).microCounter, 'decrease');
+  rows[2].microKWh = 4;
+  assert.equal(coverageReport(start, rows).microCounter, 'incomplete');
+});
+
+test('impossible micro coverage statistics are missing, never accepted progress', () => {
+  const { sample } = fixture();
+  for (const key of ['roundedReadbacks', 'subWattReports', 'singleChannelIntervals']) {
+    const row = sample(1);
+    row.coverage.micro[key] = 1;
+    assert.equal(coverageReport(start, [sample(0), row]).groups.micro.missing, 1);
+  }
 });

@@ -23,6 +23,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   private readonly linkedTracking = new LinkedSolarTracking();
   private generation?: SolarGeneration;
   private checkpoint?: EnergyCheckpoint;
+  private energyKnown = false;
   private timer?: NodeJS.Timeout;
   private unlisten?: () => void;
   private attaching?: Promise<void>;
@@ -71,7 +72,10 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   async onInit(): Promise<void> {
     this.energyWatch.start('solar');
     const { sn } = this.getData();
-    const wh = solarStoredWh(this.getStoreValue('solarGeneration'), this.getCapabilityValue('meter_power'), sn);
+    const stored = this.getStoreValue('solarGeneration');
+    const displayed = this.getCapabilityValue('meter_power');
+    const wh = solarStoredWh(stored, displayed, sn);
+    this.energyKnown = wh !== null && (stored != null || displayed != null);
     this.stopped = false;
     await this.setUnavailable(this.waitingMessage()).catch(() => this.error('Solar availability update failed'));
     await this.setCapabilityValue('measure_power', null).catch(() => this.error('Solar power clear failed'));
@@ -250,32 +254,56 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
     if (this.systemOff) return;
     const app = getApp(this.homey);
     let detach: () => void;
-    const handler: import('../../lib/EcoFlowMqtt').QuotaHandler = (quota, delivery) => {
-      if (!active() || !this.generation || this.systemOff !== detach || !delivery?.isCurrent?.()
-        || delivery.retained !== false || delivery.duplicate !== false || !Number.isSafeInteger(delivery.connectionEpoch)
-        || delivery.connectionEpoch! < 1) return;
+    type Reading = { watts: number | null; receipt: import('../../lib/EcoFlowAppMqtt').AppFrameDelivery };
+    let registering = true;
+    let pending: Reading | undefined;
+    const apply = ({ watts, receipt }: Reading) => {
+      if (!active() || !this.generation || this.systemOff !== detach || !receipt.isCurrent?.()) return;
       this.expireSystem();
-      if (!this.systemCheck) return;
-      const watts = systemSolarWatts(main, quota);
-      if (watts === undefined) return;
-      if (!this.checkMeterBeforeSample()) return;
+      if (!this.systemCheck || !this.checkMeterBeforeSample()) return;
       const before = this.generation.wh;
-      if (this.generation.observe(main, watts, { ...delivery, receivedMonoMs: performance.now() }, Date.now())) {
-        this.lastSystemPvAt = watts === null ? undefined : delivery.receivedAt;
+      if (this.generation.observe(main, watts, receipt, Date.now())) {
+        this.lastSystemPvAt = watts === null ? undefined : receipt.receivedAt;
         if (this.generation.wh !== before) this.checkpoint?.mark();
         this.refresh();
       }
     };
+    const handler: import('../../lib/EcoFlowMqtt').QuotaHandler = (quota, delivery) => {
+      if (!active() || (!registering && this.systemOff !== detach) || !delivery?.isCurrent?.()
+        || delivery.retained !== false || delivery.duplicate !== false || !Number.isSafeInteger(delivery.connectionEpoch)
+        || delivery.connectionEpoch! < 1 || !Number.isSafeInteger(delivery.receivedAt)
+        || delivery.receivedAt <= 0 || delivery.receivedAt > Date.now()) return;
+      const watts = systemSolarWatts(main, quota);
+      if (watts === undefined) return;
+      const reading = { watts, receipt: { ...delivery, receivedMonoMs: performance.now() } };
+      if (!registering) apply(reading);
+      // The shared listener can deliver before subscribeRealtime resolves.
+      // Retain only the newest parsed reading, with both original clocks.
+      else if (!pending || delivery.receivedAt >= pending.receipt.receivedAt) pending = reading;
+    };
     const offline = (online: boolean) => {
-      if (active() && this.systemOff === detach && !online) {
+      if (online || !active()) return;
+      pending = undefined;
+      if (this.systemOff === detach) {
         this.lastSystemPvAt = undefined;
         this.generation?.invalidate(); this.refresh();
       }
     };
     detach = () => app.unsubscribeRealtime(main, handler, offline);
-    if (await app.subscribeRealtime(main, handler, offline, active)) {
-      if (!active() || !this.systemCheck) app.unsubscribeRealtime(main, handler, offline);
-      else this.systemOff = detach;
+    try {
+      if (await app.subscribeRealtime(main, handler, offline, active) && active() && this.systemCheck
+        && current() && this.getStoreValue('solarMembershipV1') === membership) this.systemOff = detach;
+    } finally {
+      registering = false;
+      if (this.systemOff !== detach) {
+        pending = undefined;
+        detach();
+      }
+    }
+    if (pending) {
+      const latest = pending;
+      pending = undefined;
+      apply(latest);
     }
   }
 
@@ -407,7 +435,10 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
         if (this.generation!.retainFloor(old)) this.checkpoint?.mark();
         const watts = this.generation!.power(Date.now());
         const kWh = this.generation!.wh / 1000;
-        if (typeof old !== 'number' || (old < kWh && old !== Math.round(this.generation!.wh) / 1000)) {
+        // A missing checkpoint and missing tile alone do not establish a zero.
+        if (watts !== null || old === 0 || kWh > 0) this.energyKnown = true;
+        if (this.energyKnown && (old == null || (typeof old === 'number' && old >= 0
+          && old < kWh && old !== Math.round(this.generation!.wh) / 1000))) {
           await this.setCapabilityValue('meter_power', kWh);
         }
         if (this.getCapabilityValue('measure_power') !== watts) await this.setCapabilityValue('measure_power', watts);

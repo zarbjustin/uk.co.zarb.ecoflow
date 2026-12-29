@@ -520,3 +520,28 @@ test('a replay cannot wake a meter or displace a live REST response already in f
   await d.poll();
   assert.equal(d.getCapabilityValue('measure_power'), -1200);
 });
+
+test('meter never publishes or checkpoints a missing direction as zero on a quiet startup', async () => {
+  const d = new TestMeter();
+  d.values.set('meter_power.imported', 2.75);
+  await d.onReady();
+  try {
+    const tick = [...d.timers.values()][0];
+    tick(); await d.applyChain;
+    assert.equal(d.values.get('meter_power.exported'), undefined);
+  } finally { await d.onUninit(); }
+  assert.equal(d.store.importWh, 2750);
+  assert.equal(d.store.exportWh, undefined);
+});
+
+test('meter restores a known zero and waits for accepted grid evidence on the other side', async t => {
+  const d = new TestMeter();
+  d.store.exportWh = 0;
+  await d.onReady();
+  t.after(() => d.onUninit());
+  assert.equal(d.values.get('meter_power.exported'), 0);
+  await d.applyQuota({ powGetSysLoad: 800 }, {source:'rest',receivedAt:Date.now()});
+  assert.equal(d.values.get('meter_power.imported'), undefined);
+  await d.applyQuota({ powGetSysGrid: 0 }, {source:'mqtt',receivedAt:Date.now()});
+  assert.equal(d.values.get('meter_power.imported'), 0);
+});

@@ -2122,3 +2122,35 @@ test('a recovered gap between support reads remains visible and reads never adva
   assert.deepEqual(read().powerCoverage, counts);
   assert.doesNotMatch(JSON.stringify(counts), /OTHER_METER|3600/);
 });
+
+for (const state of ['same host', 'detached', 'direct restored', 'host changed', 'unit replaced']) {
+  test('Dual CT rechecks one burst after a held linked refresh with ' + state, async () => {
+    const d = paired421(async () => '1.0.0.52');
+    const held = deferredSdk();
+    let wake, calls = 0, detached = 0, direct = false;
+    let host = 'A';
+    let unit = { onLinkedGridChange: fn => { wake = fn; return () => { detached++; }; } };
+    d.linkedUnit = () => unit;
+    d.linkedGrid.host = () => host;
+    d.adapter = {
+      hasFreshDirectProjection: () => direct, needsLinkedRefresh: () => true,
+      refresh: async () => { if (++calls === 1) await held.promise; },
+    };
+    d.details.render = async () => {};
+    d.watchLinkedGrid(host, d.generation);
+    for (let i = 0; i < 100; i++) wake();
+    assert.equal(calls, 1);
+    if (state === 'detached') d.detachGridListener();
+    if (state === 'direct restored') direct = true;
+    if (state === 'host changed') host = 'B';
+    if (state === 'unit replaced') unit = {};
+    held.resolve();
+    await settle();
+    assert.equal(calls, state === 'same host' ? 2 : 1);
+    if (!detached) d.detachGridListener();
+    wake();
+    await settle();
+    assert.equal(calls, state === 'same host' ? 2 : 1);
+    assert.equal(detached, 1);
+  });
+}

@@ -1,5 +1,19 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 29 December 2026 — 2.17.3 daylight and reliability candidate
+
+- Sprints 141–146 are uncommitted in the separate worktree on `candidate/stream-2173-daylight`, based on `2a8489c1c57cc8c5c6076d377d4694b1f102d93f`. Use `git worktree list` and read its `docs/STREAM_2173_DAYLIGHT_REVIEW.md`. Runtime source fingerprint `313568cc73da04b64fb50bd43a0c931ffa7be551db06ffcdd0cf7e66359e49ac`.
+- Daylight review on installed 2.17.2 confirmed varying microinverter power and a flat meter while partial reports repeatedly interrupted accounting. The candidate counts narrowly confirmed single-input spans, protects fractional Wh, rechecks queued Dual CT updates, handles a Solar registration race and separates lost comparisons from genuine power changes. It includes the prior startup fixes. The common startup map gap is still unverified.
+- 2,742 tests passed, including 435 focused checks. Homey verified validation, package and release consistency passed. Five existing timer warnings. The strict full-release gate is open pending hardware and product evidence.
+- Keep the original 2.17.2 observation separate. No new commit, push, CI, installation, store, battery or automation changes. Next, review the estimate and plan a fresh same-inverter daylight comparison with preservation checks on an approved candidate. No backfilling of historical energy.
+
+## 28 December 2026 — Startup counter investigation, offline changes only
+
+- Separate uncommitted worktree on `candidate/stream-2172-startup-review` from `2a8489c1c57cc8c5c6076d377d4694b1f102d93f`. Use `git worktree list` to locate `docs/STREAM_STARTUP_MAP_REVIEW.md` and its unsent Athom question there. The version still reads 2.17.2. The modified runtime fingerprint is `9bb6b92bad2ea31f6f0c04b470a9c870154a15083b3027f105329b77b2b67034`.
+- The third of 40 polls on each of 2.16.2, 2.17.1 and 2.17.2 returned five empty maps while all eight counters remained declared. Each fourth poll recovered at or above prior highs. No observed decrease. Cause upstream of the observed device list remains unverified.
+- Fixed separate unobserved-zero paths in the original Smart Meter, STREAM 5000 Home Battery and Solar, preserved unknown structured battery history and hardened the startup probe. All 2,701 tests passed, including 14 new cases. Homey verified, release and package checks passed. Five existing lint warnings.
+- The installed 2.17.2 observation through 29 December at 23:21:08 GMT continues unchanged and cannot validate these changes. No push, install, contact or store operation. At a future authorised update compare anonymous map shapes from the same poll. Do not fill a gap or infer a reset from it.
+
 ## 27 December 2026 — Sprints 137–140 · 2.17.2 local candidate
 
 - Separate uncommitted worktree on `candidate/stream-2172-reliability`, based on `d68439a6097823293684c3833dd6f7808788ff3e`. Use `git worktree list` and read `docs/STREAM_2172_RELIABILITY_REVIEW.md` there. Runtime source fingerprint `2fce52ddae6025028fbf4d77c6ddc21464a5e84b75562ef666b6c6c094af2e69`.

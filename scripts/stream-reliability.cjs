@@ -58,7 +58,16 @@ function startup(baseline, polls) {
       record('unavailableKeyGaps');
       if (allEight(p.maps,'empty')) record('emptyMapGaps');
       if (allEight(p.maps,'populated')) record('populatedMapGaps');
-      if (allEight(p.declared,true)) record('stillDeclaredGaps');
+      if (allEight(p.declared,true)) {
+        record('stillDeclaredGaps');
+        if (allEight(p.maps,'empty')) {
+          record('declaredEmptyMapGaps');
+          if (p.scope?.sameApp === 'empty') {
+            if (p.scope.otherApps === 'populated') record('appScopedGaps');
+            if (p.scope.otherApps === 'empty') record('allGroupGaps');
+          }
+        }
+      }
     }
     if (!complete(p.counters)) {
       if (!firstMissing) firstMissing = last;

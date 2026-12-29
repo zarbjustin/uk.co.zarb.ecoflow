@@ -3599,3 +3599,61 @@ test('aggregate re-anchors both directions when a small late correction arrives 
     assert.equal(device.store[key],1256);
   }
 });
+
+test('5000 preserves a visible total without publishing or saving a default for its missing partner', async () => {
+  const {device} = await harness(classes.Stream5000UnitDevice, {}, undefined, {}, d => {
+    d.values['meter_power.charged'] = 1.25;
+  });
+  try {
+    await device.queueReadingExpiry();
+    assert.equal(device.values['meter_power.discharged'], undefined);
+    assert.equal(device.getEnergyDiagnostics().dischargedKWh, null);
+    assert.equal(device.getEnergyDiagnostics().chargedKWh, 1.25);
+  } finally { await device.onUninit(); }
+  assert.equal(device.store.chargedWh, 1250);
+  assert.equal(device.store.dischargedWh, undefined);
+});
+
+test('5000 unknown startup totals wait for actual battery power, explicit zero survives', async t => {
+  const {device} = await harness(classes.Stream5000UnitDevice, {dischargedWh:0});
+  t.after(() => device.onUninit());
+  assert.equal(device.values['meter_power.discharged'], 0);
+  await device.queueTelemetry({measure_temperature:22}, Date.now(), true);
+  assert.equal(device.values['meter_power.charged'], undefined);
+  await device.queueTelemetry({measure_power:0}, Date.now(), true);
+  assert.equal(device.values['meter_power.charged'], 0);
+  assert.equal(device.getEnergyDiagnostics().chargedKWh, 0);
+});
+
+test('5000 cannot replace an unknown structured checkpoint with a visible rounded total', async () => {
+  const state = {version:2,wh:1299.8};
+  const {device} = await harness(classes.Stream5000UnitDevice, {chargedWh:state}, undefined, {}, d => {
+    d.values['meter_power.charged'] = 1.3;
+  });
+  try {
+    await device.queueTelemetry({measure_power:200}, Date.now(), true);
+    assert.equal(device.values.measure_power, 200);
+    assert.equal(device.getEnergyDiagnostics().chargedKWh, null);
+  } finally { await device.onUninit(); }
+  assert.deepEqual(device.store.chargedWh,state);
+});
+
+test('missing cloud power interrupts a large Modbus difference before a new pair can classify it', async t => {
+  const h = await pairedFlows(t);
+  const d = h.device;
+  await h.cloud(40);
+  await h.poll(800);
+  assert.equal(d.getBatteryReliability().difference500, 1);
+  const original = d.cloudPowerPoint;
+  d.cloudPowerPoint = () => undefined;
+  d.observePowerPair();
+  d.observePowerPair();
+  d.cloudPowerPoint = original;
+  h.advance(10000);
+  await h.cloud(50);
+  await h.poll(60);
+  const report = d.getBatteryReliability();
+  assert.equal(report.difference500Interrupted, 1);
+  assert.equal(report.difference500NextUnder100, 0);
+  assert.equal(report.paired, 2);
+});

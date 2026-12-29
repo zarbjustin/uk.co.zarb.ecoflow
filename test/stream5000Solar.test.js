@@ -356,7 +356,7 @@ test('mixed-generation grouping uses verified membership; Gen 1 Solar and micro 
   await assert.rejects(solarSystems(ctx,list), /topology/);
 });
 
-async function systemRig(t, members = [A, B, GEN1]) {
+async function systemRig(t, members = [A, B, GEN1], prepare, duringRegistration) {
   const Device = loadDriver('device'); const device = new Device();
   let now = 100000, epoch = 1, main = A;
   const errors = [];
@@ -368,8 +368,15 @@ async function systemRig(t, members = [A, B, GEN1]) {
   const settings = new EventEmitter(); settings.get = () => 'keys';
   const store = { solarAccountBinding: auth.appAccountBinding(session), solarSystemMain: A, solarGeneration: { version:1,sn:A,wh:500 } };
   const values = {meter_power:0.5};
+  prepare?.(store, values);
   const homey = { settings, __: k=>k, drivers:{ getDriver: id=>({ getDevices:()=> id==='stream_solar'?overlap:[] }) },
-    app:{ subscribeRealtime:async (sn, handler)=>{slots.set(sn,handler); return true;}, unsubscribeRealtime:sn=>slots.delete(sn) },
+    app:{ subscribeRealtime:async (sn, handler, offline)=>{
+      slots.set(sn,handler);
+      if (duringRegistration) return duringRegistration({
+        handler, offline, values, settings, advance(ms) { now += ms; },
+      });
+      return true;
+    }, unsubscribeRealtime:sn=>slots.delete(sn) },
     setInterval:fn=>{timers.add(fn); return fn;}, clearInterval:fn=>timers.delete(fn), setTimeout:()=>1, clearTimeout:()=>{} };
   Object.assign(device, {homey, getData:()=>({sn:A}), getStoreValue:k=>store[k],setStoreValue:async(k,v)=>{store[k]=v;},
     getCapabilityValue:k=>values[k],setCapabilityValue:async(k,v)=>{values[k]=v;},getAvailable:()=>device.available,
@@ -802,4 +809,90 @@ test('Solar rejects an unreadable tile on receipt and does not fill its missing 
   r.advance(30000); await r.packet(A,r.q);
   assert.equal(r.values.meter_power,0.5);
   assert.equal(r.values.measure_power,600);
+});
+
+test('system Solar never fills a blank with zero before a verified PV receipt', async t => {
+  const r = await systemRig(t, undefined, (store, values) => {
+    delete store.solarGeneration; delete values.meter_power;
+  });
+  t.after(() => r.device.onUninit());
+  assert.equal(r.values.meter_power, undefined);
+  await r.tick();
+  await r.packet(A, {sysEnergyStreamReport:{bpPwr:500}});
+  await r.packet(A,r.q,{retained:true});
+  assert.equal(r.values.meter_power, undefined);
+  assert.equal(r.store.solarGeneration, undefined);
+  await r.packet(A, {'sysEnergyStreamReport-pvPwr':0});
+  assert.equal(r.values.meter_power, 0);
+});
+
+test('system Solar can restore a real zero checkpoint without waiting for daylight', async t => {
+  const r = await systemRig(t, undefined, (store, values) => {
+    store.solarGeneration.wh = 0; delete values.meter_power;
+  });
+  t.after(() => r.device.onUninit());
+  assert.equal(r.values.meter_power, 0);
+});
+
+test('system Solar keeps just the latest pending report at its original receipt time', async t => {
+  const r = await systemRig(t, undefined, undefined, async ({ handler, values, advance }) => {
+    handler({ 'sysEnergyStreamReport-pvPwr': 800 }, receipt(Date.now()));
+    advance(5000);
+    handler({ 'sysEnergyStreamReport-pvPwr': 300 }, receipt(Date.now()));
+    handler({ 'sysEnergyStreamReport-pvPwr': 500 }, receipt(Date.now() - 1));
+    handler({ 'sysEnergyStreamReport-pvPwr': 400 }, receipt(Date.now(), { retained: true }));
+    advance(2000);
+    await new Promise(setImmediate);
+    assert.equal(values.measure_power ?? null, null);
+    assert.equal(values.meter_power, 0.5);
+    return true;
+  });
+  t.after(() => r.device.onUninit());
+  await r.tick();
+  assert.equal(r.values.measure_power, 300);
+  assert.equal(r.values.meter_power, 0.5);
+  r.advance(10000);
+  await r.packet(A, { 'sysEnergyStreamReport-pvPwr': 300 });
+  assert.equal(r.values.meter_power, 0.501); // Twelve seconds since the real reading.
+});
+
+for (const reason of ['offline', 'failed', 'exception', 'expired', 'retired', 'replaced', 'invalid']) {
+  test('system Solar does not revive a pending reading after ' + reason, async t => {
+    let handler;
+    let current = true;
+    const r = await systemRig(t, undefined, undefined, async request => {
+      handler = request.handler;
+      handler({ 'sysEnergyStreamReport-pvPwr': 300 }, receipt(Date.now(), { isCurrent: () => current }));
+      if (reason === 'offline') request.offline(false);
+      if (reason === 'failed') return false;
+      if (reason === 'exception') throw Error('registration failed');
+      if (reason === 'retired') current = false;
+      if (reason === 'expired') request.advance(180000);
+      if (reason === 'replaced') request.settings.emit('set', 'appAuthHost');
+      if (reason === 'invalid') {
+        request.advance(1);
+        handler({ 'sysEnergyStreamReport-pvPwr': -1 }, receipt(Date.now()));
+      }
+      return true;
+    });
+    t.after(() => r.device.onUninit());
+    await new Promise(setImmediate);
+    if (['failed', 'exception', 'replaced'].includes(reason)) {
+      assert.equal(r.slots.size, 0);
+      handler({ 'sysEnergyStreamReport-pvPwr': 900 }, receipt(Date.now()));
+      await new Promise(setImmediate);
+    }
+    assert.equal(r.values.measure_power ?? null, null);
+    assert.equal(r.values.meter_power, 0.5);
+  });
+}
+
+test('Solar does not accept a broken clock or let it destroy the last valid anchor', () => {
+  const g = new SolarGeneration(30);
+  assert.equal(g.observe(A, 600, receipt(10000), 10000), true);
+  assert.equal(g.observe(A, 600, receipt(11000, { receivedMonoMs: NaN }), 11000), false);
+  assert.equal(g.observe(A, 600, receipt(11000), NaN), false);
+  assert.equal(g.observe(A, 600, receipt(16000), 16000), true);
+  assert.equal(g.wh, 31);
+  assert.equal(g.power(NaN), null);
 });

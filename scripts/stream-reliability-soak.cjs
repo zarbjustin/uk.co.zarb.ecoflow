@@ -7,7 +7,7 @@ const { PairStudy, BatteryHealth, reliabilitySummary } = require('../.homeybuild
 const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
 
-const VERSION = '2.17.2';
+const VERSION = '2.17.3';
 const MINUTES = 48 * 60;
 const templates = {
   battery: { ...new PairStudy().snapshot(), ...new BatteryHealth().snapshot() },
@@ -53,7 +53,11 @@ function coherent(group, row) {
     typeof example === 'boolean' ? typeof row[key] === 'boolean' : valid(row[key]))) return false;
   if (group === 'micro') {
     const settled = row.projectionConfirmed + row.projectionUnconfirmed + row.projectionFailures;
-    return row.confirmedEchoIntervals <= row.intervals && row.wholeWhAdvances <= row.energyAdvances
+    return row.confirmedEchoIntervals + row.singleChannelIntervals <= row.intervals
+      && row.singleChannelReports <= row.partialReports && row.singleChannelIntervals * 2 <= row.singleChannelReports
+      && row.subWattReports <= row.positiveReports && row.roundedReadbacks <= row.projectionConfirmed
+      && row.singleChannelMs <= row.coveredMs && (row.singleChannelMs > 0) === (row.singleChannelIntervals > 0)
+      && row.wholeWhAdvances <= row.energyAdvances
       && row.energyAdvances <= row.intervals && row.energyAdvances <= row.positiveReports
       && row.projectionAttempts >= settled && row.projectionAttempts - settled <= 1;
   }
@@ -80,7 +84,7 @@ function microCounterStatus(samples, group, protectedChecks) {
   for (const { microKWh: value } of samples) {
     if (!Number.isFinite(value) || value < 0) {
       missing = true;
-      previous = undefined;
+      // Retain the last known floor only to detect a subsequent decrease.
       continue;
     }
     if (previous !== undefined && value < previous) return 'decrease';
@@ -108,7 +112,10 @@ function coverageReport(start, samples) {
     groups[name] = { counts, sessionMax: {}, missing: 0, resets: 0, compared: 0 };
   }
   let lastSlot = -1, readOnlyChecks = 0, incompleteEvidence = 0;
+  // A missing sample breaks interval arithmetic. Keep the last valid row
+  // separately so a restarted session cannot be hidden behind that gap.
   const prev = {};
+  const lastValid = {};
   for (const { at, coverage: point } of samples) {
     const slot = Math.floor((at - start) / 60000);
     if (!valid(at) || slot <= lastSlot || slot > MINUTES) throw Error('Invalid observation slot');
@@ -127,7 +134,8 @@ function coverageReport(start, samples) {
       const keys = Object.keys(group.counts);
       const maxima = Object.keys(templates[name]).filter(k => peaks.has(k));
       for (const key of maxima) group.sessionMax[key] = Math.max(group.sessionMax[key] || 0, row[key]);
-      if (before && [...keys, ...maxima].some(k => row[k] < before[k])) group.resets++;
+      const known = lastValid[name];
+      if (known && [...keys, ...maxima].some(k => row[k] < known[k])) group.resets++;
       else if (before && slot === lastSlot + 1) {
         for (const key of keys) {
           const total = group.counts[key] + (row[key] - before[key]);
@@ -137,6 +145,7 @@ function coverageReport(start, samples) {
         group.compared++;
       }
       prev[name] = row;
+      lastValid[name] = row;
     }
     if (incomplete) incompleteEvidence++;
     lastSlot = slot;

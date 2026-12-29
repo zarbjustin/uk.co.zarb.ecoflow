@@ -98,7 +98,7 @@ export class SolarGeneration {
   power(now: number): number | null {
     const sample = this.previous;
     if (!sample) return null;
-    if (!sample.receipt.isCurrent?.() || now < sample.receipt.receivedAt || now - sample.receipt.receivedAt >= TTL) {
+    if (!Number.isFinite(now) || !sample.receipt.isCurrent?.() || now < sample.receipt.receivedAt || now - sample.receipt.receivedAt >= TTL) {
       this.invalidate();
       return null;
     }
@@ -107,7 +107,8 @@ export class SolarGeneration {
 
   observe(reporter: string, watts: number | null, receipt: Delivery, now: number): boolean {
     const at = receipt.receivedAt;
-    if (!Number.isFinite(at) || at <= 0 || at > now || now - at >= TTL || receipt.receivedMonoMs <= this.lastMono) return false;
+    if (!Number.isFinite(now) || !Number.isSafeInteger(at) || at <= 0 || at > now || now - at >= TTL
+      || !Number.isFinite(receipt.receivedMonoMs) || receipt.receivedMonoMs < 0 || receipt.receivedMonoMs <= this.lastMono) return false;
     const { previous } = this;
     const continuous = previous && this.power(now) !== null && previous.receipt.connectionEpoch === receipt.connectionEpoch;
     // A relayed copy may arrive later than the direct copy. Keep one reporter

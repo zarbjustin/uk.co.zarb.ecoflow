@@ -1,5 +1,17 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 29 December 2026 — Daylight comparison and recovery
+
+Review `candidate/stream-2173-daylight` and `docs/STREAM_2173_DAYLIGHT_REVIEW.md` there. Verify estimated Wh over a matched daylight interval on the individual microinverter after separate approval. Compare confirmed input spans with both displayed and native increments. Keep system Solar separate. Recheck the eight-counter startup gap, independently qualified CT1 relay transitions, Modbus restarts and missing Solar readings. No new installation or monitor is authorised by this entry.
+
+## 28 December 2026 — Startup data visibility
+
+Leave the existing 2.17.2 observation running. Review the uncommitted
+`candidate/stream-2172-startup-review` worktree and the unsent question in
+`docs/STREAM_STARTUP_MAP_REVIEW.md`. On the next separately approved update,
+check peer map shapes in the same device list and verify all eight totals
+against their previous highs. Hardware validation of the fixes remains open.
+
 ## 27 December 2026 — 2.17.2 review and validation
 
 Review `docs/STREAM_2172_RELIABILITY_REVIEW.md` in the separate

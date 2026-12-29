@@ -16,12 +16,20 @@ function validTotal(value: unknown): value is number {
 // Undefined means absent (normal for a sparse frame). Null invalidates a
 // reported channel. A single current or voltage is not a new power reading.
 function pvReading(quota: Record<string, any>, input: 1 | 2): number | null | undefined {
-  const watts = perPvWatts(quota, input);
-  if (watts !== undefined) return validTotal(watts) && watts <= STREAM_LIVE_MAX_MAGNITUDE ? watts : null;
   const suffix = input === 1 ? '' : '2';
-  const has = (key: string) => Object.prototype.hasOwnProperty.call(quota, key);
-  if (has(`powGetPv${suffix}`) || (has(`plugInInfoPv${suffix}Amp`) && has(`plugInInfoPv${suffix}Vol`))) return null;
-  return undefined;
+  const key = `powGetPv${suffix}`;
+  const has = (field: string) => Object.prototype.hasOwnProperty.call(quota, field);
+  const direct = toFiniteNumber(quota[key]);
+  if (has(key) && !validTotal(direct)) return null;
+  // A corrupt primary reading is not permission to synthesise a total.
+  // In the fallback path validate each factor before multiplying.
+  const amp = `plugInInfoPv${suffix}Amp`;
+  const vol = `plugInInfoPv${suffix}Vol`;
+  if (!direct && has(amp) && has(vol)
+    && (!validTotal(toFiniteNumber(quota[amp])) || !validTotal(toFiniteNumber(quota[vol])))) return null;
+  const watts = perPvWatts(quota, input);
+  if (watts === undefined) return undefined;
+  return validTotal(watts) && watts <= STREAM_LIVE_MAX_MAGNITUDE ? watts : null;
 }
 
 function sourceSn(value: unknown): string | undefined {
@@ -39,9 +47,12 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   private energyCheckpoint?: EnergyCheckpoint;
   private coverage = new MicroGenerationCoverage();
   private receipts = new EnergyReceipt();
+  private partialSinceTotal = false;
   private lastPvResult?: 'zero' | 'positive' | 'invalid';
   private energySourceSn: string | undefined;
   private energyKnown = false;
+  // Only suppress repeats within a bin actually read back at whole-Wh precision.
+  private roundedTile?: number;
   private energyReadOnly = false;
 
   private static readonly LIVE_POWER_CAPS = [
@@ -75,6 +86,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     if (total?.applicationStatus === 'write_failed') return 'write_failed';
     if (this.lastPvResult === 'invalid') return 'invalid';
     if (total?.stale === false && this.lastPvResult) {
+      if (this.partialSinceTotal) return 'partial';
       return this.lastPvResult === 'zero' ? 'reported_zero' : 'generating';
     }
     if (['measure_power.pv1', 'measure_power.pv2', 'measure_power.grid'].some((key) => fields[key]?.stale === false)) {
@@ -124,7 +136,9 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       this.receipts = new EnergyReceipt();
       this.coverage = new MicroGenerationCoverage();
       this.lastPvResult = undefined;
+      this.partialSinceTotal = false;
       this.energyKnown = false;
+      this.roundedTile = undefined;
       this.energySourceSn = sourceSn(this.getData().sn);
       const state = this.getStoreValue('microEnergyState');
       const legacy = this.getStoreValue('generatedWh');
@@ -189,6 +203,9 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     }
     const pv1 = pvReading(quota, 1);
     const pv2 = pvReading(quota, 2);
+    // Calculated watts (e.g. A x V) are unsuitable for single-channel evidence.
+    const direct = (pv1 === undefined || (pv1 !== null && toFiniteNumber(quota.powGetPv) === pv1))
+      && (pv2 === undefined || (pv2 !== null && toFiniteNumber(quota.powGetPv2) === pv2));
     const total = typeof pv1 === 'number' && typeof pv2 === 'number' ? pv1 + pv2 : undefined;
     const incompleteInput = (pv1 === undefined && (quota.plugInInfoPvAmp !== undefined || quota.plugInInfoPvVol !== undefined))
       || (pv2 === undefined && (quota.plugInInfoPv2Amp !== undefined || quota.plugInInfoPv2Vol !== undefined));
@@ -205,13 +222,13 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
         this.coverage.invalid();
         this.lastTs = 0;
       } else if (typeof pv1 !== 'number' || typeof pv2 !== 'number') {
-        // An unchanged single-input echo can only be confirmed by two
-        // matching, complete reports in the same short, live MQTT interval.
+        // Only a subsequent complete receipt may commit measured spans.
+        if (!this.ownsCounter() && this.lastTs) this.breakInterval();
         const keep = this.coverage.partial(receipt, this.lastTs,
-          incompleteInput ? undefined : pv1 ?? undefined, incompleteInput ? undefined : pv2 ?? undefined);
+          incompleteInput ? undefined : pv1 ?? undefined, incompleteInput ? undefined : pv2 ?? undefined, direct);
         if (!keep) this.lastTs = 0;
       } else {
-        this.accountComplete(receipt, pv1, pv2);
+        this.accountComplete(receipt, pv1, pv2, direct);
       }
     }
     for (const [value, caps] of [
@@ -236,8 +253,10 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
         await this.applyLiveReading('stream_micro_power_solar', total, at);
         if (await this.applyLiveReading('measure_power', total, at)) {
           this.lastPvResult = total === 0 ? 'zero' : 'positive';
+          this.partialSinceTotal = false;
         }
       } else {
+        this.partialSinceTotal = true;
         // A sparse update is not a new total. Keep the last complete receipt's
         // original deadline; never refresh it or use it for missing energy intervals.
         await super.expireLiveReadings();
@@ -246,18 +265,18 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     }
   }
 
-  private accountComplete(receipt: QuotaSampleContext, pv1: number, pv2: number) {
+  private accountComplete(receipt: QuotaSampleContext, pv1: number, pv2: number, direct: boolean) {
     const writable = this.ownsCounter();
     if (writable) this.retainFloor(this.getCapabilityValue('meter_power'));
     const elapsed = receipt.receivedAt - this.lastTs;
     const dt = this.lastTs > 0 && elapsed > 0 && elapsed <= STREAM_LIVE_TTL_MS ? elapsed : 0;
-    const ms = this.coverage.complete(receipt, this.lastTs, pv1, pv2, dt, !writable);
+    const { ms, watts } = this.coverage.complete(receipt, this.lastTs, pv1, pv2, dt, !writable, direct);
     if (!writable) {
       this.lastTs = 0;
       return;
     }
     this.lastTs = receipt.receivedAt;
-    const next = integratePositivePower(this.generatedWh, pv1 + pv2, ms);
+    const next = integratePositivePower(this.generatedWh, watts, ms);
     if (validTotal(next) && (!this.energyKnown || next !== this.generatedWh)) {
       this.energyKnown = true;
       this.coverage.integrated(this.generatedWh, next);
@@ -304,7 +323,13 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     this.retainFloor(projection);
     const total = this.generatedWh / 1000;
     const next = validTotal(projection) ? Math.max(projection, total) : total;
+    const rounded = Math.round(this.generatedWh) / 1000;
+    if (projection !== this.roundedTile || rounded !== this.roundedTile) this.roundedTile = undefined;
     if (projection === next) return;
+    if (this.roundedTile !== undefined) {
+      this.coverage.skipRounded();
+      return;
+    }
     this.coverage.projectionAttempt();
     try {
       await this.setCapabilityValue('meter_power', next);
@@ -320,7 +345,9 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     try {
       observed = this.getCapabilityValue('meter_power');
     } catch { /* Missing readback is separate from a rejected write. */ }
-    this.coverage.projectionReadback(observed === next || observed === Math.round(this.generatedWh) / 1000);
+    const quantised = observed !== next && observed === rounded;
+    this.roundedTile = quantised ? rounded : undefined;
+    this.coverage.projectionReadback(observed === next || quantised, quantised);
   }
 
   private async ensureCapabilities(caps: string[]): Promise<void> {

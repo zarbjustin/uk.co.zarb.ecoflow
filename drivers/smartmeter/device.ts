@@ -28,6 +28,8 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
   private meterSource: 'grid' | 'load' = 'grid';
   private importWh = 0;
   private exportWh = 0;
+  // Zero is the arithmetic starting point, not evidence of a saved total.
+  private energyKnown = { importWh: false, exportWh: false };
   private lastTs = 0;
   private receipts = new EnergyReceipt();
   private pendingCaps = new Set<string>();
@@ -121,9 +123,11 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     return (direction === 'import' ? grid : -grid) > watts;
   }
 
-  private restoreEnergyWh(storeKey: string, capability: string): number | null {
+  // Null protects unusable history. Undefined waits for a tile or an accepted grid sample.
+  private restoreEnergyWh(storeKey: string, capability: string): number | null | undefined {
     const saved = this.getStoreValue(storeKey);
     const projected = this.getCapabilityValue(capability);
+    if (saved == null && projected == null) return undefined;
     // Unknown formats are not a new counter; preserve them even if a projection
     // exists. Malformed primitive history is recoverable only from a valid floor.
     if (saved !== null && typeof saved === 'object') return null;
@@ -146,12 +150,13 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     const imported = this.restoreEnergyWh('importWh', 'meter_power.imported');
     const exported = this.restoreEnergyWh('exportWh', 'meter_power.exported');
     this.accountingReadOnly = imported === null || exported === null;
+    this.energyKnown = { importWh: imported != null, exportWh: exported != null };
     this.importWh = imported ?? 0;
     this.exportWh = exported ?? 0;
     this.energyCheckpoint = new EnergyCheckpoint(this.homey, async () => {
       if (this.accountingReadOnly) return;
-      await this.setStoreValue('importWh', this.importWh);
-      await this.setStoreValue('exportWh', this.exportWh);
+      if (this.energyKnown.importWh) await this.setStoreValue('importWh', this.importWh);
+      if (this.energyKnown.exportWh) await this.setStoreValue('exportWh', this.exportWh);
     });
     // An interrupted update can leave the coalesced store behind Homey's
     // already-published total. Persist the recovered floor without downtime fill.
@@ -232,6 +237,8 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     if (typeof gridW === 'number') {
       const now = context.receivedAt;
       if (!this.accountingReadOnly) {
+        this.energyKnown.importWh = true;
+        this.energyKnown.exportWh = true;
         this.retainFloor('importWh', this.getCapabilityValue('meter_power.imported'));
         this.retainFloor('exportWh', this.getCapabilityValue('meter_power.exported'));
       }
@@ -259,8 +266,10 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
   }
 
   private retainFloor(key: 'importWh' | 'exportWh', current: unknown): void {
+    if (current === 0) this.energyKnown[key] = true;
     const higher = higherCounterWh(current, this[key]);
     if (higher === undefined) return;
+    this.energyKnown[key] = true;
     this[key] = higher;
     this.lastTs = 0;
     this.energyCheckpoint.mark();
@@ -275,8 +284,9 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
       const current = this.getCapabilityValue(cap);
       // Recheck after awaited SDK writes and on the silent-meter maintenance tick.
       this.retainFloor(key, current);
+      if (!this.energyKnown[key]) continue;
       if (phase === 'startup' && current === Math.round(wh) / 1000) continue;
-      if (phase === 'retry' && !needsCounterRecovery(current, wh, wh === 0 && this.getStoreValue(key) === 0)) continue;
+      if (phase === 'retry' && !needsCounterRecovery(current, wh, this.energyKnown[key])) continue;
       if (typeof current === 'number' && Number.isFinite(current) && current >= wh / 1000) continue;
       await this.setCapabilityValue(cap, wh / 1000).catch(() => {
         this.projectionFailures = Math.min(65535, this.projectionFailures + 1);
