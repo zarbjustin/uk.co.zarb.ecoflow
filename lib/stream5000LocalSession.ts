@@ -12,6 +12,7 @@ import {
 import { STREAM_5000_UNIT_DRIVER_IDS } from './stream5000Models';
 import type { Totals } from './stream5000Continuity';
 import type { Report } from './stream5000Monitoring';
+import { PollTimeout, type PollStage } from './streamReliability';
 
 const storeKey = 'localMonitorBindingV1';
 export const settingKey = 'local_monitoring_enabled';
@@ -68,6 +69,7 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
   // A busy event loop can deliver a network promise before its overdue
   // timeout callback. Check the original group deadline between all legs.
   const limitMs = 8000;
+  let stage: PollStage = main === device ? 'main' : 'opening';
   const expired = readDeadline(limitMs);
   const checkDeadline = () => {
     if (expired()) cancel();
@@ -80,19 +82,24 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
       (address, sn, port) => readLocalMonitor(address, sn, abort.signal, undefined, port, true));
     const first = main === device ? null : await inspectMember();
     checkDeadline();
+    stage = 'main';
     const result = await withLocalBattery(homey, main, host,
       (address, sn, port) => read(address, sn, abort.signal, port, (key) => !first || first.groupKey === key));
     if (first && first.groupKey !== result.groupKey) throw Error('scope');
     checkDeadline();
     if (first) {
+      stage = 'closing';
       if ((await inspectMember()).groupKey !== first.groupKey) throw Error('scope');
       checkDeadline();
     }
     return result;
   } catch (error) {
     // Keep cancellation and identity failures distinct from the shared deadline.
-    if (abort.signal.aborted && !signal.aborted
-      && !(error instanceof Error && ['identity', 'scope'].includes(error.message))) throw Error('timeout');
+    // A rejected read can settle after the deadline but before the timer.
+    // Never mask an identity, binding or protocol error as a transient timeout.
+    const reason = error instanceof Error ? error.message : '';
+    if (!signal.aborted && (reason === 'timeout'
+      || (reason === 'unavailable' && (abort.signal.aborted || expired())))) throw new PollTimeout(stage);
     throw error;
   } finally {
     signal.removeEventListener('abort', cancel);
@@ -276,6 +283,11 @@ export class LocalSession {
       if (this.solarRoute(saved) !== main) return null;
       return localPin(device.getData().sn, saved, appAuthCredentialsRevision(device.homey), key);
     };
+    let retry: NodeJS.Timeout | undefined;
+    const cancelRetry = () => {
+      if (retry !== undefined) device.homey.clearTimeout(retry);
+      retry = undefined;
+    };
     const monitor = new LocalMonitor(pin,
       async (signal) => {
         const owner = owners.get(main);
@@ -293,6 +305,7 @@ export class LocalSession {
         return result;
       },
       route, Date.now, () => {
+        cancelRetry();
         if (owners.get(main) === this.owner) owners.delete(main);
         if (this.timer) device.homey.clearInterval(this.timer);
         this.timer = undefined;
@@ -301,8 +314,9 @@ export class LocalSession {
     this.healthFirmware = undefined;
     this.monitor = monitor;
     this.onRouteChange?.();
-    const tick = () => {
-      if (this.monitor !== monitor) return;
+    const tick = (delayed = false) => {
+      if (this.monitor !== monitor || this.timer === undefined) return;
+      cancelRetry();
       // Settings can disappear during teardown. Withdraw the session even during a read.
       try {
         if (device.getSetting(settingKey) !== true) {
@@ -314,8 +328,21 @@ export class LocalSession {
         return;
       }
       if (this.comparing || monitor.reading) return;
-      monitor.tick(() => device.localComparisonTotals?.()).catch(() => monitor.stop()).then(() => {
-        if (this.monitor === monitor) this.onPoll?.();
+      monitor.tick(() => device.localComparisonTotals?.()).catch(() => monitor.stop()).then((wait) => {
+        if (this.monitor !== monitor || this.timer === undefined) return;
+        if (typeof wait === 'number') {
+          // Never chain timers. Re-enter all setting, scope and deadline
+          // checks, even if Homey calls this early or after teardown.
+          if (delayed || retry !== undefined) return;
+          const handle = device.homey.setTimeout(() => {
+            if (retry !== handle) return;
+            retry = undefined;
+            tick(true);
+          }, wait);
+          retry = handle;
+          return;
+        }
+        this.onPoll?.();
       }).catch(() => {});
     };
     // Homey commits the new setting after onSettings resolves.
@@ -483,12 +510,12 @@ export class LocalSession {
     const solar = generation(this.device);
     const pv = solar && { systemPvW: { value: solar.watts, receivedAt: solar.receivedAt } };
     const afterRoute = (fields?: Report) => {
-      if (!fields?.systemBatteryW || fields.systemBatteryW.receivedAt > routeAt) return fields;
-      const next = { ...fields };
-      delete next.systemBatteryW;
-      return next;
+      if (!fields || !routeAt) return fields;
+      // A main change invalidates the old route for every fallback, even
+      // when an individually fresh reading would appear only after expiry.
+      return Object.fromEntries(Object.entries(fields).filter(([, point]) => point && point.receivedAt > routeAt));
     };
-    const view = this.monitor.view(afterRoute(app) ?? {}, afterRoute(cloud(this.device)?.fields), pv, withExpiry, resetAt);
+    const view = this.monitor.view(afterRoute(app) ?? {}, afterRoute(cloud(this.device)?.fields), afterRoute(pv), withExpiry, resetAt);
     return {
       ...view,
       widgetPreference: this.device.getSetting('local_widget_cloud_only') === true ? 'cloudOnly' : 'preferLocal',

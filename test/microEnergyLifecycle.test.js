@@ -1171,3 +1171,31 @@ test('pending runs never persist or survive loss of ownership, restart or unconf
   assert.equal(d.getMicroCoverage().coveredMs, 0);
   assert.equal(d.values.meter_power, 1);
 });
+
+for (const asleep of [0,0.01,120]) {
+  test('a long idle interval after '+asleep+' W needs fresh complete PV and subsequent measured time', async t => {
+    let now=1000000;
+    t.mock.method(Date,'now',()=>now);
+    const {device:d}=harness({generatedWh:1000},{meter_power:1});
+    await d.onInit();t.after(()=>d.onUninit());
+    const send = q => d.applyQuota(q,{source:'mqtt',sourceSn:source,receivedAt:now});
+    await sample(d,now,asleep);
+    now+=12*3600000;
+    await d.expireLiveReadings();
+    assert.equal(d.generationStatus(),asleep===0?'expired_after_zero':'expired_after_generation');
+    for (const frame of [{gridConnectionPower:500},{plugInInfoPv2Vol:18},{powGetPv2:40},{powGetPv:0}]) {
+      now+=5000; await send(frame);
+      assert.equal(d.values.measure_power,null);
+      assert.equal(d.values.meter_power,1);
+      assert.equal(d.getMicroCoverage().energyAdvances,0);
+    }
+    now+=5000;await send({powGetPv:0,powGetPv2:36});
+    assert.equal(d.generationStatus(),'generating');
+    assert.equal(d.values.measure_power,36);
+    assert.equal(d.values.meter_power,1);
+    now+=60000;await send({powGetPv:0,powGetPv2:36});
+    assert.equal(d.getMicroCoverage().coveredMs,60000);
+    assert.equal(d.getMicroCoverage().energyAdvances,1);
+    assert.ok(Math.abs(d.generatedWh-1000.6)<1e-7);
+  });
+}

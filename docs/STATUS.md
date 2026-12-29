@@ -1,5 +1,21 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 29 December 2026 — Combined 2.17.6 source for Development
+
+The branch candidate/stream-2176-recovery includes Sprints 148–158 on top of 2.17.4. The two local review checkpoints below describe the pre-commit work. See [the recovery review](STREAM_2176_RECOVERY_REVIEW.md) for implementation and tests. Runtime fingerprint c2e16c9321d78b3658cc97761ad5e9919b099bf6fcb365e11a9f1aedcf1a7558. Check the exact push CI, installed package and 48-hour observation separately. Keep the previous observation as partial evidence only. No store or physical control changes.
+
+## 29 December 2026 — Sprints 152–158 · 2.17.6 local review
+
+The isolated candidate/stream-2176-recovery worktree contains the complete uncommitted 2.17.5 layer plus the new 2.17.6 changes on 89cb58da2e2a111d801f2f93cc5b96f6390fb7c1. Locate it with git worktree list and read docs/STREAM_2176_RECOVERY_REVIEW.md there. The 2.17.3 observer and 2.17.5 candidate remain separate and unchanged.
+
+All 2,815 tests passed including 23 additions and 528 focused checks. Release consistency, packaged Modbus checks and Homey verified validation passed. Lint retained five existing warnings. Two matching Development packages preserve the same drivers, Flow definitions and dependencies. Overlapping local timeouts and Dual CT interruptions merit monitoring. The cause and physical power accuracy remain unknown. Exact-commit CI and strict hardware acceptance are open.
+
+## 29 December 2026 — Sprints 148–151 · 2.17.5 local review
+
+The separate worktree on candidate/stream-2175-reliability holds uncommitted changes based on 2.17.4 at 89cb58da2e2a111d801f2f93cc5b96f6390fb7c1. Locate it with git worktree list and read docs/STREAM_2175_RELIABILITY_REVIEW.md there. The 2.17.3 observer continues on its own pinned sources. The 2.17.4 candidate is unchanged.
+
+All 2,792 tests passed including 24 additions. Focused tests, release consistency, lint with five existing warnings, Homey verified validation and two matching Development packages passed. All 12 drivers and 113 Flow cards were preserved. The timing checks covered 5,000 Dual CT sequences, 300 retry boundaries and 1,000 startup schedules. An offline replay confirmed that eight totals can return before all five devices are ready. Neither a reset nor the cause of the startup gap is established. Exact-commit CI and hardware validation remain open.
+
 ## 29 December 2026 — 2.17.4 microinverter daylight candidate
 
 The installed 2.17.3 soak continues on its original source. Separate local worktree `candidate/stream-micro-accounting` is based on `0864958112bd6ad14a10e2554c8e7d07a73e30e3`. Locate it with `git worktree list` and read its `docs/STREAM_MICRO_ACCOUNTING_REVIEW.md`. 2.17.4 is a Development candidate only. Verify the exact push CI before considering any installation. No deployment, hardware acceptance or store change follows from source checks.

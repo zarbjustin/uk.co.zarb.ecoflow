@@ -3657,3 +3657,131 @@ test('missing cloud power interrupts a large Modbus difference before a new pair
   assert.equal(report.difference500NextUnder100, 0);
   assert.equal(report.paired, 2);
 });
+
+test('the support summary distinguishes replacing the reader from resetting cloud delivery', async t => {
+  const h=await pairedFlows(t);
+  const d=h.device;
+  const a=d.getBatteryReliability();
+  assert.ok(Number.isSafeInteger(a.monitorSession));
+  assert.ok(Number.isSafeInteger(a.deliverySession));
+  d.localSession.onRouteChange();
+  const b=d.getBatteryReliability();
+  assert.equal(b.monitorSession,a.monitorSession+1);
+  assert.equal(b.deliverySession,a.deliverySession);
+  await d.resetDeliverySession();
+  const c=d.getBatteryReliability();
+  assert.equal(c.deliverySession,b.deliverySession+1);
+  assert.equal(c.monitorSession,b.monitorSession);
+});
+
+test('overlapping polls with a second cloud refresh agree on the next independent Flow vote and comparison',async t=>{
+  const h=await pairedFlows(t);
+  await h.poll(350);
+  h.advance(50);await h.cloud(-240);
+  h.advance(4949);await h.cloud(-260);
+  h.advance(4901);await h.poll(350);
+  assert.equal(h.events.length,0);
+  assert.equal(h.device.getBatteryReliability().paired,1);
+  h.advance(50);await h.cloud(350);
+  const counts=h.device.getBatteryReliability();
+  assert.equal(counts.paired,2);
+  assert.equal(counts.difference500NextUnder100,1);
+  assert.equal(counts.opposite,1);
+  assert.equal(h.events.length,0);
+});
+
+test('one unavailable cloud source after an opposing pair breaks the partial disagreement vote', async t=>{
+  const h=await pairedFlows(t);
+  const d=h.device;
+  await h.cloud(-600);
+  await h.poll(600);
+  // A scheduled local check sees an unavailable SDK reading before
+  // the next Modbus poll is due. The last local field is still fresh.
+  d.values.measure_power=null;
+  h.advance(9700);await h.poll(600);
+  assert.equal(h.polls,2);
+  assert.equal(d.getBatteryReliability().oppositeInterrupted,1);
+  h.advance(300);await h.cloud(-600);await h.poll(600);
+  assert.equal(h.events.length,0);
+  h.advance(10000);await h.cloud(-600);await h.poll(600);
+  assert.equal(h.events.length,1);
+});
+
+test('losing local power, then both sources, cannot manufacture Energy or a disagreement on recovery',async t=>{
+  const h=await pairedFlows(t);
+  const d=h.device;
+  const energy=()=>[d.values['meter_power.charged'],d.values['meter_power.discharged']];
+  await h.cloud(0);await h.poll(0);
+  const initial=energy();
+  h.advance(10000);await h.cloud(360);await h.poll(-600);
+  assert.deepEqual(energy(),[initial[0]+0.001,initial[1]]);
+  assert.equal(h.events.length,0);
+  h.advance(10000);await h.cloud(360);await h.poll(null);
+  assert.equal(d.getLocalMonitoring(true).source,'remote');
+  assert.equal(d.systemStatusCondition('source',{field:'power',source:'local'}),false);
+  assert.throws(h.card,/pairMissingLocal/);
+  const before=energy();
+  assert.deepEqual(before,[initial[0]+0.002,initial[1]]);
+  h.advance(30000);await h.poll(null);
+  assert.equal(d.getLocalMonitoring(true).validMs,0);
+  assert.throws(h.card,/pairMissing/);
+  assert.deepEqual(energy(),before);
+  await d.resetDeliverySession();
+  h.advance(40000);await h.cloud(-360);await h.poll(600);
+  assert.equal(h.events.length,0);
+  assert.deepEqual(energy(),before,'first post-reconnect value anchors, no backfill');
+  for(let i=0;i<20;i++)d.getLocalMonitoring(true);
+  assert.deepEqual(energy(),before);
+  h.advance(10000);await h.cloud(-360);await h.poll(600);
+  assert.deepEqual(energy(),[before[0],before[1]+0.001]);
+  assert.equal(h.events.length,1);
+  assert.equal(h.polls,7);
+});
+
+test('a pending cloud write is neither an extra vote nor loss of a source before settlement',async t=>{
+  const h=await pairedFlows(t);
+  const d=h.device;
+  await h.cloud(-270);
+  await h.poll(310);
+  const apply=d.setCapabilityValue.bind(d);
+  let entered,release;
+  const started=new Promise(resolve=>{entered=resolve;});
+  const wait=new Promise(resolve=>{release=resolve;});
+  t.mock.method(d,'setCapabilityValue',async(key,value)=>{
+    if(key==='measure_power'&&value===-280){entered();await wait;}
+    return apply(key,value);
+  });
+  h.advance(10000);
+  const next=h.cloud(-280);
+  await started;
+  try {
+    await h.poll(320);
+    assert.throws(h.card,/pairMissingCloud/);
+    assert.equal(h.events.length,0);
+    assert.equal(d.getBatteryReliability().opposite,1);
+  } finally { release();await next; }
+  assert.equal(h.events.length,1);
+  assert.equal(d.getBatteryReliability().oppositePersistedNext,1);
+  assert.equal(d.getBatteryReliability().oppositeInterrupted,0);
+  assert.equal(h.card().difference_watts,600);
+});
+
+test('a new main clears old meter references and pending alerts without dropping retained totals',async t=>{
+  const h=await pairedFlows(t);
+  const d=h.device;
+  await h.cloud(-260);
+  await h.poll(320);
+  const totals=[d.values['meter_power.charged'],d.values['meter_power.discharged']];
+  h.advance(1000);
+  d.localSession.onRouteChange();
+  assert.throws(h.card,/pairMissingCloud/);
+  const v=d.getLocalMonitoring(true);
+  assert.equal(v.reference,undefined);
+  assert.ok(v.later.every(frame=>frame.reference===undefined));
+  assert.deepEqual([d.values['meter_power.charged'],d.values['meter_power.discharged']],totals);
+  h.advance(9000);
+  await h.cloud(-240);
+  await h.poll(320);
+  assert.equal(h.events.length,0);
+  assert.equal(d.getBatteryReliability().paired,1);
+});

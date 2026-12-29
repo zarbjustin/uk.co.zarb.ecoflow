@@ -2,7 +2,9 @@ import { createHash } from 'crypto';
 import { boundedWatts } from './stream5000LocalComparison';
 import type { Report, ReportField, CloudReport } from './stream5000Monitoring';
 import { ContinuityStudy, localLifetimeMs, type Totals } from './stream5000Continuity';
-import { BatteryHealth, type PollFailure } from './streamReliability';
+import {
+  BatteryHealth, type PollFailure, type PollStage, PollTimeout,
+} from './streamReliability';
 import { pairWindowMs, powerDirection } from './stream5000PairDiagnostics';
 import { chargingState } from './streamAc5000Mapping';
 
@@ -198,16 +200,21 @@ export class LocalMonitor {
     return this.pending !== undefined;
   }
 
-  async tick(energy?: () => Totals | undefined) {
-    if (!this.valid() || this.pending || this.clock() < this.next) return;
+  async tick(energy?: () => Totals | undefined): Promise<number | undefined> {
+    if (!this.valid() || this.pending) return undefined;
+    const wait = this.next - this.clock();
+    // Never round a failure deadline down. The periodic caller may arrange
+    // one short wake-up if the tick just missed the boundary.
+    if (wait > 0) return this.failures && wait <= 100 ? wait : undefined;
     const request = new AbortController();
     this.pending = request;
     this.attempts += 1;
     const started = this.clock();
     let failure: PollFailure | undefined;
+    let timeoutStage: PollStage | undefined;
     try {
       const result = await this.read(request.signal);
-      if (request.signal.aborted || !this.valid(result.groupKey)) return;
+      if (request.signal.aborted || !this.valid(result.groupKey)) return undefined;
       const finished = this.clock();
       if (finished < started || finished - started >= receiptLimit.local) throw Error('timeout');
       // A future-dated field must not become fresh when the clock catches up.
@@ -233,10 +240,11 @@ export class LocalMonitor {
       this.status = 'ready';
       this.failures = 0;
     } catch (err) {
-      if (request.signal.aborted || !this.valid()) return;
+      if (request.signal.aborted || !this.valid()) return undefined;
       if (this.lastContact !== undefined) this.interrupted = true;
       this.sample = {};
       const reason = err instanceof Error ? err.message : '';
+      if (err instanceof PollTimeout) timeoutStage = err.stage;
       if (reason === 'identity' || reason === 'scope') {
         this.status = reason;
         this.stop();
@@ -256,7 +264,7 @@ export class LocalMonitor {
         const at = this.clock();
         const report = this.sample;
         this.batteryHealth.update(at, !!observation(report, 'systemBatteryW', 'local', at),
-          !!observation(report, 'systemSoc', 'local', at), failure);
+          !!observation(report, 'systemSoc', 'local', at), failure, timeoutStage);
         this.study.sample(at, report?.systemBatteryW, totals);
       }
       // A clock correction during an in-flight request must not re-arm the
@@ -265,6 +273,7 @@ export class LocalMonitor {
         this.next = started + (this.failures ? Math.min(60000, 10000 * (2 ** this.failures)) : 9900);
       }
     }
+    return undefined;
   }
 
   // No I/O or session transitions on support reads.

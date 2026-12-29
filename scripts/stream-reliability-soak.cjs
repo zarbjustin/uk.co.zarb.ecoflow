@@ -7,14 +7,15 @@ const { PairStudy, BatteryHealth, reliabilitySummary } = require('../.homeybuild
 const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
 
-const VERSION = '2.17.4';
+const VERSION = '2.17.6';
 const MINUTES = 48 * 60;
 const templates = {
-  battery: { ...new PairStudy().snapshot(), ...new BatteryHealth().snapshot() },
+  battery: { ...new PairStudy().snapshot(), ...new BatteryHealth().snapshot(), deliverySession: 0, monitorSession: 0 },
   ct: new DualCtSinglePhaseFeed().powerCoverage(),
   micro: new MicroGenerationCoverage().snapshot(false, 0),
 };
-const peaks = new Set(['longestLowRun', 'longestDifference500Run', 'powerMaxMs', 'socMaxMs']);
+const sessions = ['deliverySession', 'monitorSession'];
+const peaks = new Set(['longestRecoveryMs', 'longestLowRun', 'longestDifference500Run', 'powerMaxMs', 'socMaxMs']);
 const statuses = ['reported_zero', 'expired_after_zero', 'partial', 'expired_after_generation',
   'waiting', 'generating', 'write_failed', 'invalid'];
 const valid = n => Number.isSafeInteger(n) && n >= 0;
@@ -67,7 +68,19 @@ function coherent(group, row) {
       && row.energyAdvances <= row.intervals && row.energyAdvances <= row.positiveReports
       && row.projectionAttempts >= settled && row.projectionAttempts - settled <= 1;
   }
-  if (group === 'ct') return row.interruptions === row.netOnlyStarts + row.expiredStarts + row.otherStarts;
+  if (group === 'ct') {
+    const open = row.interruptions - row.recoveries - row.unresolvedGaps;
+    return row.interruptions === row.netOnlyStarts + row.expiredStarts + row.otherStarts
+      && row.recoveries === row.recoveredDirect + row.recoveredRelay && (open === 0 || open === 1)
+      && row.longestRecoveryMs <= row.observedRecoveryMs
+      && (row.recoveries > 0 ? row.longestRecoveryMs > 0 : row.observedRecoveryMs === 0);
+  }
+  const directions = row.oppositePersistedNext + row.oppositeReversedNext + row.oppositeResolvedNext
+    + row.oppositeIndeterminateNext + row.oppositeInterrupted;
+  if (row.opposite !== row.oppositeAfterStep + row.oppositeWithoutStep + row.oppositeUnanchored
+    || directions > row.opposite || row.opposite - directions > 1
+    || row.timeoutFailures !== row.timeoutOpening + row.timeoutMain + row.timeoutClosing + row.timeoutUnattributed
+    || row.timeoutFailures > row.bothMissing) return false;
   const reviewed = row.difference500NextUnder100 + row.difference500Next100To499
     + row.difference500Next500 + row.difference500Interrupted;
   if (row.difference500 < reviewed || row.difference500 - reviewed > 1) return false;
@@ -107,6 +120,118 @@ function microCounterStatus(samples, group, protectedChecks) {
   return group.counts.wholeWhAdvances >= 2 ? 'flat_with_progress' : 'flat';
 }
 
+// Classify the latest observed expiry and wake, without guessing daylight
+// or measuring a physical outage. Never retain watts, a timestamp or a total.
+// Expiry is expected during sleep. It is not a failed daylight comparison.
+function microWake(samples) {
+  const keys = Object.keys(templates.micro).filter(k => typeof templates.micro[k] === 'number');
+  let start, prev;
+  let result = { state: 'unobserved' };
+  for (const row of samples) {
+    const { at, coverage: point, microKWh } = row;
+    const expired = point.generation === 'expired_after_zero' || point.generation === 'expired_after_generation';
+    const m = point.micro;
+    if (expired && (start === undefined || result.toPowerMs !== null)) {
+      result = { state: 'awaiting_power', toPowerMs: null, toIntervalMs: null, toMeterMs: null };
+      start = at;
+      prev = undefined;
+    }
+    if (start === undefined || result.state === 'observed') continue;
+    const before = prev?.coverage.micro;
+    if (!coherent('micro', m) || m.readOnly || m.checkpointFailures || row.checkpointFailures !== 0
+        || row.definitionsMatch !== true || typeof row.microAvailable !== 'boolean'
+        || !Number.isFinite(microKWh) || microKWh < 0 || !statuses.includes(point.generation)
+        || ['invalid', 'write_failed'].includes(point.generation)
+        || (prev && (Math.abs(at - prev.at - 60000) > 10000 || microKWh < prev.microKWh
+          || keys.some(k => m[k] < before[k]) || m.projectionFailures > before.projectionFailures
+          || m.projectionUnconfirmed > before.projectionUnconfirmed))) {
+      result = { state: 'incomplete' };
+      start = undefined;
+      continue;
+    }
+    // The microinverter tuple is total PV, PV1, PV2 and grid. Neither a
+    // grid receipt nor a cached positive value establishes a new full report.
+    const active = before && row.microAvailable && ['generating', 'partial'].includes(point.generation)
+      && Number.isFinite(row.solarW?.[0]) && row.solarW[0] >= 1
+      && m.positiveReports - before.positiveReports > m.subWattReports - before.subWattReports;
+    if (active) {
+      result.toPowerMs ??= at - start;
+      result.state = result.toIntervalMs === null ? 'awaiting_interval' : 'awaiting_meter';
+      if (m.energyAdvances > before.energyAdvances && m.coveredMs > before.coveredMs) {
+        result.toIntervalMs ??= at - start;
+        result.state = 'awaiting_meter';
+      }
+    }
+    // A higher retained floor or external tile change alone cannot prove
+    // that the inverter projected any of its newly measured generation.
+    if (result.toIntervalMs !== null && prev && row.microAvailable
+        && m.projectionConfirmed > before.projectionConfirmed && microKWh > prev.microKWh) {
+      result.toMeterMs = at - start;
+      result.state = 'observed';
+    }
+    prev = row;
+  }
+  return result;
+}
+
+// The counters are asynchronous. Compare changes between two complete
+// minute samples only. The same interval is not evidence of a common cause.
+function overlapStudy(start) {
+  const counts = {
+    compared: 0, both: 0, timeoutOnly: 0, ctOnly: 0, neither: 0,
+    excluded: { timing: 0, scope: 0, continuity: 0, activity: 0 },
+    delayedRefreshIntervals: 0, delayedWithBoth: 0,
+    solarChecks: 0, solarUnavailable: 0, solarUnavailableWithBoth: 0,
+    sourceChecks: 0, cloudOnly: 0, neitherSource: 0,
+  };
+  const progressed = (a, b, keys) => keys.some(key => b[key] > a[key]);
+  let previous;
+  function observe(sample, consecutive) {
+    const before = previous;
+    previous = sample;
+    if (!before) return;
+    const { excluded } = counts;
+    const elapsed = sample.at - before.at;
+    if (Math.abs(elapsed - 60000) > 10000 || (before.at - start) % 60000 > 10000
+      || (sample.at - start) % 60000 > 10000) { excluded.timing++; return; }
+    if ([before, sample].some(row => row.definitionsMatch !== true || row.tileAgrees !== true)) {
+      excluded.scope++;
+      return;
+    }
+    if (!consecutive) { excluded.continuity++; return; }
+    const { battery: a, ct: x } = before.coverage;
+    const { battery: b, ct: y } = sample.coverage;
+    if (a.clockBreaks !== b.clockBreaks || x.clockBreaks !== y.clockBreaks || x.unknown !== y.unknown || x.unverified !== y.unverified
+      || x.unresolvedGaps !== y.unresolvedGaps || !progressed(x, y, ['direct', 'relay', 'no_watts', 'unavailable'])
+      || !progressed(a, b, ['healthy', 'powerMissingOnly', 'socMissingOnly', 'bothMissing'])) {
+      excluded.activity++;
+      return;
+    }
+    const timeout = b.timeoutFailures > a.timeoutFailures;
+    const interrupted = y.interruptions > x.interruptions;
+    counts.compared++;
+    if (timeout) counts[interrupted ? 'both' : 'timeoutOnly']++;
+    else counts[interrupted ? 'ctOnly' : 'neither']++;
+    if (y.delayedRefreshes > x.delayedRefreshes) {
+      counts.delayedRefreshIntervals++;
+      if (timeout && interrupted) counts.delayedWithBoth++;
+    }
+    // These are point observations at the end of each interval, not durations.
+    if (typeof sample.solarAvailable === 'boolean') {
+      counts.solarChecks++;
+      if (!sample.solarAvailable) {
+        counts.solarUnavailable++;
+        if (timeout && interrupted) counts.solarUnavailableWithBoth++;
+      }
+    }
+    if (typeof sample.local === 'boolean' && typeof sample.cloud === 'boolean') {
+      counts.sourceChecks++;
+      if (!sample.local) counts[sample.cloud ? 'cloudOnly' : 'neitherSource']++;
+    }
+  }
+  return { counts, observe };
+}
+
 // Never combine minute comparisons with the app's independently received pairs.
 // Peaks already accumulated before slot zero are labelled session maxima.
 function coverageReport(start, samples) {
@@ -114,15 +239,19 @@ function coverageReport(start, samples) {
     throw Error('Missing baseline');
   const groups = {};
   for (const [name, template] of Object.entries(templates)) {
-    const counts = Object.fromEntries(Object.entries(template).filter(([k, v]) => !peaks.has(k) && typeof v === 'number'));
+    const counts = Object.fromEntries(Object.entries(template).filter(([k, v]) => !peaks.has(k) && !sessions.includes(k) && typeof v === 'number'));
     groups[name] = { counts, sessionMax: {}, missing: 0, resets: 0, compared: 0 };
+    if (name === 'battery') groups[name].sessionChanges = { deliverySession: 0, monitorSession: 0 };
   }
   let lastSlot = -1, readOnlyChecks = 0, incompleteEvidence = 0;
   // A missing sample breaks interval arithmetic. Keep the last valid row
   // separately so a restarted session cannot be hidden behind that gap.
   const prev = {};
   const lastValid = {};
-  for (const { at, coverage: point } of samples) {
+  const overlap = overlapStudy(start);
+  for (const sample of samples) {
+    const { at, coverage: point } = sample;
+    const previousComparisons = groups.ct.compared + groups.battery.compared;
     const slot = Math.floor((at - start) / 60000);
     if (!valid(at) || slot <= lastSlot || slot > MINUTES) throw Error('Invalid observation slot');
     if (point?.version !== VERSION) throw Error('Observation version changed');
@@ -141,7 +270,11 @@ function coverageReport(start, samples) {
       const maxima = Object.keys(templates[name]).filter(k => peaks.has(k));
       for (const key of maxima) group.sessionMax[key] = Math.max(group.sessionMax[key] || 0, row[key]);
       const known = lastValid[name];
-      if (known && [...keys, ...maxima].some(k => row[k] < known[k])) group.resets++;
+      // Even increasing totals can belong to a new reader or cloud session.
+      // Report each changed boundary, but skip the affected interval only once.
+      const changed = known && name === 'battery' ? sessions.filter(k => row[k] !== known[k]) : [];
+      for (const key of changed) group.sessionChanges[key]++;
+      if (changed.length || (known && [...keys, ...maxima].some(k => row[k] < known[k]))) group.resets++;
       else if (before && slot === lastSlot + 1) {
         for (const key of keys) {
           const total = group.counts[key] + (row[key] - before[key]);
@@ -153,6 +286,9 @@ function coverageReport(start, samples) {
       prev[name] = row;
       lastValid[name] = row;
     }
+    // The normal per-source checks already exclude resets, a change of
+    // observation session, skipped slots and both sides of missing samples.
+    overlap.observe(sample, groups.ct.compared + groups.battery.compared === previousComparisons + 2);
     if (incomplete) incompleteEvidence++;
     lastSlot = slot;
   }
@@ -161,8 +297,9 @@ function coverageReport(start, samples) {
   return {
     observations: samples.length, plannedObservations: MINUTES + 1,
     elapsedMinutes: lastSlot, plannedMinutes: MINUTES, missedThroughLatest: lastSlot + 1 - samples.length,
-    readOnlyChecks, incompleteEvidence, groups,
+    readOnlyChecks, incompleteEvidence, groups, overlap: overlap.counts,
     microCounter: microCounterStatus(samples, groups.micro, readOnlyChecks),
+    microWake: microWake(samples),
   };
 }
 

@@ -271,3 +271,79 @@ test('no peer value or field is accessed and one broken counter does not conceal
   assert.equal(read(devices,2).scope.otherApps, 'populated');
   assert.equal(touches, 0);
 });
+
+test('all eight numeric values can return long before the five devices are available', () => {
+  const before=comparisonFixture();
+  const {initial,read}=createStartupProbe(before);
+  const offline=comparisonFixture();
+  gap(offline);
+  offline.sibling.capabilitiesObj={};
+  const first=read(offline,10000);
+  const waiting=comparisonFixture();
+  waiting.privateA.available=waiting.privateC.available=waiting.privateD.available=false;
+  const returned=read(waiting,13000);
+  waiting.privateA.available=waiting.privateD.available=true;
+  const partial=read(waiting,16000);
+  const p=startup(initial,[first,returned,partial]);
+  assert.equal(p.status,'returned-with-gap');
+  assert.equal(p.lastReturnMs,3000);
+  assert.equal(p.lastDeclaredGap.allValuesMs,3000);
+  assert.equal(p.lastDeclaredGap.allAvailableMs,null);
+  assert.equal(p.lastDeclaredGap.readyAtValueReturn,2);
+  assert.equal(p.lastDeclaredGap.readyMs.stream_micro,null);
+  const result=startup(initial,[first,returned,partial,read(before,58000)]);
+  assert.equal(result.lastDeclaredGap.allAvailableMs,48000);
+  assert.deepEqual(result.lastDeclaredGap.readyMs,{
+    smartmeter_dual_ct_energy:3000,stream_5000_system:3000,stream_5000_solar:6000,stream_micro:48000,smartmeter:6000,
+  });
+  assert.doesNotMatch(JSON.stringify(result),/private|sibling|another\.app|sensitive/);
+});
+
+test('startup cannot combine disjoint availability, assume metadata, or hide a lower reading', () => {
+  const before=comparisonFixture();
+  const {initial,read}=createStartupProbe(before);
+  const blank=comparisonFixture();
+  gap(blank);
+  const left=comparisonFixture(),right=comparisonFixture();
+  left.privateA.available=false;
+  right.privateB.available=false;
+  const missing=read(before,10000);
+  missing.declared[1]=null;
+  const polls=[read(blank,1000),read(blank,4000),read(left,6000),read(right,8000),missing,read(null,11000)];
+  const p=startup(initial,polls);
+  assert.equal(p.lastDeclaredGap.allValuesMs,5000);
+  assert.equal(p.lastDeclaredGap.allAvailableMs,null);
+  assert.ok(Object.values(p.lastDeclaredGap.readyMs).every(Number.isFinite));
+  assert.equal(p.status,'missing');
+  before.privateE.capabilitiesObj['meter_power.charged'].value=0;
+  const q=startup(initial,[...polls,read(before,12000)]);
+  assert.equal(q.status,'decrease');
+  assert.equal(q.lastDeclaredGap.allAvailableMs,11000);
+  assert.equal(q.drops,1);
+});
+
+test('a second declared gap cannot reuse first recovery milestones or borrow evidence from a prior attempt', () => {
+  const before=comparisonFixture();
+  const {initial,read}=createStartupProbe(before);
+  const blank=comparisonFixture();
+  gap(blank);
+  const rows=[read(blank,1),read(before,2),read(blank,3)];
+  const q=startup(initial,rows);
+  assert.equal(q.lastDeclaredGap.allValuesMs,null);
+  assert.equal(q.lastDeclaredGap.allAvailableMs,null);
+  assert.equal(q.lastDeclaredGap.readyAtValueReturn,null);
+  assert.equal(q.returns,1);
+  assert.equal(q.pending,true);
+  assert.equal(startup(initial,[read(null,5)]).lastDeclaredGap,undefined);
+});
+
+test('a broken peer read cannot suppress a valid decrease or leak an exception', () => {
+  const baseline=comparisonFixture();
+  const {read,initial}=createStartupProbe(baseline);
+  const changed=comparisonFixture();
+  Object.defineProperty(changed,'peer',{get(){throw Error('sensitive');}});
+  changed.privateD.capabilitiesObj.meter_power.value=0;
+  const q=startup(initial,[read(changed,1)]);
+  assert.equal(q.status,'decrease');
+  assert.doesNotMatch(JSON.stringify(q),/private|sensitive/);
+});

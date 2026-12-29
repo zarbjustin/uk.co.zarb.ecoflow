@@ -29,7 +29,14 @@ const emptyCoverage = () => ({
   unverified: 0,
   unknown: 0,
   interruptions: 0,
+  delayedRefreshes: 0,
+  clockBreaks: 0,
   recoveries: 0,
+  recoveredDirect: 0,
+  recoveredRelay: 0,
+  observedRecoveryMs: 0,
+  longestRecoveryMs: 0,
+  unresolvedGaps: 0,
   netOnlyStarts: 0,
   expiredStarts: 0,
   otherStarts: 0,
@@ -67,13 +74,32 @@ export class DualCtSinglePhaseFeed {
   private readonly ticks = emptyCoverage();
   private lastTick = 0;
   private healthy?: boolean;
+  private interruptionAt?: number;
+
+  private loseContinuity() {
+    if (this.interruptionAt !== undefined) this.ticks.unresolvedGaps++;
+    this.interruptionAt = undefined;
+    this.healthy = undefined;
+  }
 
   // Count completed local refreshes. Support reads and duplicate callbacks
   // cannot extend a gap or turn an observation count into a duration.
   observeTile(at: number, available: unknown, numeric: unknown, published?: { source: string; matchesTile: boolean },
     waitingReason?: string) {
+    if (!Number.isSafeInteger(at) || at <= 0) {
+      this.ticks.clockBreaks++;
+      this.loseContinuity();
+      return;
+    }
     if (at === this.lastTick) return;
-    if (at < this.lastTick) this.healthy = undefined;
+    // The local refresh runs once a second. Never assign a suspended loop's
+    // elapsed time to the meter. A known bad tick can still start a new gap.
+    const delayed = this.lastTick > 0 && at - this.lastTick > 2500;
+    if (delayed) this.ticks.delayedRefreshes++;
+    if (at < this.lastTick) this.ticks.clockBreaks++;
+    if (at < this.lastTick || (this.interruptionAt !== undefined && delayed)) {
+      this.loseContinuity();
+    }
     this.lastTick = at;
     let origin;
     if (published?.matchesTile && published.source === 'direct') origin = 'direct_ct1_active';
@@ -81,19 +107,28 @@ export class DualCtSinglePhaseFeed {
     const kind = meterCondition(available, numeric, origin);
     this.ticks[kind]++;
     if (kind === 'unknown') {
-      this.healthy = undefined;
+      this.loseContinuity();
       return;
     }
     const ok = kind === 'direct' || kind === 'relay';
     if (this.healthy === true && !ok) {
       // The last reason can change several times within one interruption.
       // Count the first observable condition only, without retaining input text.
+      this.interruptionAt = at;
       this.ticks.interruptions++;
       if (kind === 'no_watts' && published?.source === 'net_only') this.ticks.netOnlyStarts++;
       else if (waitingReason === 'sample_expired') this.ticks.expiredStarts++;
       else this.ticks.otherStarts++;
     }
-    if (this.healthy === false && ok) this.ticks.recoveries++;
+    // Initial acquisition is not recovery. Only close a gap we saw begin.
+    if (ok && this.interruptionAt !== undefined) {
+      const elapsed = at - this.interruptionAt;
+      this.interruptionAt = undefined;
+      this.ticks.recoveries++;
+      this.ticks[kind === 'direct' ? 'recoveredDirect' : 'recoveredRelay']++;
+      this.ticks.observedRecoveryMs += elapsed;
+      this.ticks.longestRecoveryMs = Math.max(this.ticks.longestRecoveryMs, elapsed);
+    }
     this.healthy = ok;
   }
 

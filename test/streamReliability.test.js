@@ -27,6 +27,8 @@ test('one-sided low readings and a large same-direction event stay distinct and 
   study.observe(pair(480000,-32,31));
   study.observe(pair(490000,0,12));
   assert.deepEqual(study.snapshot(),{paired:49,same:1,oneIdle:1,lowOpposite:46,opposite:1,
+    oppositeAfterStep:0,oppositeWithoutStep:1,oppositeUnanchored:0,oppositePersistedNext:0,
+    oppositeReversedNext:0,oppositeResolvedNext:0,oppositeIndeterminateNext:1,oppositeInterrupted:0,
     lowLocalDischarge:45,longestLowRun:44,difference100:1,difference500:1,sameDirection500:1,
     pairedUnder1s:49,paired1To2s:0,paired2To5s:0,
     difference500Under1s:1,difference500At1To2s:0,difference500At2To5s:0,
@@ -67,6 +69,7 @@ test('separate partial returns, startup absence and clock discontinuities are co
   const snap=h.snapshot();
   assert.deepEqual(snap,{bothMissing:2,healthy:2,powerMissingOnly:1,socMissingOnly:1,clockBreaks:0,
     powerLosses:2,powerReturns:2,powerMaxMs:10,socLosses:1,socReturns:1,socMaxMs:20,
+    timeoutOpening:0,timeoutMain:0,timeoutClosing:0,timeoutUnattributed:0,
     discoveryFailures:0,busyFailures:0,timeoutFailures:0,readFailures:0,emptyReplies:0,batteryFieldsAbsent:2});
   snap.healthy=99;
   h.update(70,false,false);
@@ -298,4 +301,74 @@ test('large Modbus differences are reviewed only on the next independent timely 
   assert.equal(stats.difference500Next100To499, 1);
   assert.equal(stats.difference500Next500, 1);
   assert.equal(stats.difference500Interrupted, 2);
+});
+
+test('support session ordinals are all-or-nothing, nonnegative integers and contain no route identity', () => {
+  const body={...new PairStudy().snapshot(),...new BatteryHealth().snapshot()};
+  const project=extra=>reliabilitySummary({getBatteryReliability:()=>({...body,...extra})});
+  assert.deepEqual(project({monitorSession:2,deliverySession:1,secret:'PRIVATE'}),{...body,monitorSession:2,deliverySession:1});
+  for (const x of [NaN,Infinity,-1,null,undefined,0.5,'PRIVATE']) {
+    assert.equal(project({monitorSession:x,deliverySession:1}),null);
+    assert.equal(project({monitorSession:2,deliverySession:x}),null);
+  }
+});
+
+test('an extra cloud receipt inside overlapping poll windows cannot become a second independent pair', () => {
+  const study = new PairStudy();
+  study.observe(pair(10000, 400, -250));
+  study.observe(pair(10000, 400, -260, 4999));
+  study.observe(pair(19900, 400, -260, -4901));
+  assert.equal(study.snapshot().paired, 1);
+  assert.equal(study.snapshot().difference500Next500, 0);
+  study.observe(pair(19900, 400, 400, 10));
+  assert.equal(study.snapshot().paired, 2);
+  assert.equal(study.snapshot().opposite, 1);
+  assert.equal(study.snapshot().difference500NextUnder100, 1);
+});
+
+test('opposing power is attributed to a step only with a predecessor, and direction reversals stay distinct',()=>{
+  const study=new PairStudy();
+  const add=(t,a,b)=>study.observe(pair(t,a,b));
+  add(10000,260,-260);
+  add(20000,260,-260);
+  add(30000,-240,240); // Exactly 500 W on both legs.
+  add(40000,-90,-130);
+  add(50000,600,-40);
+  add(60000,0,0);
+  add(70000,90,-600);
+  add(90000,90,-600);
+  study.interrupt();
+  study.interrupt();
+  const s=study.snapshot();
+  assert.equal(s.opposite,6);
+  assert.equal(s.oppositeAfterStep,3);
+  assert.equal(s.oppositeWithoutStep,1);
+  assert.equal(s.oppositeUnanchored,2);
+  assert.equal(s.oppositePersistedNext,1);
+  assert.equal(s.oppositeReversedNext,1);
+  assert.equal(s.oppositeResolvedNext,1);
+  assert.equal(s.oppositeIndeterminateNext,1);
+  assert.equal(s.oppositeInterrupted,2);
+});
+
+test('idle, one idle and low opposing power cannot confirm agreement after a disagreement',()=>{
+  for (const [a,b] of [[5,-5],[0,300],[-31,31]]) {
+    const study=new PairStudy();
+    study.observe(pair(10000,60,-80));
+    study.observe(pair(20000,a,b));
+    assert.equal(study.snapshot().oppositeResolvedNext,0);
+    assert.equal(study.snapshot().oppositeIndeterminateNext,1);
+  }
+});
+
+test('an extra cloud refresh cannot extend the lifetime of a previous independent comparison',()=>{
+  const study=new PairStudy();
+  study.observe(pair(10000,360,-370,-2000));
+  study.observe(pair(10000,360,-380,4999));
+  study.observe(pair(26000,360,-390,2000)); // 20 s from the original cloud receipt
+  const s=study.snapshot();
+  assert.equal(s.paired,2);
+  assert.equal(s.oppositeInterrupted,1);
+  assert.equal(s.oppositePersistedNext,0);
+  assert.equal(s.difference500Interrupted,1);
 });

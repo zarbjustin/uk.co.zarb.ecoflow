@@ -1,4 +1,14 @@
 {
+  "2.17.6": {
+    "en": "The battery widget now clears old fallback readings when the main unit changes. Improved diagnostics for repeated readings, conflicting power directions and local connection timeouts.",
+    "nl": "De batterijwidget wist oude terugvalwaarden wanneer de hoofdeenheid verandert. Betere diagnostiek voor dubbele metingen, tegengestelde vermogensrichtingen en time-outs van de lokale verbinding.",
+    "de": "Das Batterie-Widget entfernt bei einem Wechsel der Haupteinheit alte Ersatzwerte. Verbesserte Diagnose für doppelte Messwerte, widersprüchliche Leistungsrichtungen und Zeitüberschreitungen der lokalen Verbindung."
+  },
+  "2.17.5": {
+    "en": "Improved recovery when a local battery reading times out. Diagnostics now distinguish a new connection from a recovery and show how long Dual CT readings took to return.",
+    "nl": "Het herstel na een time-out bij het lokaal uitlezen van de batterij is verbeterd. De diagnostiek maakt onderscheid tussen een nieuwe verbinding en herstel en toont na hoeveel tijd de Dual CT-metingen terugkeerden.",
+    "de": "Die Wiederherstellung nach einer Zeitüberschreitung beim lokalen Auslesen der Batterie wurde verbessert. Die Diagnose unterscheidet neue Verbindungen von einer Wiederherstellung und zeigt, wie lange die Rückkehr der Dual-CT-Messwerte dauerte."
+  },
   "2.17.4": {
     "en": "Fixed a microinverter issue where the generated energy counter could stay flat while solar power was visible. Improved diagnostics for gaps between readings.",
     "nl": "Een probleem met de micro-omvormer opgelost waardoor de teller voor opgewekte energie kon stilstaan terwijl er wel zonnevermogen zichtbaar was. De diagnose van ontbrekende metingen is verbeterd.",

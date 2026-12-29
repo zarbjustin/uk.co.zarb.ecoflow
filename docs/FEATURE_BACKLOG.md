@@ -1,5 +1,17 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 29 December 2026 — Combined 2.17.6 source for Development
+
+The branch candidate/stream-2176-recovery includes Sprints 148–158 on top of 2.17.4. The two local review checkpoints below describe the pre-commit work. See [the recovery review](STREAM_2176_RECOVERY_REVIEW.md) for implementation and tests. Runtime fingerprint c2e16c9321d78b3658cc97761ad5e9919b099bf6fcb365e11a9f1aedcf1a7558. Check the exact push CI, installed package and 48-hour observation separately. Keep the previous observation as partial evidence only. No store or physical control changes.
+
+## 29 December 2026 — Verify 2.17.6 on a separate approved run
+
+Review candidate/stream-2176-recovery and docs/STREAM_2176_RECOVERY_REVIEW.md. Keep the 2.17.3 observation and 2.17.5 worktree untouched. After approval, verify exact-commit CI and require fresh preservation checks before a separately approved installation. Observe independent power comparisons, timeout stage, CT delays and recovery with the matching version only. Retain individual microinverter daylight, startup and exact-runtime soak checks. No hardware acceptance.
+
+## 29 December 2026 — Verify 2.17.5 recovery and daylight accounting
+
+Review the separate candidate/stream-2175-reliability worktree and its docs/STREAM_2175_RELIABILITY_REVIEW.md. Keep the 2.17.3 observation and 2.17.4 package intact. After approval and exact-commit CI, require a fresh preservation baseline and separate installation approval. Use a matching observer for startup visibility, direct and relay returns, local retry timing, overnight wake and a 30-minute individual microinverter comparison during natural generation. No physical acceptance yet.
+
 ## 29 December 2026 — Verify 2.17.4 individual microinverter accounting
 
 Review `candidate/stream-micro-accounting` before a future approved install. Compare matched 30-minute daylight deltas for the individual inverter in EcoFlow and Homey with start and end resolution, availability, credited seconds and rejection counts. Keep an interrupted observation incomplete. Do not change historical totals or substitute whole-system generation. See `docs/STREAM_MICRO_ACCOUNTING_REVIEW.md` in that worktree.

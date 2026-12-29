@@ -18,7 +18,7 @@ function fixture() {
   const feed = new DualCtSinglePhaseFeed();
   const micro = new MicroGenerationCoverage();
   const devices = {
-    stream_5000_system: [{ getBatteryReliability: () => ({ ...health.snapshot(), ...pair.snapshot() }) }],
+    stream_5000_system: [{ getBatteryReliability: () => ({ ...health.snapshot(), ...pair.snapshot(), deliverySession: 0, monitorSession: 0 }) }],
     stream_micro: [{
       getData: () => ({ sn: 'PRIVATE_MICRO' }), generationStatus: () => 'partial',
       getMicroCoverage: () => micro.snapshot(false, 0),
@@ -31,7 +31,7 @@ function fixture() {
     }) }],
   };
   const report = () => createSupportSnapshot({
-    manifest: { version: '2.17.4' }, settings: { get: () => false },
+    manifest: { version: '2.17.6' }, settings: { get: () => false },
     drivers: { getDriver: id => ({ getDevices: () => devices[id] || [] }) },
   });
   return { pair, health, feed, micro, report, sample: slot => at(slot, capture(report())) };
@@ -85,6 +85,8 @@ test('missing, mixed, multiple or incompatible devices cannot silently supply co
     s => { s.appVersion = '2.17.1'; },
     s => { s.appVersion = '2.17.2'; },
     s => { s.appVersion = '2.17.3'; },
+    s => { s.appVersion = '2.17.4'; },
+    s => { s.appVersion = '2.17.5'; },
     s => { s.dualCtEnergyRecovery[0].mode = 'three_phase_community'; },
     s => s.developerDelivery.push(s.developerDelivery[0]),
     s => s.dualCtEnergyRecovery.push(s.dualCtEnergyRecovery[0]),
@@ -382,4 +384,288 @@ test('daylight comparison needs meaningful generation and an aligned, resolvable
     assert.equal(result.homeyWh, 12);
     assert.equal(result.differenceWh, undefined);
   }
+});
+
+test('a bad first refresh, unknown state or reversed clock cannot manufacture a recovery', () => {
+  const f = new DualCtSinglePhaseFeed();
+  f.observeTile(start, false, false);
+  f.observeTile(start + 1000, true, true, direct);
+  assert.equal(f.powerCoverage().recoveries, 0);
+  f.observeTile(start + 2000, true, false);
+  f.observeTile(start + 3000, null, null);
+  f.observeTile(start + 4000, false, false);
+  f.observeTile(start + 5000, true, true, direct);
+  f.observeTile(start + 6000, false, false);
+  f.observeTile(start - 1000, false, false);
+  f.observeTile(start, true, true, direct);
+  assert.equal(f.powerCoverage().interruptions, 2);
+  assert.equal(f.powerCoverage().recoveries, 0);
+  assert.equal(f.powerCoverage().unresolvedGaps, 2);
+});
+
+test('time a sequence of completed Dual CT refreshes and distinguish CT1 from qualified relay recovery', () => {
+  const {feed,sample} = fixture();
+  const first = sample(0);
+  const relay = {source:'relay',matchesTile:true};
+  feed.observeTile(start, true, true, direct);
+  feed.observeTile(start + 1000, true, false, { source:'net_only', matchesTile:false });
+  feed.observeTile(start + 2000, false, false, undefined, 'sample_expired');
+  feed.observeTile(start + 3000, true, true, relay);
+  feed.observeTile(start + 3000, false, false);
+  feed.observeTile(start + 4000, false, false, undefined, 'sample_expired');
+  feed.observeTile(start + 5000, true, true, direct);
+  const latest = sample(1);
+  const g = coverageReport(start,[first,latest]).groups.ct;
+  assert.equal(g.counts.recoveredDirect,1);
+  assert.equal(g.counts.recoveredRelay,1);
+  assert.equal(g.counts.observedRecoveryMs,3000);
+  assert.equal(g.sessionMax.longestRecoveryMs,2000);
+  assert.equal(g.counts.unresolvedGaps,0);
+  latest.coverage.ct.recoveries++;
+  assert.equal(coverageReport(start,[first,latest]).groups.ct.missing,1);
+});
+
+test('a paused refresh loop cannot claim the pause as measured outage duration', () => {
+  const f = new DualCtSinglePhaseFeed();
+  f.observeTile(start, true, true, direct);
+  f.observeTile(start + 1000, false, false);
+  f.observeTile(start + 20000, true, true, direct);
+  const c=f.powerCoverage();
+  assert.equal(c.interruptions,1);
+  assert.equal(c.unresolvedGaps,1);
+  assert.equal(c.recoveries,0);
+  assert.equal(c.observedRecoveryMs,0);
+});
+
+for (const changed of ['deliverySession', 'monitorSession']) {
+  test('never combine counts across a new '+changed+' even if they already caught up', () => {
+    const {sample,health} = fixture();
+    const first=sample(0);
+    health.update(start,true,true);
+    const second=sample(1);
+    second.coverage.battery[changed]=1;
+    health.update(start+60000,true,true);
+    const last=sample(2);
+    last.coverage.battery[changed]=1;
+    const group=coverageReport(start,[first,second,last]).groups.battery;
+    assert.equal(group.resets,1);
+    assert.equal(group.sessionChanges[changed],1);
+    assert.equal(group.compared,1);
+    assert.equal(group.counts.healthy,1);
+    assert.equal(group.counts[changed],undefined);
+    second.coverage.battery=null;
+    const gap=coverageReport(start,[first,second,last]).groups.battery;
+    assert.equal(gap.resets,1);
+    assert.equal(gap.compared,0);
+  });
+}
+
+function wakeRows() {
+  const rows=daylightFixture().rows.slice(0,7);
+  for (const [i,row] of rows.entries()) {
+    const m=row.coverage.micro;
+    // Two confirmed 0.4 Wh intervals at 24 W. Only the second changes
+    // a meter rounded to the nearest whole Wh.
+    const intervals=Math.max(0,i-4);
+    m.positiveReports=[1,1,1,2,3,4,5][i];
+    m.subWattReports=i<3?0:1;
+    m.zeroReports=i<2?0:1;
+    m.coveredMs=intervals*60000;
+    m.intervals=m.energyAdvances=m.projectionAttempts=m.projectionConfirmed=intervals;
+    row.coverage.generation=['expired_after_generation','partial','reported_zero','generating','partial','generating','generating'][i];
+    row.solarW=[i<2?null:i===2?0:i===3?0.01:24,null,24,900];
+    row.microAvailable=i>1;
+    if(i===6)row.microKWh+=0.001;
+  }
+  return rows;
+}
+
+test('after expiry, separate a complete active PV reading, measured energy and a visible whole Wh', () => {
+  const rows=wakeRows();
+  const get=r=>coverageReport(r[0].at,r).microWake;
+  const a=get(rows.slice(0,4));
+  assert.equal(a.state,'awaiting_power');
+  const b=get(rows.slice(0,5));
+  assert.equal(b.state,'awaiting_interval');
+  assert.equal(b.toPowerMs,240000);
+  assert.equal(get(rows.slice(0,6)).state,'awaiting_meter');
+  const done=get(rows);
+  assert.deepEqual(done,{state:'observed',toPowerMs:240000,toIntervalMs:300000,toMeterMs:360000});
+  assert.doesNotMatch(JSON.stringify(done),/PRIVATE|900|12\.33/);
+});
+
+test('no inferred wake from grid, missing observations, a rejected write or a changing diagnostic session', () => {
+  for (const mutate of [
+    r=>r.splice(2,1),r=>{r[2].coverage.micro=null;},r=>{r[3].microKWh=null;},
+    r=>{r[4].coverage.micro.positiveReports=1;},r=>{r[6].microKWh=0;},
+    r=>{r[4].definitionsMatch=false;},r=>{r[4].coverage.micro.readOnly=true;},
+    r=>{r[5].coverage.micro.projectionConfirmed=0;r[5].coverage.micro.projectionFailures=1;},
+    r=>{r[6].at+=11000;},
+  ]) {
+    const r=wakeRows();
+    mutate(r);
+    assert.equal(coverageReport(r[0].at,r).microWake.state,'incomplete');
+  }
+  const grid=wakeRows();
+  grid.forEach(r=>{r.solarW[0]=null;});
+  assert.equal(coverageReport(grid[0].at,grid).microWake.state,'awaiting_power');
+});
+
+test('a restored meter floor cannot count as generation and a new expiry starts its own observation',()=>{
+  const r=wakeRows();
+  for(const row of r.slice(1)) row.microKWh=20;
+  assert.equal(coverageReport(r[0].at,r).microWake.state,'awaiting_meter');
+  r[6].coverage.generation='expired_after_zero';
+  r[6].microAvailable=false;
+  assert.equal(coverageReport(r[0].at,r).microWake.state,'awaiting_power');
+});
+
+test('a higher displayed floor without a confirmed write cannot establish a post-wake meter advance', () => {
+  const r=wakeRows();
+  r[6].coverage.micro.projectionConfirmed=r[5].coverage.micro.projectionConfirmed;
+  r[6].coverage.micro.projectionAttempts=r[5].coverage.micro.projectionAttempts;
+  assert.equal(coverageReport(r[0].at,r).microWake.state,'awaiting_meter');
+});
+
+test('both battery session markers changing together exclude a single interval', () => {
+  const {sample}=fixture();
+  const a=sample(0),b=sample(1);
+  b.coverage.battery.deliverySession++;
+  b.coverage.battery.monitorSession++;
+  const report=coverageReport(start,[a,b]).groups.battery;
+  assert.equal(report.resets,1);
+  assert.deepEqual(report.sessionChanges,{deliverySession:1,monitorSession:1});
+  assert.equal(report.compared,0);
+});
+
+test('invalid observations cannot count as direct recovery or imply a known outage duration',()=>{
+  for(const bad of [NaN,Infinity,-1,'PRIVATE',null]) {
+    const f=new DualCtSinglePhaseFeed();
+    f.observeTile(start,true,true,direct);
+    f.observeTile(start+1000,false,false);
+    f.observeTile(bad,true,true,direct);
+    f.observeTile(start+2000,true,true,direct);
+    assert.equal(f.powerCoverage().recoveries,0);
+    assert.equal(f.powerCoverage().unresolvedGaps,1);
+  }
+});
+
+// Each step represents a minute ending with an observed direct return.
+// A second failure in one minute must not give that minute two votes.
+function combinedTrace(sequence) {
+  const {feed, health, sample}=fixture();
+  const point = slot => ({...sample(slot),definitionsMatch:true,tileAgrees:true,local:true,cloud:true,solarAvailable:true});
+  feed.observeTile(start,true,true,direct);
+  health.update(start,true,true);
+  const rows=[point(0)];
+  for(const [index,flags] of sequence.entries()){
+    const time=start+60000*index;
+    const slot=index+1;
+    if(!flags.includes('meter'))feed.observeTile(time+1000,true,true,direct);
+    if(flags.includes('meter')){
+      feed.observeTile(time+1000,false,false);
+      feed.observeTile(time+2000,true,true,direct);
+    }
+    if(flags.includes('timeout')){
+      health.update(time+20000,false,false,'timeout','closing');
+      if(flags.includes('twice'))health.update(time+40000,false,false,'timeout','main');
+    } else health.update(time+20000,true,true);
+    for(let ms=3000;ms<=60000;ms+=1000) {
+      if(flags.includes('delay') && ms>=10000 && ms<15000)continue;
+      feed.observeTile(time+ms,true,true,direct);
+    }
+    rows.push(point(slot));
+  }
+  return rows;
+}
+
+test('minute overlap distinguishes a joint interruption, single failures and neither, with separate snapshot counts',()=>{
+  const rows=combinedTrace(['timeout twice meter delay','meter','timeout','clean delay']);
+  Object.assign(rows[1],{solarAvailable:false,local:false});
+  Object.assign(rows[2],{cloud:false,local:false});
+  Object.assign(rows[3],{solarAvailable:undefined,local:undefined});
+  const result=coverageReport(start,rows);
+  assert.deepEqual(result.overlap,{
+    compared:4,both:1,timeoutOnly:1,ctOnly:1,neither:1,
+    excluded:{timing:0,scope:0,continuity:0,activity:0},
+    delayedRefreshIntervals:2,delayedWithBoth:1,
+    solarChecks:3,solarUnavailable:1,solarUnavailableWithBoth:1,
+    sourceChecks:3,cloudOnly:1,neitherSource:1,
+  });
+  assert.equal(result.groups.battery.counts.timeoutFailures,3);
+  assert.equal(result.groups.battery.counts.timeoutMain,1);
+  assert.equal(result.groups.battery.counts.timeoutClosing,2);
+  assert.equal(result.groups.ct.counts.interruptions,2);
+  assert.equal(result.pass,undefined);
+});
+
+test('comparison omits both edges of missing evidence without silently treating either interval as clean',()=>{
+  for(const changed of ['battery','ct']){
+    const rows=combinedTrace(['timeout meter','timeout meter','clean']);
+    rows[1].coverage[changed]=null;
+    const obs=coverageReport(start,rows).overlap;
+    assert.equal(obs.compared,1);
+    assert.equal(obs.neither,1);
+    assert.equal(obs.both,0);
+    assert.equal(obs.excluded.continuity,2);
+  }
+});
+
+test('scope, clock breaks, session replacement, late slots and stalled counters cannot inflate joint coverage',()=>{
+  for(const [reason,mutate] of [
+    ['continuity', r=>r.coverage.battery.deliverySession++],
+    ['continuity', r=>r.coverage.battery.monitorSession++],
+    ['activity', r=>r.coverage.battery.clockBreaks++],
+    ['activity', r=>r.coverage.ct.clockBreaks++],
+    ['activity', r=>r.coverage.ct.unknown++],
+    ['scope', r=>{r.definitionsMatch=false;}],
+    ['scope', r=>{delete r.tileAgrees;}],
+    ['timing', r=>{r.at+=10001;}],
+    ['timing', r=>{r.at+=60000;}],
+  ]){
+    const rows=combinedTrace(['meter timeout']);
+    mutate(rows[1]);
+    const study=coverageReport(start,rows).overlap;
+    assert.equal(study.compared,0,reason);
+    assert.equal(study.excluded[reason],1,reason);
+    assert.equal(study.sourceChecks,0);
+  }
+  for(const name of ['ct','battery']){
+    const rows=combinedTrace(['meter timeout']);
+    rows[1].coverage[name]=rows[0].coverage[name];
+    assert.equal(coverageReport(start,rows).overlap.excluded.activity,1);
+  }
+});
+
+test('contradictory timeout and opposing directions partitions are excluded from the reliability report',()=>{
+  for(const key of ['timeoutFailures','timeoutMain','oppositeAfterStep','oppositePersistedNext']){
+    const rows=combinedTrace(['meter timeout']);
+    rows[1].coverage.battery[key]++;
+    const r=coverageReport(start,rows);
+    assert.equal(r.groups.battery.missing,1);
+    assert.equal(r.overlap.compared,0);
+    assert.equal(r.incompleteEvidence,1);
+  }
+});
+
+test('first observation, duplicates and reversed clocks do not count as delayed meter refreshes',()=>{
+  const feed=new DualCtSinglePhaseFeed();
+  for(const dt of [0,0,2500,5001,5001,4999])feed.observeTile(start+dt,true,true,direct);
+  const c=feed.powerCoverage();
+  assert.equal(c.delayedRefreshes,1);
+  assert.equal(c.clockBreaks,1);
+  assert.equal(c.interruptions,0);
+  assert.equal(c.recoveries,0);
+});
+
+test('a changing reader cannot make a shared interruption, even when all its counts increased',()=>{
+  const rows=combinedTrace(['meter timeout','meter timeout']);
+  rows[1].coverage.battery.monitorSession++;
+  rows[2].coverage.battery.monitorSession++;
+  const summary=coverageReport(start,rows);
+  assert.equal(summary.overlap.both,1);
+  assert.equal(summary.overlap.excluded.continuity,1);
+  assert.equal(summary.groups.ct.counts.interruptions,2);
+  assert.equal(summary.groups.battery.counts.timeoutFailures,1);
+  assert.equal(summary.groups.battery.sessionChanges.monitorSession,1);
 });

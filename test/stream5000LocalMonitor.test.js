@@ -223,7 +223,7 @@ function localRig(t) {
     t.after(()=>s.stop());
     return s;
   }
-  const rig={homey,calls,services,timers,main,member,advertise,make,units,async step(ms=10000){
+  const rig={homey,calls,services,timers,main,member,advertise,make,units,advance(ms){time+=ms;},async step(ms=10000){
     time+=ms;
     for(const fn of [...timers])fn();
     await new Promise(resolve=>setImmediate(resolve));
@@ -911,4 +911,202 @@ test('group deadline covers both member checks and accepts a complete bracket ju
   assert.equal(session.healthSnapshot().timeoutFailures, 2);
   assert.equal(session.healthSnapshot().powerLosses, 1);
   assert.equal(session.healthSnapshot().powerReturns, 0);
+});
+
+// Simulate Homey's periodic tick arriving just before a strict retry deadline.
+// Only a short outstanding delay may be armed, never an early network read.
+function retryClock(t) {
+  const r=localRig(t);
+  const wakes=new Map();
+  let next=0;
+  r.homey.setTimeout=(fn,ms)=>{ wakes.set(++next,{fn,ms}); return next; };
+  r.homey.clearTimeout=id=>wakes.delete(id);
+  r.wakes=wakes;
+  r.fire=async () => {
+    assert.equal(wakes.size,1);
+    const [id,{fn,ms}]=[...wakes][0];
+    wakes.delete(id);
+    assert.equal(ms,1);
+    r.advance(ms);
+    fn();
+    await new Promise(resolve=>setImmediate(resolve));
+  };
+  return r;
+}
+
+test('a slightly early periodic tick waits the final millisecond of each strict retry without losing ten seconds', async t => {
+  const r=retryClock(t);
+  r.handle=async()=>{ if (r.calls.length<4) throw Error('timeout'); };
+  const s=r.make(r.main);
+  s.resume(); await r.step(0);
+  for (const [i,delay] of [20000,40000,60000].entries()) {
+    await r.step(delay-101);
+    assert.equal(r.wakes.size,0);
+    await r.step(100);
+    assert.equal(r.calls.length,i+1,'retry must not start before its deadline');
+    await r.fire();
+    assert.equal(r.calls.length,i+2);
+  }
+  assert.equal(s.healthSnapshot().timeoutFailures,3);
+  assert.equal(s.current('systemBatteryW'),true);
+  assert.equal(r.wakes.size,0);
+});
+
+test('teardown cancels a delayed retry and even a retained callback cannot touch a replacement monitor',async t=>{
+  const r=retryClock(t);
+  const s=r.make(r.main);
+  r.handle=async()=>{throw Error('timeout');};
+  s.resume(); await r.step(0);
+  await r.step(19999);
+  assert.equal(r.wakes.size,1);
+  const late=[...r.wakes.values()][0].fn;
+  s.stop();
+  assert.equal(r.wakes.size,0);
+  r.advance(1);
+  r.handle=null;
+  s.resume();
+  await r.step(0);
+  const n=r.calls.length;
+  assert.equal(n,2);
+  r.advance(10000);
+  late();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(r.calls.length,n);
+});
+
+test('return after a failed retry never revives an expired field, crossed pin or aborted request', async () => {
+  let clock=now, scope=pin, attempts=0;
+  const m=new LocalMonitor(pin('system'),async () => {
+    attempts++;
+    if (attempts===1) return result();
+    throw Error('timeout');
+  },key=>scope(key),()=>clock);
+  await m.tick();
+  clock+=10000;
+  await m.tick();
+  assert.equal(m.batteryReceipt(clock),undefined);
+  scope=key=>localPin('other','other','account',key);
+  clock+=19999;
+  await m.tick();
+  assert.equal(attempts,2);
+  assert.equal(m.healthSnapshot(),undefined);
+  assert.equal(m.batteryReceipt(clock),undefined);
+});
+
+test('a short retry rechecks its pin and never schedules another timer if the callback arrives early', async t=>{
+  const r=retryClock(t), options={};
+  const session=r.make(r.main,options);
+  r.handle=async()=>{throw Error('timeout');};
+  session.resume();await r.step(0);
+  await r.step(19999);
+  const [{fn}]=[...r.wakes.values()];
+  r.wakes.clear();
+  fn();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(r.wakes.size,0);
+  assert.equal(r.calls.length,1);
+  await r.step(0);
+  options.saved=null;
+  await r.fire();
+  assert.equal(r.calls.length,1);
+  assert.equal(r.wakes.size,0);
+  assert.equal(r.timers.size,0);
+});
+
+test('all fallbacks in a replacement route must postdate that route, including delayed widget frames', async t => {
+  const rig = localRig(t);
+  const s = rig.make(rig.main);
+  const report = {systemSoc:at(81),systemLoadW:at(1100,1),systemGridW:at(170,1),systemBatteryW:at(320)};
+  s.device.getComparisonReadings = () => report;
+  s.resume(); await rig.step(0);
+  const view = s.snapshot(true,0,now);
+  assert.equal(view.readings.systemBatteryW.source,'local');
+  assert.deepEqual(Object.keys(view.readings),['systemBatteryW']);
+  assert.deepEqual(view.later,[]);
+  assert.equal(report.systemLoadW.value,1100);
+  rig.advance(1);
+  report.systemSoc={value:0,receivedAt:now+1};
+  assert.equal(s.snapshot(true,0,now).readings.systemSoc.value,0);
+});
+
+test('an overdue rejected group read counts as a timeout even before the timer callback', async t => {
+  const r=localRig(t), s=r.make(r.member);
+  r.handle=async()=>{if(r.calls.length===2){r.advance(8000);throw Error('unavailable');}};
+  s.resume(); await r.step(0);
+  const health=s.healthSnapshot();
+  assert.equal(health.timeoutFailures,1);
+  assert.equal(health.readFailures,0);
+  assert.equal(health.timeoutMain,1);
+  assert.equal(s.current('systemBatteryW'),false);
+});
+
+for (const [leg,key] of [[1,'timeoutOpening'],[2,'timeoutMain'],[3,'timeoutClosing']]) {
+  test('linked timeout at '+key+' discards all local readings, does not bridge energy and recovers once',async t=>{
+    const r=localRig(t),session=r.make(r.member);
+    session.device.getComparisonReadings=()=>({systemBatteryW:{value:-61,receivedAt:now+10000}});
+    const settle=()=>new Promise(resolve=>setImmediate(resolve));
+    session.resume(); await settle();
+    assert.equal(session.current('systemBatteryW'),true);
+    r.handle=async()=>{if(r.calls.length===3+leg)throw Error('timeout');};
+    await r.step();
+    assert.equal(r.calls.length,3+leg);
+    assert.equal(session.healthSnapshot()[key],1);
+    assert.equal(session.healthSnapshot().timeoutFailures,1);
+    assert.equal(session.healthSnapshot().powerLosses,1);
+    assert.equal(session.batteryPoint(),undefined);
+    const lost=session.snapshot(true);
+    assert.equal(lost.readings.systemBatteryW.source,'app');
+    assert.equal(lost.readings.systemBatteryW.value,-61);
+    assert.equal(lost.differenceW,null);
+    assert.equal(lost.continuity.missingSamples,1);
+    assert.equal(lost.continuity.pairedMs,0);
+    await r.step();
+    assert.equal(r.calls.length,3+leg,'no early read while waiting');
+    await r.step();
+    assert.equal(session.healthSnapshot().powerReturns,1);
+    assert.equal(session.snapshot().readings.systemBatteryW.source,'local');
+    assert.equal(session.snapshot().readings.systemBatteryW.value,0);
+    assert.equal(session.snapshot().continuity.pairedMs,0);
+    assert.equal(r.calls.length,6+leg);
+  });
+}
+
+test('late identity and scope errors remain terminal, never become timeout retries', async t=>{
+  const r=localRig(t);
+  for(const reason of ['identity','scope']){
+    const s=r.make(r.main);
+    r.handle=async()=>{r.advance(8001); throw Error(reason);};
+    s.resume(); await r.step(0);
+    assert.equal(s.snapshot().status,reason);
+    assert.equal(s.healthSnapshot(),undefined);
+    const attempts=r.calls.length;
+    await r.step(60000);
+    assert.equal(r.calls.length,attempts);
+    assert.equal(r.timers.size,0);
+  }
+});
+
+test('an earlier read error remains distinct from an expired group deadline',async t=>{
+  const r=localRig(t),s=r.make(r.main);
+  r.handle=async()=>{r.advance(7999); throw Error('unavailable');};
+  s.resume();await r.step(0);
+  assert.equal(s.healthSnapshot().timeoutFailures,0);
+  assert.equal(s.healthSnapshot().readFailures,1);
+});
+
+test('the delayed display cannot reintroduce cloud PV, SOC or grid received before the new main',async t=>{
+  const r=localRig(t),s=r.make(r.main);
+  const fields={systemSoc:at(44),systemPvW:at(860),systemGridW:at(-240),systemLoadW:at(0)};
+  r.homey.app={latestStream5000Report:()=>({main:r.main,fields})};
+  s.resume();await r.step(0);
+  const view=s.snapshot(true,0,now);
+  assert.deepEqual(Object.keys(view.readings),['systemBatteryW']);
+  assert.equal(view.later.length,0);
+  r.advance(2);
+  fields.systemSoc={receivedAt:now+1,value:0};
+  const fresh=s.snapshot(true,0,now);
+  assert.equal(fresh.readings.systemSoc.value,0);
+  assert.equal(fresh.readings.systemSoc.source,'cloud');
+  assert.equal(fresh.later.length,1);
+  assert.deepEqual(Object.keys(fresh.later[0].readings),['systemSoc']);
 });

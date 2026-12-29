@@ -2,6 +2,7 @@
 // Pure projections only. No hardware access, network client, timer, persistent store or controls.
 const { comparePower, receiptDiagnostics, powerDirection } = require('../.homeybuild/lib/stream5000PairDiagnostics');
 const { meterCondition } = require('../.homeybuild/lib/streamReliability');
+const { startupReadiness } = require('./stream-startup-probe.cjs');
 const minute = 60000;
 const slots = 2881;
 const duration = (slots - 1) * minute;
@@ -42,6 +43,7 @@ function startup(baseline, polls) {
   if (!Array.isArray(polls) || !polls.length || polls.length > 10000) throw Error('startup');
   const audit = counterAudit(baseline);
   const evidence = {};
+  let gapAt, gap;
   const record = key => { evidence[key] = (evidence[key] || 0) + 1; };
   let last = 0, firstMissing = 0, lastReturnMs = null, returns = 0, failedReads = 0;
   for (const p of polls) {
@@ -62,12 +64,34 @@ function startup(baseline, polls) {
         record('stillDeclaredGaps');
         if (allEight(p.maps,'empty')) {
           record('declaredEmptyMapGaps');
+          // Only start a new episode after the values previously returned.
+          if (!gap || gap.allValuesMs !== null) {
+            gapAt = last;
+            gap = { allValuesMs: null, allAvailableMs: null, readyAtValueReturn: null,
+              readyMs: Object.fromEntries(Object.keys(startupReadiness(p)).map(k => [k, null])) };
+            evidence.lastDeclaredGap = gap;
+          }
           if (p.scope?.sameApp === 'empty') {
             if (p.scope.otherApps === 'populated') record('appScopedGaps');
             if (p.scope.otherApps === 'empty') record('allGroupGaps');
           }
         }
       }
+    }
+    // Return of numeric values and availability can be many polls apart.
+    // Measure elapsed observation time only. Readiness of different devices
+    // in separate responses never establishes simultaneous availability.
+    if (gap && gap.allAvailableMs === null && !failed) {
+      const elapsed = last - gapAt;
+      const ready = startupReadiness(p);
+      for (const [role, ok] of Object.entries(ready)) {
+        if (ok) gap.readyMs[role] ??= elapsed;
+      }
+      if (gap.allValuesMs === null && complete(p.counters)) {
+        gap.allValuesMs = elapsed;
+        gap.readyAtValueReturn = Object.values(ready).filter(Boolean).length;
+      }
+      if (Object.values(ready).every(Boolean)) gap.allAvailableMs = elapsed;
     }
     if (!complete(p.counters)) {
       if (!firstMissing) firstMissing = last;

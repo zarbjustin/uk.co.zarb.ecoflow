@@ -128,4 +128,21 @@ function createStartupProbe(baseline) {
   return {initial, read};
 }
 
-module.exports = { createStartupProbe };
+// Public driver roles only. Keep the same binding order as the probe, without
+// exporting device IDs, individual field values or a mutable role list.
+function startupReadiness(row) {
+  let i = 0;
+  const ready = {};
+  for (const [name, ...caps] of roles) {
+    const first = i;
+    i += caps.length;
+    ready[name] = caps.every((_, n) => {
+      const k = first + n;
+      return row.available?.[k] === true && row.declared?.[k] === true && row.maps?.[k] === 'populated'
+        && row.states?.[k] === 'present' && Number.isFinite(row.counters?.[k]) && row.counters[k] >= 0;
+    });
+  }
+  return ready;
+}
+
+module.exports = { createStartupProbe, startupReadiness };
