@@ -1,5 +1,25 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 29 December 2026 — 2.20.1 recovery review
+
+System Overview now separates transient and sustained power differences, unmatched pairs, CT1 recovery cause and route, and local read timing. Scoped diagnostics preserve freshness and accounting rules. The next offline observation tools separate startup visibility from counter decreases, check the candidate manifest and require matched individual inverter evidence. An optional local AI sidecar permits one format repair and cannot affect sampling.
+
+Node 22.23.4, locked dependencies and Homey CLI 4.5.3 verified. 2,882 tests passed. No lint errors and five existing timer warnings. Local release consistency passed. Strict hardware qualification, daylight and exact-runtime soak remain open. The current run and installed app are unchanged.
+
+See the [review, validation and next monitoring procedure](STREAM_2201_RECOVERY.md).
+
+## 29 December 2026 — 2.19.0 and 2.20.0 local review
+
+Sprints 164–170 added on-demand pack and grid observations, PV and CT2 comparisons, interval and import planning, schedule mismatch and recovery, and eight in-app Flow examples. Automatic health polling and pack or grid alerts remain held. Sprints 171–174 covered offline compatibility, stop simulation, an evidence checklist and release planning. Every simulated control case remains on hold.
+
+Node 22.23.4 with locked dependencies. 2,848 tests passed at 2.19.0 and 2,865 at 2.20.0. Homey CLI 4.5.3 verified, release consistency and browser fixtures passed. Five existing lint warnings, no errors. The strict gate remains pending. No exact-commit CI, installation, channel or household changes.
+
+Read the [planning guide](STREAM_220_PLANNING.md), [measurement changes](STREAM_219_MEASUREMENTS.md) and [offline release review](STREAM_220_RELEASE_REVIEW.md).
+
+## 29 December 2026 — Sprints 159–163 · 2.18.0 local review
+
+Node 22.23.4 and the committed lockfile. All 2,837 tests passed. Lint had five existing timer warnings and no errors. Homey CLI 4.5.3 verified validation, release consistency and whitespace checks passed. The strict physical release gate remains open. No changes to the 2.17.6 soak, installed app, store channels or battery settings. [Engineering review](STREAM_218_REVIEW.md) and [offline firmware matrix](STREAM_218_FIRMWARE_MATRIX.json).
+
 ## 29 December 2026 — Combined 2.17.6 source for Development
 
 The branch candidate/stream-2176-recovery includes Sprints 148–158 on top of 2.17.4. The two local review checkpoints below describe the pre-commit work. See [the recovery review](STREAM_2176_RECOVERY_REVIEW.md) for implementation and tests. Runtime fingerprint c2e16c9321d78b3658cc97761ad5e9919b099bf6fcb365e11a9f1aedcf1a7558. Check the exact push CI, installed package and 48-hour observation separately. Keep the previous observation as partial evidence only. No store or physical control changes.

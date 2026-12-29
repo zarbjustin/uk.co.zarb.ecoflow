@@ -549,6 +549,7 @@ const online = countPoint('online', 0x1002);
 const healthFields: readonly Point[] = [
   firmware, members, online, countPoint('systemFaults', 0x0800), countPoint('mainErrors', 0x2010),
   connection, cellPoint('coolest', 0x2202), cellPoint('warmest', 0x2204), packCount,
+  ...points.filter((p) => /^pack[1-3]$/.test(p.key)),
   ...[1, 2, 3].map((n): Point => ({
     key: `health${n}`, offset: 0x22ff + n, words: 1, decode: percentage,
   })),
@@ -578,6 +579,9 @@ export async function readLocalHealth(host: unknown, expectedSerial: string, sig
     groupKey,
     summary: {
       firmware: version,
+      expected: total !== null && reporting !== null && reporting >= 1 && total >= reporting ? total : null,
+      online: total !== null && reporting !== null && reporting >= 1 && total >= reporting ? reporting : null,
+      slotSoc: n === null ? null : Array.from({ length: n }, (_, i) => numeric(`pack${i + 1}`)),
       // A responding main with zero devices online is contradictory.
       offline: total !== null && reporting !== null && reporting >= 1 && total >= reporting ? total - reporting : null,
       systemFaults: numeric('systemFaults'),

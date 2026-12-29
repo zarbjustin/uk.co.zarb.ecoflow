@@ -4,6 +4,7 @@ import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevi
 import { perPvWatts } from '../../lib/streamMapping';
 import { higherCounterWh, integratePositivePower, needsCounterRecovery } from '../../lib/energyIntegration';
 import { toFiniteNumber } from '../../lib/quota';
+import { SolarProgress } from '../../lib/solarProgress';
 import { MicroGenerationCoverage } from '../../lib/microGenerationCoverage';
 import { EnergyReceipt } from '../../lib/energyReceipt';
 import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
@@ -94,6 +95,24 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     }
     if (!this.lastPvResult) return 'waiting';
     return this.lastPvResult === 'zero' ? 'expired_after_zero' : 'expired_after_generation';
+  }
+
+  private readonly progress = new SolarProgress();
+
+  settingsSolar(now: number) {
+    const state = this.generationStatus();
+    let reason: string | undefined;
+    if (!this.ownsCounter()) reason = 'blocked';
+    else if (state === 'partial' || state === 'invalid' || state === 'write_failed') reason = state;
+    else if (state.startsWith('expired')) reason = 'expired';
+    else if (!this.getAvailable()) reason = 'offline';
+    const fields = this.getLiveReadingFreshness();
+    const inputs = [1, 2].filter((n) => {
+      const cap = `measure_power.pv${n}`;
+      const watts = this.getCapabilityValue(cap);
+      return fields[cap]?.stale === false && Number.isFinite(watts) && watts > 0;
+    });
+    return { kind: 'micro', inputs, progress: this.progress.snapshot(now, STREAM_LIVE_TTL_MS, reason) };
   }
 
   getMicroCoverage() {
@@ -282,6 +301,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       return;
     }
     this.lastTs = receipt.receivedAt;
+    this.progress.accepted(receipt.receivedAt, pv1 + pv2, watts > 0 ? ms : 0);
     const next = integratePositivePower(this.generatedWh, watts, ms);
     if (validTotal(next) && (!this.energyKnown || next !== this.generatedWh)) {
       this.energyKnown = true;
@@ -340,6 +360,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     try {
       await this.setCapabilityValue('meter_power', next);
     } catch (e) {
+      this.progress.readback(next, null);
       this.coverage.projectionFailure();
       this.error('meter_power', e);
       return;
@@ -353,6 +374,7 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
     } catch { /* Missing readback is separate from a rejected write. */ }
     const quantised = observed !== next && observed === rounded;
     this.roundedTile = quantised ? rounded : undefined;
+    this.progress.readback(next, observed);
     this.coverage.projectionReadback(observed === next || quantised, quantised);
   }
 

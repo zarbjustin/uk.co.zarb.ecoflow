@@ -724,3 +724,24 @@ test('converted Solar refuses to substitute processing time for missing receipt 
   r.advance(1000); r.send(600); await r.drain();
   assert.equal(r.device.values.meter_power, 0.5);
 });
+
+test('original Solar refuses a stale linked preview and detects an original member change with the same main',async t=>{
+  const {device,state,main}=linkedHouse(t);
+  let now=1_000_000;
+  t.mock.method(Date,'now',()=>now);
+  await device.onInit();t.after(()=>device.onUninit());
+  const before=device.values.meter_power;
+  const preview=await device.reviewLinkedSource();
+  state.members.push('BK31SOLARSECOND01');
+  await assert.rejects(device.confirmLinkedSource(preview));
+  const fresh=await device.reviewLinkedSource();
+  assert.equal(fresh.main,main);
+  assert.notEqual(fresh.membership,preview.membership);
+  now+=60000;
+  await assert.rejects(device.confirmLinkedSource(fresh));
+  assert.equal(device.store.originalSolarBinding,undefined);
+  assert.equal(device.values.meter_power,before);
+  await device.confirmLinkedSource(await device.reviewLinkedSource());
+  assert.deepEqual(Object.keys(device.store.originalSolarBinding).sort(),['account','main']);
+  assert.equal(device.values.meter_power,before);
+});

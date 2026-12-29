@@ -1,3 +1,4 @@
+import { SolarProgress } from './solarProgress';
 import type { AppDevice } from './appDevices';
 import type { AppFrameDelivery } from './EcoFlowAppMqtt';
 import { higherCounterWh } from './energyIntegration';
@@ -49,6 +50,7 @@ export function offerSolarFrame(homey: object, frame: Buffer, topic: string, rec
 
 type Sample = { reporter: string; watts: number; receipt: Delivery };
 export class SolarGeneration {
+  readonly progress = new SolarProgress();
   private previous?: Sample;
   private needsAnchor = false;
   private session = {};
@@ -120,15 +122,18 @@ export class SolarGeneration {
       this.invalidate();
       return true;
     }
+    let credited = 0;
     if (continuous && !this.needsAnchor) {
       const dt = receipt.receivedMonoMs - previous.receipt.receivedMonoMs;
       if (dt < TTL && at > previous.receipt.receivedAt) {
         this.wh += ((previous.watts + watts) * dt) / 7200000;
         this.coveredMs += dt;
+        if (previous.watts + watts > 0) credited = dt;
       }
     }
     if (!continuous || this.needsAnchor) this.session = {};
     this.needsAnchor = false;
+    this.progress.accepted(at, watts, credited);
     this.samples += 1;
     this.previous = { reporter, watts, receipt };
     return true;

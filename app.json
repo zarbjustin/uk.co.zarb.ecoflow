@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.17.6",
+  "version": "2.20.1",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -2524,6 +2524,59 @@
         ]
       },
       {
+        "id": "stream_5000_window_activity",
+        "title": {
+          "en": "Scheduled battery activity changed",
+          "de": "Geplante Akkuaktivität geändert",
+          "nl": "Geplande batterijactiviteit gewijzigd"
+        },
+        "titleFormatted": {
+          "en": "Battery activity [[change]] the reported window",
+          "de": "Akkuaktivität [[change]] zum gemeldeten Zeitfenster",
+          "nl": "Batterijactiviteit [[change]] bij het gemelde tijdvak"
+        },
+        "hint": {
+          "en": "Two minutes of fresh observations in Custom mode. Matching direction cannot identify the controller.",
+          "de": "Zwei Minuten aktuelle Messwerte im benutzerdefinierten Modus. Die Richtung zeigt nicht, wer steuert.",
+          "nl": "Twee minuten actuele metingen in aangepaste modus. De richting geeft niet aan wie stuurt."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_5000_system"
+          },
+          {
+            "type": "dropdown",
+            "name": "change",
+            "title": {
+              "en": "Change",
+              "de": "Änderung",
+              "nl": "Wijziging"
+            },
+            "values": [
+              {
+                "id": "mismatch",
+                "label": {
+                  "en": "does not match",
+                  "de": "passt nicht",
+                  "nl": "past niet"
+                }
+              },
+              {
+                "id": "recovery",
+                "label": {
+                  "en": "matches again",
+                  "de": "passt wieder",
+                  "nl": "past weer"
+                }
+              }
+            ]
+          }
+        ],
+        "tokens": []
+      },
+      {
         "id": "stream_solar_tracking_lost",
         "title": {
           "en": "Solar stays at zero while the Home Battery reports generation",
@@ -3008,6 +3061,32 @@
           "de": "Benötigt installierte Kapazität und aktuelle Systemgrenzen. Schätzt die Energie, nicht die Höchstleistung.",
           "nl": "Vereist ingestelde capaciteit en actuele systeemlimieten. Schat energie, geen piekvermogen."
         }
+      },
+      {
+        "id": "battery_plan_shortfall",
+        "title": {
+          "en": "The latest plan has a shortfall",
+          "de": "Die letzte Planung zeigt eine Lücke",
+          "nl": "De laatste planning toont een tekort"
+        },
+        "titleFormatted": {
+          "en": "The latest plan has a shortfall",
+          "de": "Die letzte Planung zeigt eine Lücke",
+          "nl": "De laatste planning toont een tekort"
+        },
+        "hint": {
+          "en": "Run Estimate an energy shortfall first. Missing or expired data stops the check.",
+          "de": "Zuerst die Energielücke schätzen. Fehlende oder alte Werte stoppen die Prüfung.",
+          "nl": "Schat eerst het energietekort. Ontbrekende of verlopen gegevens stoppen de controle."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          }
+        ],
+        "tokens": []
       },
       {
         "id": "battery_soc",
@@ -5127,6 +5206,280 @@
     ],
     "actions": [
       {
+        "id": "battery_plan_interval",
+        "title": {
+          "en": "Estimate an energy shortfall",
+          "de": "Energielücke schätzen",
+          "nl": "Energietekort schatten"
+        },
+        "titleFormatted": {
+          "en": "Plan [[watts]] W at [[efficiency]]% from [[from]] to [[end]] with [[kind]] [[forecast]] kWh, import [[buy]], export [[sell]] [[unit]], valid [[lifetime]] s",
+          "de": "Plane [[watts]] W bei [[efficiency]]% von [[from]] bis [[end]] mit [[kind]] [[forecast]] kWh, Bezug [[buy]], Einspeisung [[sell]] [[unit]], gültig [[lifetime]] s",
+          "nl": "Plan [[watts]] W bij [[efficiency]]% van [[from]] tot [[end]] met [[kind]] [[forecast]] kWh, afname [[buy]], levering [[sell]] [[unit]], geldig [[lifetime]] s"
+        },
+        "hint": {
+          "en": "Use Unix seconds. Supply one calibrated forecast for the linked Solar system over the entire interval or choose no PV and enter 0. Assume a constant load and import price.",
+          "de": "Unix-Sekunden verwenden. Eine kalibrierte Prognose für das ganze Intervall und das verknüpfte Solarsystem angeben oder ohne PV und 0 wählen. Last und Bezugspreis gelten als konstant.",
+          "nl": "Gebruik Unix-seconden. Geef één gekalibreerde prognose voor het gekoppelde zonnesysteem en de hele periode of kies geen PV en 0. Verbruik en afnameprijs zijn constant."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream|stream_5000_system"
+          },
+          {
+            "name": "watts",
+            "type": "number",
+            "title": {
+              "en": "Average load (W)",
+              "de": "Mittlere Last (W)",
+              "nl": "Gemiddelde belasting (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "efficiency",
+            "type": "number",
+            "title": {
+              "en": "Discharge efficiency (%)",
+              "de": "Entladewirkungsgrad (%)",
+              "nl": "Ontlaadrendement (%)"
+            },
+            "min": 1,
+            "max": 100,
+            "step": 1
+          },
+          {
+            "name": "from",
+            "type": "number",
+            "title": {
+              "en": "Start (Unix seconds)",
+              "de": "Start (Unix-Sekunden)",
+              "nl": "Start (Unix-seconden)"
+            },
+            "min": 1,
+            "max": 4102444800,
+            "step": 1
+          },
+          {
+            "name": "end",
+            "type": "number",
+            "title": {
+              "en": "End (Unix seconds)",
+              "de": "Ende (Unix-Sekunden)",
+              "nl": "Einde (Unix-seconden)"
+            },
+            "min": 1,
+            "max": 4102444800,
+            "step": 1
+          },
+          {
+            "type": "dropdown",
+            "name": "kind",
+            "title": {
+              "en": "Forecast",
+              "de": "Prognose",
+              "nl": "Prognose"
+            },
+            "values": [
+              {
+                "id": "none",
+                "label": {
+                  "en": "No PV",
+                  "de": "Ohne PV",
+                  "nl": "Geen PV"
+                }
+              },
+              {
+                "id": "system",
+                "label": {
+                  "en": "Linked Solar",
+                  "de": "Verknüpfte PV",
+                  "nl": "Gekoppelde PV"
+                }
+              }
+            ]
+          },
+          {
+            "name": "forecast",
+            "type": "number",
+            "title": {
+              "en": "Expected PV (kWh)",
+              "de": "PV-Prognose (kWh)",
+              "nl": "PV-prognose (kWh)"
+            },
+            "min": 0,
+            "max": 200,
+            "step": 0.001
+          },
+          {
+            "name": "buy",
+            "type": "number",
+            "title": {
+              "en": "Import price",
+              "de": "Bezugspreis",
+              "nl": "Afnameprijs"
+            },
+            "min": -10000,
+            "max": 10000,
+            "step": 0.0001
+          },
+          {
+            "name": "sell",
+            "type": "number",
+            "title": {
+              "en": "Export price",
+              "de": "Einspeisepreis",
+              "nl": "Terugleverprijs"
+            },
+            "min": -10000,
+            "max": 10000,
+            "step": 0.0001
+          },
+          {
+            "type": "dropdown",
+            "name": "unit",
+            "title": {
+              "en": "Price unit",
+              "de": "Preiseinheit",
+              "nl": "Prijseenheid"
+            },
+            "values": [
+              {
+                "id": "GBP",
+                "label": {
+                  "en": "GBP/kWh",
+                  "de": "GBP/kWh",
+                  "nl": "GBP/kWh"
+                }
+              },
+              {
+                "id": "GBp",
+                "label": {
+                  "en": "p/kWh",
+                  "de": "p/kWh",
+                  "nl": "p/kWh"
+                }
+              },
+              {
+                "id": "EUR",
+                "label": {
+                  "en": "EUR/kWh",
+                  "de": "EUR/kWh",
+                  "nl": "EUR/kWh"
+                }
+              },
+              {
+                "id": "ct",
+                "label": {
+                  "en": "ct/kWh",
+                  "de": "ct/kWh",
+                  "nl": "ct/kWh"
+                }
+              }
+            ]
+          },
+          {
+            "name": "lifetime",
+            "type": "number",
+            "title": {
+              "en": "Valid from start (s)",
+              "de": "Ab Start gültig (s)",
+              "nl": "Geldig vanaf start (s)"
+            },
+            "min": 1,
+            "max": 900,
+            "step": 1
+          }
+        ],
+        "advanced": true,
+        "tokens": [
+          {
+            "name": "demand_kwh",
+            "type": "number",
+            "title": {
+              "en": "Demand (kWh)",
+              "de": "Bedarf (kWh)",
+              "nl": "Vraag (kWh)"
+            },
+            "example": 1.95
+          },
+          {
+            "name": "usable_kwh",
+            "type": "number",
+            "title": {
+              "en": "Usable (kWh)",
+              "de": "Nutzbar (kWh)",
+              "nl": "Bruikbaar (kWh)"
+            },
+            "example": 1.5
+          },
+          {
+            "name": "delivered_kwh",
+            "type": "number",
+            "title": {
+              "en": "After losses (kWh)",
+              "de": "Nach Verlusten (kWh)",
+              "nl": "Na verliezen (kWh)"
+            },
+            "example": 1.35
+          },
+          {
+            "name": "shortfall_kwh",
+            "type": "number",
+            "title": {
+              "en": "Shortfall (kWh)",
+              "de": "Fehlmenge (kWh)",
+              "nl": "Tekort (kWh)"
+            },
+            "example": 0.6
+          },
+          {
+            "name": "import_cost",
+            "type": "number",
+            "title": {
+              "en": "Estimated import cost",
+              "de": "Geschätzte Bezugskosten",
+              "nl": "Geschatte afnamekosten"
+            },
+            "example": 0.15
+          },
+          {
+            "name": "export_rate",
+            "type": "number",
+            "title": {
+              "en": "Export price per kWh",
+              "de": "Einspeisepreis pro kWh",
+              "nl": "Terugleverprijs per kWh"
+            },
+            "example": 0.12
+          },
+          {
+            "name": "currency",
+            "type": "string",
+            "title": {
+              "en": "Currency",
+              "de": "Währung",
+              "nl": "Valuta"
+            },
+            "example": "GBP"
+          },
+          {
+            "name": "forecast_minutes",
+            "type": "number",
+            "title": {
+              "en": "PV forecast (minutes)",
+              "de": "PV-Prognose (Minuten)",
+              "nl": "PV-prognose (minuten)"
+            },
+            "example": 0
+          }
+        ]
+      },
+      {
         "id": "battery_read_runtime",
         "title": {
           "en": "Estimate battery runtime",
@@ -5530,6 +5883,257 @@
           "nl": "Controleer [[source]] op [[scope]], [[watts]] W om [[observed]] voor [[expires]] s, limiet [[limit]] W"
         },
         "advanced": true
+      },
+      {
+        "id": "meter_inspect_ct2",
+        "title": {
+          "en": "Read the second circuit",
+          "de": "Zweiten Stromkreis ablesen",
+          "nl": "Tweede circuit uitlezen"
+        },
+        "titleFormatted": {
+          "en": "Read CT2 as [[role]]",
+          "de": "CT2 als [[role]] ablesen",
+          "nl": "CT2 uitlezen als [[role]]"
+        },
+        "hint": {
+          "en": "Confirm the CT2 sign in device settings first. Positive means demand. No additional Energy source.",
+          "de": "Bestätige zuerst das CT2-Vorzeichen in den Geräteeinstellungen. Positiv bedeutet Verbrauch. Keine zusätzliche Energiequelle.",
+          "nl": "Bevestig eerst het CT2-teken in de apparaatinstellingen. Positief is afname. Geen extra energiebron."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "type": "dropdown",
+            "name": "role",
+            "title": {
+              "en": "Circuit role",
+              "de": "Rolle",
+              "nl": "Functie"
+            },
+            "values": [
+              {
+                "id": "unknown",
+                "label": {
+                  "en": "Choose role",
+                  "de": "Rolle auswählen",
+                  "nl": "Kies functie"
+                }
+              },
+              {
+                "id": "load",
+                "label": {
+                  "en": "Load",
+                  "de": "Verbraucher",
+                  "nl": "Verbruiker"
+                }
+              },
+              {
+                "id": "generation",
+                "label": {
+                  "en": "Generation",
+                  "de": "Erzeugung",
+                  "nl": "Opwekking"
+                }
+              },
+              {
+                "id": "battery",
+                "label": {
+                  "en": "Battery",
+                  "de": "Batterie",
+                  "nl": "Batterij"
+                }
+              }
+            ]
+          }
+        ],
+        "advanced": true,
+        "tokens": [
+          {
+            "name": "circuit_w",
+            "type": "number",
+            "title": {
+              "en": "Signed power (W)",
+              "de": "Leistung mit Vorzeichen (W)",
+              "nl": "Vermogen met teken (W)"
+            },
+            "example": -100
+          },
+          {
+            "name": "demand_w",
+            "type": "number",
+            "title": {
+              "en": "Demand (W)",
+              "de": "Verbrauch (W)",
+              "nl": "Afname (W)"
+            },
+            "example": 0
+          },
+          {
+            "name": "supply_w",
+            "type": "number",
+            "title": {
+              "en": "Supply (W)",
+              "de": "Abgabe (W)",
+              "nl": "Levering (W)"
+            },
+            "example": 100
+          },
+          {
+            "name": "unexpected",
+            "type": "boolean",
+            "title": {
+              "en": "Check direction",
+              "de": "Richtung prüfen",
+              "nl": "Controleer richting"
+            },
+            "example": false
+          }
+        ]
+      },
+      {
+        "id": "meter_peak_preview",
+        "title": {
+          "en": "Preview additional import",
+          "de": "Zusätzlichen Bezug prüfen",
+          "nl": "Extra afname bekijken"
+        },
+        "titleFormatted": {
+          "en": "Preview [[request]] W at [[limit]] W with [[controller]] and [[priority]] from [[observed]] for [[seconds]] s",
+          "de": "Prüfe [[request]] W bei [[limit]] W mit [[controller]] und [[priority]] ab [[observed]] für [[seconds]] s",
+          "nl": "Controleer [[request]] W bij [[limit]] W met [[controller]] en [[priority]] vanaf [[observed]] voor [[seconds]] s"
+        },
+        "hint": {
+          "en": "Advice only, using direct CT1. Use fresh priority and observation time tags. No permission to charge, export or switch a load.",
+          "de": "Nur Schätzung mit direktem CT1. Aktuelle Prioritäts- und Zeit-Tags verwenden. Keine Freigabe zum Laden, Einspeisen oder Schalten.",
+          "nl": "Alleen advies met directe CT1. Gebruik actuele prioriteits- en tijdtags. Geen toestemming om te laden, leveren of schakelen."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=smartmeter_dual_ct_energy"
+          },
+          {
+            "name": "request",
+            "type": "number",
+            "title": {
+              "en": "Additional load (W)",
+              "de": "Zusatzlast (W)",
+              "nl": "Extra belasting (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "name": "limit",
+            "type": "number",
+            "title": {
+              "en": "Import budget (W)",
+              "de": "Bezugsbudget (W)",
+              "nl": "Afnamebudget (W)"
+            },
+            "min": 1,
+            "max": 100000,
+            "step": 1
+          },
+          {
+            "type": "dropdown",
+            "name": "controller",
+            "title": {
+              "en": "Controller",
+              "de": "Steuerung",
+              "nl": "Regelaar"
+            },
+            "values": [
+              {
+                "id": "unknown",
+                "label": {
+                  "en": "Unknown",
+                  "de": "Unbekannt",
+                  "nl": "Onbekend"
+                }
+              },
+              {
+                "id": "external",
+                "label": {
+                  "en": "Externally managed",
+                  "de": "Extern gesteuert",
+                  "nl": "Extern beheerd"
+                }
+              },
+              {
+                "id": "practice",
+                "label": {
+                  "en": "Homey simulation",
+                  "de": "Homey-Simulation",
+                  "nl": "Homey-simulatie"
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "name": "priority",
+            "title": {
+              "en": "Priority tag (clear / busy)",
+              "de": "Priorität (clear / busy)",
+              "nl": "Prioriteit (clear / busy)"
+            }
+          },
+          {
+            "name": "observed",
+            "type": "number",
+            "title": {
+              "en": "Priority time (Unix seconds)",
+              "de": "Zeitpunkt (Unix-Sekunden)",
+              "nl": "Tijdstip (Unix-seconden)"
+            },
+            "min": 1,
+            "max": 4102444800,
+            "step": 1
+          },
+          {
+            "name": "seconds",
+            "type": "number",
+            "title": {
+              "en": "Validity (s)",
+              "de": "Gültigkeit (s)",
+              "nl": "Geldigheid (s)"
+            },
+            "min": 1,
+            "max": 30,
+            "step": 1
+          }
+        ],
+        "advanced": true,
+        "tokens": [
+          {
+            "name": "eligible",
+            "type": "boolean",
+            "title": {
+              "en": "Fits the budget",
+              "de": "Passt ins Budget",
+              "nl": "Past binnen budget"
+            },
+            "example": false
+          },
+          {
+            "name": "explanation",
+            "type": "string",
+            "title": {
+              "en": "Result and reason",
+              "de": "Ergebnis und Grund",
+              "nl": "Resultaat en reden"
+            },
+            "example": "—"
+          }
+        ]
       },
       {
         "id": "meter_read_headroom",
@@ -6620,6 +7224,135 @@
           }
         ],
         "advanced": true
+      },
+      {
+        "id": "unit_compare_pv",
+        "title": {
+          "en": "Compare two PV inputs",
+          "de": "Zwei PV-Eingänge vergleichen",
+          "nl": "Twee PV-ingangen vergelijken"
+        },
+        "titleFormatted": {
+          "en": "Compare PV [[first]] and [[second]] with [[exposure]]",
+          "de": "PV [[first]] und [[second]] bei [[exposure]] vergleichen",
+          "nl": "Vergelijk PV [[first]] en [[second]] met [[exposure]]"
+        },
+        "hint": {
+          "en": "Use one Flow per pair. One advisory after five minutes with both inputs active, one at least 150 W and the other at most a quarter. Check shade first.",
+          "de": "Ein Flow pro Paar. Ein Hinweis nach fünf Minuten mit zwei aktiven Eingängen, einer ab 150 W, der andere höchstens ein Viertel. Zuerst Schatten prüfen.",
+          "nl": "Eén Flow per paar. Eén melding na vijf minuten met twee actieve ingangen, een vanaf 150 W en de andere maximaal een kwart. Controleer eerst schaduw."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=stream_unit|stream_5000_unit"
+          },
+          {
+            "name": "first",
+            "type": "number",
+            "title": {
+              "en": "First port",
+              "de": "Erster Eingang",
+              "nl": "Eerste ingang"
+            },
+            "min": 1,
+            "max": 4,
+            "step": 1
+          },
+          {
+            "name": "second",
+            "type": "number",
+            "title": {
+              "en": "Second port",
+              "de": "Zweiter Eingang",
+              "nl": "Tweede ingang"
+            },
+            "min": 1,
+            "max": 4,
+            "step": 1
+          },
+          {
+            "type": "dropdown",
+            "name": "exposure",
+            "title": {
+              "en": "Panel comparison",
+              "de": "Modulvergleich",
+              "nl": "Paneelvergelijking"
+            },
+            "values": [
+              {
+                "id": "shade",
+                "label": {
+                  "en": "Different or shaded",
+                  "de": "Verschieden oder verschattet",
+                  "nl": "Verschillend of schaduw"
+                }
+              },
+              {
+                "id": "matched",
+                "label": {
+                  "en": "Same rating and exposure",
+                  "de": "Gleiche Leistung und Ausrichtung",
+                  "nl": "Gelijk vermogen en oriëntatie"
+                }
+              }
+            ]
+          }
+        ],
+        "advanced": true,
+        "tokens": [
+          {
+            "name": "first_w",
+            "type": "number",
+            "title": {
+              "en": "First input (W)",
+              "de": "Erster Eingang (W)",
+              "nl": "Eerste ingang (W)"
+            },
+            "example": 300
+          },
+          {
+            "name": "second_w",
+            "type": "number",
+            "title": {
+              "en": "Second input (W)",
+              "de": "Zweiter Eingang (W)",
+              "nl": "Tweede ingang (W)"
+            },
+            "example": 30
+          },
+          {
+            "name": "held_seconds",
+            "type": "number",
+            "title": {
+              "en": "Difference held (s)",
+              "de": "Abweichung seit (s)",
+              "nl": "Verschil gedurende (s)"
+            },
+            "example": 300
+          },
+          {
+            "name": "weaker_input",
+            "type": "number",
+            "title": {
+              "en": "Lower input (0 if none)",
+              "de": "Schwächerer Eingang (0 ohne Hinweis)",
+              "nl": "Lagere ingang (0 indien geen)"
+            },
+            "example": 2
+          },
+          {
+            "name": "advisory",
+            "type": "boolean",
+            "title": {
+              "en": "New advisory",
+              "de": "Neuer Hinweis",
+              "nl": "Nieuw advies"
+            },
+            "example": true
+          }
+        ]
       }
     ]
   },

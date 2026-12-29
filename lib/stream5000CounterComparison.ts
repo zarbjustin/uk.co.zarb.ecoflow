@@ -1,3 +1,4 @@
+import type { CheckRecord } from './comparisonHistory';
 import type { DailyEnergyReport, GridEvidence } from './streamDailyEnergy';
 import { counterNames, type CounterName, type NativeCounters } from './stream5000LocalComparison';
 import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
@@ -14,6 +15,7 @@ type Sample = BatteryInterval & { checkedAt: number };
 export type ResultRow = {
   name: CounterName;
   status: 'missing' | 'decreased' | 'jump' | 'unmatched' | 'stationary' | 'measured' | 'native';
+  excluded?: 'reference' | 'coverage' | 'relay' | 'scope' | 'decreased' | 'jump' | 'unmatched';
   elapsedSec?: number; nativeWh?: number; resolutionWh?: number;
   homeyWh?: number; integratedWh?: number; differenceWh?: number; skewSec?: number;
 };
@@ -61,27 +63,37 @@ function change(name: CounterName, first: Sample, last: Sample): ResultRow {
     name, nativeWh, resolutionWh, elapsedSec: ms / 1000,
   };
   if (name !== 'charged' && name !== 'discharged') {
-    const native: ResultRow = { ...measurement, status: 'native' };
+    const native = (excluded: ResultRow['excluded']): ResultRow => ({
+      ...measurement, status: 'native', excluded,
+    });
     // Consumption has no independent Homey counter of proven scope.
-    if (name === 'consumed') return native;
+    if (name === 'consumed') return native('reference');
     const a = first.grid;
     const b = last.grid;
     const { solar } = first;
     const next = last.solar;
     let from; let to; let delta;
     if (name === 'generated') {
-      if (!solar || !next || !solar.scope || !solar.epoch || solar.scope !== next.scope || solar.epoch !== next.epoch
-        || ![solar.coveredMs, next.coveredMs, solar.wh, next.wh].every(valid)
-        || Math.abs(next.coveredMs - solar.coveredMs - (next.at - solar.at)) > 1000) return native;
+      if (!solar || !next) return native('reference');
+      if (!solar.scope || !solar.epoch || solar.scope !== next.scope || solar.epoch !== next.epoch) return native('scope');
+      if (![solar.coveredMs, next.coveredMs, solar.wh, next.wh].every(valid)
+        || next.coveredMs <= solar.coveredMs || Math.abs(next.coveredMs - solar.coveredMs - (next.at - solar.at)) > 1000) return native('coverage');
       from = solar.at; to = next.at; delta = next.wh - solar.wh;
     } else {
-      if (!a?.meter || !b?.meter || !a.epoch || a.epoch !== b.epoch || !a.meter.scope || a.meter.scope !== b.meter.scope
-        || b.relay !== a.relay || b.direct - a.direct !== b.at - a.at || b.at <= a.at) return native;
+      if (!a?.meter || !b?.meter) return native('reference');
+      if (!a.epoch || a.epoch !== b.epoch || !a.meter.scope || a.meter.scope !== b.meter.scope) return native('scope');
+      if (b.relay > a.relay) return native('relay');
+      if (![a.at, b.at, a.direct, b.direct, a.relay, b.relay].every(counter)
+        || ![a.meter[name], b.meter[name]].every(valid) || !a.at
+        || b.relay !== a.relay || b.direct - a.direct !== b.at - a.at || b.at <= a.at || Math.abs(a.at - a.meter.at) > skewMs
+        || Math.abs(b.at - b.meter.at) > skewMs) return native('coverage');
       from = a.meter.at; to = b.meter.at; delta = b.meter[name] - a.meter[name];
     }
     const skew = Math.max(Math.abs(from - before.at), Math.abs(to - after.at));
-    if (![from, to].every(Number.isSafeInteger) || to <= from || skew > skewMs
-      || !Number.isFinite(delta) || delta < 0 || delta > wattsBound(to - from) + 1) return native;
+    if (![from, to].every(Number.isSafeInteger) || from <= 0 || to <= from || skew > skewMs
+      || from > first.checkedAt || to > last.checkedAt) return native('unmatched');
+    if (delta < 0) return native('decreased');
+    if (!Number.isFinite(delta) || delta > wattsBound(to - from) + 1) return native('jump');
     return {
       ...measurement,
       homeyWh: delta,
@@ -108,14 +120,17 @@ function change(name: CounterName, first: Sample, last: Sample): ResultRow {
   };
 }
 
-/** Two voluntary reads in one open Repair session. No timer, persistent state, offset or backfill. */
+/** Only final results may leave the session. No timer, resumable baseline, offset or backfill. */
 export class CounterComparison {
   private first?: Sample;
 
   private readonly daily?: DailyEnergyReport;
   private readonly timezone?: () => string;
 
-  constructor(daily?: DailyEnergyReport, timezone?: () => string) {
+  private readonly save?: (record: CheckRecord) => Promise<boolean>;
+
+  constructor(daily?: DailyEnergyReport, timezone?: () => string, save?: (record: CheckRecord) => Promise<boolean>) {
+    this.save = save;
     this.daily = daily;
     this.timezone = timezone;
   }
@@ -128,6 +143,26 @@ export class CounterComparison {
   }
 
   async run(phase: unknown, read: (signal: AbortSignal) => Promise<BatteryInterval>, now = Date.now) {
+    const start = this.first?.checkedAt;
+    let end = 0;
+    const result = await this.check(phase, read, () => {
+      end = now();
+      return end;
+    });
+    if (!start || !this.save || phase !== 'finish') return result;
+    const state = result.status;
+    if (state !== 'compared' && state !== 'gap' && state !== 'expired' && state !== 'scope' && state !== 'unavailable') return result;
+    try {
+      const saved = await this.save({
+        start, end: state === 'unavailable' ? now() : end, state, rows: 'rows' in result ? result.rows : undefined,
+      });
+      return { ...result, saved };
+    } catch {
+      return { ...result, saved: false };
+    }
+  }
+
+  private async check(phase: unknown, read: (signal: AbortSignal) => Promise<BatteryInterval>, now = Date.now) {
     if (this.pending) return { status: 'busy' };
     const start = this.first;
     if (phase !== 'start' && phase !== 'finish') return { status: 'invalid' };

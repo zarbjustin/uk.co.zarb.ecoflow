@@ -10,7 +10,9 @@ test('compiled Modbus reader uses only reviewed FC03 spans', async () => {
   assert.equal(counts.snapshot,27);
   assert.equal(counts.target,11);
   assert.equal(counts.fallback,10);
-  assert.equal(counts.health,21);
+  assert.equal(counts.health,24); // Manual only, three read-only SOC fields bracketed by pack counts.
+  assert.equal(counts.grouped,6);
+  assert.equal(counts.member,5);
   assert.equal(Object.keys(counts).length,13);
 });
 test('package gate detects study leakage, another TCP entry point, writes and oversize reads', t => {

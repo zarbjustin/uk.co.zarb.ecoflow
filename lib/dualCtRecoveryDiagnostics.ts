@@ -75,6 +75,29 @@ export class DualCtSinglePhaseFeed {
   private lastTick = 0;
   private healthy?: boolean;
   private interruptionAt?: number;
+  private startReason?: 'expired' | 'netOnly' | 'otherGap';
+  private completed?: { ms: number; at: number; via: 'direct' | 'relay'; cause: 'expired' | 'netOnly' | 'otherGap' };
+
+  gapDetails(now: number) {
+    const last = this.completed;
+    const elapsed = now - this.lastTick;
+    const current = this.interruptionAt !== undefined && this.startReason && Number.isSafeInteger(now)
+      && elapsed >= 0 && elapsed <= 2500 ? {
+        cause: this.startReason, ms: this.lastTick - this.interruptionAt,
+      } : undefined;
+    return {
+      current,
+      last: last && Number.isSafeInteger(now) && now >= last.at ? {
+        ms: last.ms, cause: last.cause, via: last.via, ageSec: Math.floor((now - last.at) / 1000),
+      } : undefined,
+      expired: this.ticks.expiredStarts,
+      netOnly: this.ticks.netOnlyStarts,
+      otherGap: this.ticks.otherStarts,
+      noWatts: this.ticks.no_watts,
+      unavailable: this.ticks.unavailable,
+      unresolved: this.ticks.unresolvedGaps,
+    };
+  }
 
   private loseContinuity() {
     if (this.interruptionAt !== undefined) this.ticks.unresolvedGaps++;
@@ -88,6 +111,7 @@ export class DualCtSinglePhaseFeed {
     waitingReason?: string) {
     if (!Number.isSafeInteger(at) || at <= 0) {
       this.ticks.clockBreaks++;
+      this.completed = undefined;
       this.loseContinuity();
       return;
     }
@@ -96,7 +120,10 @@ export class DualCtSinglePhaseFeed {
     // elapsed time to the meter. A known bad tick can still start a new gap.
     const delayed = this.lastTick > 0 && at - this.lastTick > 2500;
     if (delayed) this.ticks.delayedRefreshes++;
-    if (at < this.lastTick) this.ticks.clockBreaks++;
+    if (at < this.lastTick) {
+      this.ticks.clockBreaks++;
+      this.completed = undefined;
+    }
     if (at < this.lastTick || (this.interruptionAt !== undefined && delayed)) {
       this.loseContinuity();
     }
@@ -116,13 +143,19 @@ export class DualCtSinglePhaseFeed {
       // Count the first observable condition only, without retaining input text.
       this.interruptionAt = at;
       this.ticks.interruptions++;
-      if (kind === 'no_watts' && published?.source === 'net_only') this.ticks.netOnlyStarts++;
+      const netOnly = kind === 'no_watts' && published?.source === 'net_only';
+      if (netOnly) this.startReason = 'netOnly';
+      else this.startReason = waitingReason === 'sample_expired' ? 'expired' : 'otherGap';
+      if (netOnly) this.ticks.netOnlyStarts++;
       else if (waitingReason === 'sample_expired') this.ticks.expiredStarts++;
       else this.ticks.otherStarts++;
     }
     // Initial acquisition is not recovery. Only close a gap we saw begin.
     if (ok && this.interruptionAt !== undefined) {
       const elapsed = at - this.interruptionAt;
+      this.completed = {
+        ms: elapsed, at, via: kind === 'direct' ? 'direct' : 'relay', cause: this.startReason ?? 'otherGap',
+      };
       this.interruptionAt = undefined;
       this.ticks.recoveries++;
       this.ticks[kind === 'direct' ? 'recoveredDirect' : 'recoveredRelay']++;

@@ -1,5 +1,23 @@
 # Codex cross-machine handover
 
+## 29 December 2026 — 2.20.1 recovery review
+
+The latest candidate is local and uncommitted on candidate/stream-2201-recovery. It contains all 2.20.0 work plus Sprints 175–180 on dabb068d0eb813df910caacef0f7bb622af1c160. Use the working tree, not the branch tip alone. Full candidate fingerprint cdb0fe34d089b3b13dd35d617ee06f3756229debc71e66f50c4845e018a87da6. The canonical development tree retains its unrelated changes. No staging, push, CI, hardware actions or publication. Continue the 2.17.6 soak independently.
+
+See the [review, validation and next monitoring procedure](STREAM_2201_RECOVERY.md).
+
+## 29 December 2026 — 2.19.0 and 2.20.0 local review
+
+Homey app only. The latest cumulative source is local and uncommitted on candidate/stream-2200-planning. It includes candidate/stream-2190-measurements and the earlier 2.18.0 work. Both worktrees start at dabb068d0eb813df910caacef0f7bb622af1c160. Use their working trees, not a checkout of the branch tip alone. The full 2.20.0 fingerprint is 1357ba84bcdae752ffd7ff595bdc6221f0000ac64422d8e623953600a1b0fe79. No staging, push, CI or device changes. Keep the 2.17.6 soak separate. Review the cumulative patch once. No Modbus control, hardware experiment or store action is approved.
+
+Read the [planning guide](STREAM_220_PLANNING.md), [measurement changes](STREAM_219_MEASUREMENTS.md) and [offline release review](STREAM_220_RELEASE_REVIEW.md).
+
+## 29 December 2026 — Sprints 159–163 · 2.18.0 local review
+
+[Engineering review](STREAM_218_REVIEW.md) and [offline firmware matrix](STREAM_218_FIRMWARE_MATRIX.json). The working changes on candidate/stream-2180-observability start at dabb068d0eb813df910caacef0f7bb622af1c160. HEAD alone is 2.17.6. Runtime fingerprint 58f36961820d0603418177e7831981f8a2269dacfb21a6b6e72ab0bccf3b24a3. No commit, push, exact CI or installation. Preserve the separate 2.17.6 observation. Review before any release action.
+
+lib/settingsSystems.ts and lib/settingsChecks.ts project verified joins and cached receipt evidence. lib/solarProgress.ts and the three Solar drivers distinguish receipts, credit and confirmation. Solar Repair checks membership again. lib/comparisonHistory.ts keeps at most eight completed per-tile windows. lib/streamCompatibility.ts projects the existing support check, without new polling. Physical Modbus commands remain disabled.
+
 ## 29 December 2026 — Combined 2.17.6 source for Development
 
 The branch candidate/stream-2176-recovery includes Sprints 148–158 on top of 2.17.4. The two local review checkpoints below describe the pre-commit work. See [the recovery review](STREAM_2176_RECOVERY_REVIEW.md) for implementation and tests. Runtime fingerprint c2e16c9321d78b3658cc97761ad5e9919b099bf6fcb365e11a9f1aedcf1a7558. Check the exact push CI, installed package and 48-hour observation separately. Keep the previous observation as partial evidence only. No store or physical control changes.

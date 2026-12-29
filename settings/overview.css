@@ -47,3 +47,8 @@ h3 {font-size:15px}
 .system-group[open] {padding-bottom:8px}
 .system-group .overview-line {border:0;padding:5px 0}
 .system-card .help {font-size:13px}
+
+#systemRows .system-card {min-width:0;overflow-wrap:anywhere}
+#systemRows .system-card .overview-line > * {min-width:0;overflow-wrap:anywhere}
+#systemRows .check-link {display:inline-block;color:var(--accent);padding:6px 0}
+#systemRows .support-report {box-sizing:border-box;display:block;width:100%;min-width:0;resize:vertical;height:12em;font:13px/1.45 monospace;background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}

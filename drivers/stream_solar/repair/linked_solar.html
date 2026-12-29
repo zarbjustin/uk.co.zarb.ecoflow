@@ -29,8 +29,11 @@
         return;
       }
       kind = which;
-      status.textContent = Homey.__('original_solar.main') + ' ' + result.suffix
-        + (kind === 'original' ? ' · ' + Homey.__('original_solar.group', { count: String(result.count) }) : '');
+      status.textContent = Homey.__(kind === 'original' ? 'checks.originalToOriginal' : 'checks.originalToLinked') + ' '
+        + Homey.__('original_solar.main') + ' ' + result.suffix
+        + (kind === 'original' ? ' · ' + Homey.__('original_solar.group', { count: String(result.count) })
+          : ' · ' + Homey.__('checks.monitored') + ' ' + result.count);
+      if (result.originals) status.textContent += ' · STREAM × ' + result.originals;
       confirm.textContent = Homey.__(kind === 'original' ? 'original_solar.useOriginal' : 'solar5000.upgrade');
       busy(false);
       confirm.hidden = false;

@@ -143,6 +143,15 @@ export class PairStudy {
     difference100: 0,
     difference500: 0,
     sameDirection500: 0,
+    pairedLocalLater: 0,
+    pairedCloudLater: 0,
+    pairedSimultaneous: 0,
+    // One episode ends on convergence or is censored by loss of continuity.
+    // Only the third consecutive independent difference qualifies as sustained.
+    resolvedSingle: 0,
+    resolvedDouble: 0,
+    cutShort: 0,
+    sustainedRuns: 0,
     pairedUnder1s: 0,
     paired1To2s: 0,
     paired2To5s: 0,
@@ -163,7 +172,10 @@ export class PairStudy {
   };
 
   interrupt() {
-    if (this.differenceRun) this.counts.difference500Interrupted++;
+    if (this.differenceRun) {
+      this.counts.difference500Interrupted++;
+      if (this.differenceRun < 3) this.counts.cutShort++;
+    }
     if (this.opposingSign) this.counts.oppositeInterrupted++;
     this.opposingSign = 0;
     this.previous = undefined;
@@ -193,6 +205,8 @@ export class PairStudy {
     else if (gap < 2000) this.counts.paired1To2s += 1;
     else this.counts.paired2To5s += 1;
     this.counts.paired += 1;
+    if (!gap) this.counts.pairedSimultaneous++;
+    else this.counts[pair.localAt > pair.cloudAt ? 'pairedLocalLater' : 'pairedCloudLater']++;
     this.counts[kind] += 1;
     if (kind === 'lowOpposite') {
       this.lowRun += 1;
@@ -233,6 +247,7 @@ export class PairStudy {
       else if (step) this.counts.difference500AfterStep += 1;
       else this.counts.difference500WithoutStep += 1;
       this.differenceRun += 1;
+      if (this.differenceRun === 3) this.counts.sustainedRuns++;
       this.counts.longestDifference500Run = Math.max(this.counts.longestDifference500Run, this.differenceRun);
       if (gap < 1000) this.counts.difference500Under1s += 1;
       else if (gap < 2000) this.counts.difference500At1To2s += 1;
@@ -240,13 +255,54 @@ export class PairStudy {
       if (!gap) this.counts.difference500Simultaneous += 1;
       else this.counts[pair.localAt > pair.cloudAt ? 'difference500LocalLater' : 'difference500CloudLater'] += 1;
       if (kind === 'same') this.counts.sameDirection500 += 1;
-    } else this.differenceRun = 0;
+    } else {
+      if (this.differenceRun === 1) this.counts.resolvedSingle++;
+      if (this.differenceRun === 2) this.counts.resolvedDouble++;
+      this.differenceRun = 0;
+    }
     this.previous = { localW: pair.localW, cloudW: pair.cloudW };
   }
 
   snapshot() {
     return { ...this.counts };
   }
+}
+
+// Each large difference can contribute to exactly one next-result bucket.
+// Episodes and individual pairs have different denominators. An interrupted
+// episode cannot masquerade as a quick recovery.
+export function comparisonSummary(h: ReturnType<PairStudy['snapshot']>) {
+  const total = h.difference500;
+  const pending = total - h.difference500NextUnder100 - h.difference500Next100To499
+    - h.difference500Next500 - h.difference500Interrupted;
+  const openShort = total - h.difference500Next500 - h.resolvedSingle - h.resolvedDouble - h.cutShort - h.sustainedRuns;
+  if (![0, 1].includes(pending) || openShort < 0 || openShort > pending
+    || total > h.paired || total !== h.difference500AfterStep + h.difference500WithoutStep + h.difference500Unanchored
+    || total !== h.difference500LocalLater + h.difference500CloudLater + h.difference500Simultaneous
+    || h.paired !== h.pairedLocalLater + h.pairedCloudLater + h.pairedSimultaneous
+    || h.difference500LocalLater > h.pairedLocalLater || h.difference500CloudLater > h.pairedCloudLater
+    || h.difference500Simultaneous > h.pairedSimultaneous || h.cutShort > h.difference500Interrupted
+    || h.sustainedRuns * 2 + h.resolvedDouble > h.difference500Next500) return undefined;
+  return {
+    pairs: h.paired,
+    total,
+    pending,
+    middle: h.difference500Next100To499,
+    broken: h.difference500Interrupted,
+    withoutStep: h.difference500WithoutStep,
+    unanchored: h.difference500Unanchored,
+    localLater: h.pairedLocalLater,
+    cloudLater: h.pairedCloudLater,
+    together: h.pairedSimultaneous,
+    localLarge: h.difference500LocalLater,
+    cloudLarge: h.difference500CloudLater,
+    togetherLarge: h.difference500Simultaneous,
+    single: h.resolvedSingle,
+    double: h.resolvedDouble,
+    cut: h.cutShort,
+    sustained: h.sustainedRuns,
+    longestRun: h.longestDifference500Run,
+  };
 }
 
 // Copy only known, bounded numeric fields. Never spread driver data into support output.

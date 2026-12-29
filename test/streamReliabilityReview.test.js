@@ -20,7 +20,8 @@ const series=Array.from({length:2881},(_,i)=>minute(i));
 test('startup accounts for simultaneous missing counters once, and distinguishes loss from a missing poll',()=>{
   const polls=[{at:1,counters:baseline},{at:3001,counters:Array(8).fill(null)},{at:6001,counters:baseline}];
   const result=startup(baseline,polls);
-  a.deepEqual(result,{status:'returned-with-gap',missing:8,missingPolls:1,allMissingPolls:1,longestGapPolls:1,
+  a.deepEqual(result,{summary:{visibility:'returned',ledger:'nondecreasing',cause:'other_or_mixed',
+    currentReady:0,allReady:false},status:'returned-with-gap',missing:8,missingPolls:1,allMissingPolls:1,longestGapPolls:1,
     drops:0,returns:1,lastReturnMs:3000,pending:false});
   a.equal(startup(baseline,polls.slice(0,2)).status,'missing');
   a.equal(startup(baseline,[...polls,{at:9000,counters:[1,...baseline.slice(1)]}]).status,'decrease');

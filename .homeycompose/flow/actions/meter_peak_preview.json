@@ -1,0 +1,140 @@
+{
+  "id": "meter_peak_preview",
+  "title": {
+    "en": "Preview additional import",
+    "de": "Zusätzlichen Bezug prüfen",
+    "nl": "Extra afname bekijken"
+  },
+  "titleFormatted": {
+    "en": "Preview [[request]] W at [[limit]] W with [[controller]] and [[priority]] from [[observed]] for [[seconds]] s",
+    "de": "Prüfe [[request]] W bei [[limit]] W mit [[controller]] und [[priority]] ab [[observed]] für [[seconds]] s",
+    "nl": "Controleer [[request]] W bij [[limit]] W met [[controller]] en [[priority]] vanaf [[observed]] voor [[seconds]] s"
+  },
+  "hint": {
+    "en": "Advice only, using direct CT1. Use fresh priority and observation time tags. No permission to charge, export or switch a load.",
+    "de": "Nur Schätzung mit direktem CT1. Aktuelle Prioritäts- und Zeit-Tags verwenden. Keine Freigabe zum Laden, Einspeisen oder Schalten.",
+    "nl": "Alleen advies met directe CT1. Gebruik actuele prioriteits- en tijdtags. Geen toestemming om te laden, leveren of schakelen."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "name": "request",
+      "type": "number",
+      "title": {
+        "en": "Additional load (W)",
+        "de": "Zusatzlast (W)",
+        "nl": "Extra belasting (W)"
+      },
+      "min": 1,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "name": "limit",
+      "type": "number",
+      "title": {
+        "en": "Import budget (W)",
+        "de": "Bezugsbudget (W)",
+        "nl": "Afnamebudget (W)"
+      },
+      "min": 1,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "type": "dropdown",
+      "name": "controller",
+      "title": {
+        "en": "Controller",
+        "de": "Steuerung",
+        "nl": "Regelaar"
+      },
+      "values": [
+        {
+          "id": "unknown",
+          "label": {
+            "en": "Unknown",
+            "de": "Unbekannt",
+            "nl": "Onbekend"
+          }
+        },
+        {
+          "id": "external",
+          "label": {
+            "en": "Externally managed",
+            "de": "Extern gesteuert",
+            "nl": "Extern beheerd"
+          }
+        },
+        {
+          "id": "practice",
+          "label": {
+            "en": "Homey simulation",
+            "de": "Homey-Simulation",
+            "nl": "Homey-simulatie"
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "name": "priority",
+      "title": {
+        "en": "Priority tag (clear / busy)",
+        "de": "Priorität (clear / busy)",
+        "nl": "Prioriteit (clear / busy)"
+      }
+    },
+    {
+      "name": "observed",
+      "type": "number",
+      "title": {
+        "en": "Priority time (Unix seconds)",
+        "de": "Zeitpunkt (Unix-Sekunden)",
+        "nl": "Tijdstip (Unix-seconden)"
+      },
+      "min": 1,
+      "max": 4102444800,
+      "step": 1
+    },
+    {
+      "name": "seconds",
+      "type": "number",
+      "title": {
+        "en": "Validity (s)",
+        "de": "Gültigkeit (s)",
+        "nl": "Geldigheid (s)"
+      },
+      "min": 1,
+      "max": 30,
+      "step": 1
+    }
+  ],
+  "advanced": true,
+  "tokens": [
+    {
+      "name": "eligible",
+      "type": "boolean",
+      "title": {
+        "en": "Fits the budget",
+        "de": "Passt ins Budget",
+        "nl": "Past binnen budget"
+      },
+      "example": false
+    },
+    {
+      "name": "explanation",
+      "type": "string",
+      "title": {
+        "en": "Result and reason",
+        "de": "Ergebnis und Grund",
+        "nl": "Resultaat en reden"
+      },
+      "example": "—"
+    }
+  ]
+}

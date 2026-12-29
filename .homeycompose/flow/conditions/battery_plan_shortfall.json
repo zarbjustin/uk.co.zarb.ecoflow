@@ -1,0 +1,26 @@
+{
+  "id": "battery_plan_shortfall",
+  "title": {
+    "en": "The latest plan has a shortfall",
+    "de": "Die letzte Planung zeigt eine Lücke",
+    "nl": "De laatste planning toont een tekort"
+  },
+  "titleFormatted": {
+    "en": "The latest plan has a shortfall",
+    "de": "Die letzte Planung zeigt eine Lücke",
+    "nl": "De laatste planning toont een tekort"
+  },
+  "hint": {
+    "en": "Run Estimate an energy shortfall first. Missing or expired data stops the check.",
+    "de": "Zuerst die Energielücke schätzen. Fehlende oder alte Werte stoppen die Prüfung.",
+    "nl": "Schat eerst het energietekort. Ontbrekende of verlopen gegevens stoppen de controle."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream|stream_5000_system"
+    }
+  ],
+  "tokens": []
+}

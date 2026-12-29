@@ -39,7 +39,7 @@
       const unknown = devices.filter(d => typeof d.available !== 'boolean').length;
       if (unknown) line(summary, t('unknown'), unknown);
       if (data.partial) add(summary, 'p', t('partial'), 'connection-notice');
-      window.StreamSystems.render({ parent: panels, summary, devices, partial: data.partial,
+      window.StreamSystems.render({ parent: panels, summary, snapshotVersion: data.version, devices, partial: data.partial,
         t, translate: key => Homey.__(key), add, line, flag });
       line(energy, t('grid'), meters.length);
       meters.forEach((d,i) => {

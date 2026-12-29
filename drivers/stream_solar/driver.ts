@@ -23,7 +23,12 @@ module.exports = class StreamSolarDriver extends Homey.Driver {
   async onRepair(session: any, device: any): Promise<void> {
     let original: OriginalRoute | undefined;
     let revision = 0;
-    let preview: { main: string; account: string } | undefined;
+    let preview: { main: string; account: string; membership: string; at: number } | undefined;
+    session.setHandler('disconnect', async () => {
+      revision++;
+      original = undefined;
+      preview = undefined;
+    });
     session.setHandler('review_original_source', async () => {
       const current = ++revision;
       original = undefined;
@@ -50,7 +55,7 @@ module.exports = class StreamSolarDriver extends Homey.Driver {
       const source = await device.reviewLinkedSource();
       if (revision !== current) throw Error(this.homey.__('solar5000.selection'));
       preview = source;
-      return { suffix: source.main.slice(-4) };
+      return { suffix: source.main.slice(-4), count: source.members.length, originals: source.originals };
     });
     session.setHandler('confirm_solar_source', async () => {
       const expected = preview;

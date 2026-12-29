@@ -308,12 +308,31 @@ function summaryData(homey, query = {}) {
       : setting(d, 'local_monitoring_enabled') !== true ? 'off'
         : local?.validMs > 0 && ['local', 'mixed'].includes(local.source) ? 'receiving' : 'waiting';
     if (localStatus === 'receiving') deadlines.push(now + local.validMs);
+    const advice = d.widgetWindow?.(now);
+    const planned = finite(advice?.kwh) !== null && advice.kwh >= 0 && advice.kwh <= 2400
+      && finite(advice.remainingMs) > 0 && typeof advice.solar === 'boolean';
+    if (planned) deadlines.push(now + advice.remainingMs);
     const ttl = Math.min(15000, ...deadlines.map(t => t - now));
     const minutes = calculateRuntimeMinutes({ usableEnergyKwh: usable, batteryPowerW: watts,
       efficiency: efficiencyPercent(setting(d, 'discharge_efficiency_percent')) });
     const filling = space != null && watts >= MIN_DISCHARGE_POWER_W ? Math.ceil(60000 * space / watts) : null;
+    const detail = {};
+    try {
+      const proof = d.widgetCheckSummary?.();
+      if (proof && ['compared','gap','scope','expired','unavailable'].includes(proof.checked)) {
+        detail.checked = proof.checked;
+        if (proof.checked === 'compared' && Number.isInteger(proof.matched)
+          && proof.matched >= 0 && proof.matched <= 5) detail.matched = proof.matched;
+      }
+      if (proof && local && [proof.lost,proof.returned].every(n => Number.isSafeInteger(n) && n >= 0)
+        && proof.lost > 0 && proof.returned <= proof.lost) {
+        detail.lost = proof.lost;
+        detail.returned = proof.returned;
+      }
+    } catch { /* Optional history cannot invalidate live data. */ }
     return {
-      ok: true, name: d.getName(), soc, watts, usable, space, ttl, localStatus,
+      ok: true, name: d.getName(), soc, watts, usable, space, ttl, localStatus, ...detail,
+      ...(planned ? { gapKwh: advice.kwh, withSolar: advice.solar } : {}),
       powerAge: watts == null ? null : Math.floor((now - view.power.at) / 1000),
       socAge: soc == null ? null : Math.floor((now - view.charge.at) / 1000),
       toFloor: minutes == null ? null : Math.floor(minutes), toLimit: filling != null && filling <= MAX_RUNTIME_MINUTES ? filling : null,

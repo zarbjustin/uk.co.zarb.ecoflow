@@ -30,6 +30,8 @@ test('one-sided low readings and a large same-direction event stay distinct and 
     oppositeAfterStep:0,oppositeWithoutStep:1,oppositeUnanchored:0,oppositePersistedNext:0,
     oppositeReversedNext:0,oppositeResolvedNext:0,oppositeIndeterminateNext:1,oppositeInterrupted:0,
     lowLocalDischarge:45,longestLowRun:44,difference100:1,difference500:1,sameDirection500:1,
+    pairedLocalLater:0,pairedCloudLater:45,pairedSimultaneous:4,
+    resolvedSingle:1,resolvedDouble:0,cutShort:0,sustainedRuns:0,
     pairedUnder1s:49,paired1To2s:0,paired2To5s:0,
     difference500Under1s:1,difference500At1To2s:0,difference500At2To5s:0,
     difference500LocalLater:0,difference500CloudLater:1,difference500Simultaneous:0,

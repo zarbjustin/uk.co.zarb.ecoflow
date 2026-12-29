@@ -1110,3 +1110,51 @@ test('the delayed display cannot reintroduce cloud PV, SOC or grid received befo
   assert.equal(fresh.later.length,1);
   assert.deepEqual(Object.keys(fresh.later[0].readings),['systemSoc']);
 });
+
+for (const [leg, stage] of [[1,'opening'],[2,'main'],[3,'closing']]) {
+  test('budget and cached fallback at '+stage+' timeout use the original group deadline', async t=>{
+    const r=localRig(t),s=r.make(r.member);
+    r.handle=async()=>r.advance(r.calls.length===leg?8000-(leg-1)*1500:1500);
+    s.device.getComparisonReadings=()=>({systemBatteryW:{value:0,receivedAt:now+7999}});
+    s.resume();await r.step(0);
+    function assertTimedOut() {
+      assert.equal(r.calls.length,leg);
+      assert.equal(s.batteryPoint(),undefined);
+      assert.equal(s.healthSnapshot().timeoutFailures,1);
+      assert.equal(s.timingSnapshot().failure.stage,stage);
+    }
+    assertTimedOut();
+    s.recordFallback(0);
+    const {failure}=s.timingSnapshot();
+    assert.equal(failure.fallback,'app');
+    assert.equal(failure.leftMs,8000-(leg-1)*1500);
+    assert.equal(failure.spentMs,failure.leftMs);
+    assert.equal(s.timingSnapshot()[stage].attempts,1);
+    await r.step(11999);assertTimedOut();
+    r.handle=undefined;
+    await r.step(10000);
+    assert.equal(s.current('systemBatteryW'),true);
+    assert.deepEqual(s.timingSnapshot().failure,failure);
+    assert.equal(s.timingSnapshot()[stage].attempts,2);
+    s.stop();
+    assert.equal(s.timingSnapshot(),undefined);
+  });
+}
+
+test('timing lookup respects route freshness, fresh zero and display fallback without a second device read',async t=>{
+  const r=localRig(t),s=r.make(r.main);
+  const app={systemBatteryW:at(9)},cloud={systemBatteryW:at(0)};
+  s.device.getComparisonReadings=()=>app;
+  r.homey.app={latestStream5000Report:()=>({main:r.main,fields:cloud})};
+  r.handle=async()=>{throw Error('timeout');};
+  s.resume(); await r.step(0);
+  s.recordFallback(now);
+  assert.equal(s.timingSnapshot().failure.fallback,'none');
+  cloud.systemBatteryW.receivedAt=now+20000;
+  await r.step(20000);s.recordFallback(now);
+  assert.equal(s.timingSnapshot().failure.fallback,'cloud');
+  assert.equal(s.snapshot(false,now,now).readings.systemBatteryW.value,0);
+  await r.step(40000);s.recordFallback(now);
+  assert.equal(s.timingSnapshot().failure.fallback,'none');
+  assert.equal(r.calls.length,3);
+});

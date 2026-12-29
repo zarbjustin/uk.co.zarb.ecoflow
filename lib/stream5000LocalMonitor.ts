@@ -299,6 +299,19 @@ export class LocalMonitor {
 
   private pvEpoch = {};
 
+  // Resolve just the remote battery field after a failed poll. Avoid building
+  // a widget, looking up Solar, or running the continuity summary on a timeout.
+  fallbackPowerSource(app: Report, remote: Report | undefined, routeAt: number) {
+    if (!this.valid() || !Number.isSafeInteger(routeAt) || routeAt < 0) return undefined;
+    const now = this.clock();
+    const power = (data: Report | undefined, source: 'app' | 'cloud') => {
+      const point = data?.systemBatteryW;
+      if (!point || point.receivedAt <= routeAt) return undefined;
+      return observation(data, 'systemBatteryW', source, now)?.source;
+    };
+    return power(app, 'app') ?? power(remote, 'cloud') ?? 'none';
+  }
+
   // Direct receipt only. Return a copy so consumers cannot alter monitoring.
   batteryPoint() {
     if (!this.current('systemBatteryW')) return undefined;

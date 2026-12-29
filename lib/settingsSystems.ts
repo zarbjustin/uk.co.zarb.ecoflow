@@ -1,4 +1,6 @@
 import { stream5000ConfigurationSnapshot, type Stream5000Task } from './stream5000Configuration';
+import { projectChecks } from './settingsChecks';
+import { safeVersion } from './streamCompatibility';
 import { localLifetimeMs } from './stream5000Continuity';
 import { stream5000ModelFromSn } from './stream5000Models';
 
@@ -127,17 +129,20 @@ function originalSettings(device: any) {
 }
 
 type Row = Record<string, any>;
-type Binding = { main: string; anchor: string; configuration?: unknown; firmware?: string };
+type Binding = { main: string; anchor: string; configuration?: unknown; firmware?: string; packs?: number; packCheck?: unknown };
 export type SettingsInventory = { row: Row; device: any }[];
 
 // Only this function sees the private join keys. Never attach them or a raw report to a row.
 export function projectSystems(inventory: SettingsInventory, now: number, incomplete: () => void) {
+  const mains = new Map<Row, string>();
   const monitors: Binding[] = [];
   const batteries: { row: Row; binding: Binding }[] = [];
   for (const { row, device } of inventory) {
     try {
       if (row.driver === 'stream') {
-        if (row.available === true && device.energyReporter?.(now)) {
+        const reporter = row.available === true && device.energyReporter?.(now);
+        if (reporter) {
+          mains.set(row, reporter);
           row.link = 'main';
           row.config = originalSettings(device);
         }
@@ -161,15 +166,22 @@ export function projectSystems(inventory: SettingsInventory, now: number, incomp
       const { main, anchor, firmware } = binding;
       const model = stream5000ModelFromSn(main);
       if (!model || !stream5000ModelFromSn(anchor)) continue;
-      if (batteries.filter((entry) => entry.binding.main === main).length !== 1) {
+      if (batteries.some((entry) => entry.row !== row && (entry.binding.main === main || entry.binding.anchor === anchor
+        || entry.binding.anchor === main || entry.binding.main === anchor))
+        || monitors.some((m) => (m.anchor === main || m.anchor === anchor) && m.main !== main)) {
         row.conflict = true;
         delete row.widget;
         continue;
       }
       row.link = main === anchor ? 'main' : 'member';
+      mains.set(row, main);
       row.model = model.name;
+      if (Number.isInteger(binding.packs) && binding.packs! >= 0 && binding.packs! <= 3 && safeVersion(firmware)) {
+        row.packs = binding.packs;
+        if (binding.packCheck) row.packCheck = binding.packCheck;
+      }
       row.config = mainConfiguration(binding.configuration);
-      if (typeof firmware === 'string' && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(firmware)) row.firmware = firmware;
+      if (safeVersion(firmware)) row.firmware = firmware;
       row.monitors = monitors.filter((m) => m.main === main && stream5000ModelFromSn(m.anchor)
         && monitors.filter((other) => other.anchor === m.anchor).length === 1)
         .map((m) => ({ role: m.anchor === main ? 'main' : 'member', model: stream5000ModelFromSn(m.anchor)!.name }));
@@ -177,4 +189,13 @@ export function projectSystems(inventory: SettingsInventory, now: number, incomp
       incomplete();
     }
   }
+  for (const [row, main] of mains) {
+    if ([...mains.values()].filter((key) => key === main).length > 1) {
+      row.conflict = true;
+      delete row.widget;
+      delete row.link;
+      delete row.config;
+    }
+  }
+  projectChecks(inventory, mains, now, incomplete);
 }

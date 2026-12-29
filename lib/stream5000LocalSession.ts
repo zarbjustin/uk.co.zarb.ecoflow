@@ -1,4 +1,6 @@
 import type Homey from 'homey';
+import { LinkedPollTiming, linkedDeadlineMs } from './linkedPollTiming';
+import { PackChecks } from './packChecks';
 import { appAuthCredentialsRevision } from './appAuthPairing';
 import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
@@ -62,15 +64,16 @@ type GroupReader<T> = (address: unknown, sn: string, signal: AbortSignal,
 // An aggregate paired to a member may follow only a separately paired, confirmed
 // main. Check the member on both sides of the main reading, never add its echo.
 async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], device: Battery, main: Battery,
-  signal: AbortSignal, read: GroupReader<T>, host = '') {
+  signal: AbortSignal, read: GroupReader<T>, host = '', timing?: LinkedPollTiming) {
   if (signal.aborted) throw Error('unavailable');
   const abort = new AbortController();
   const cancel = () => abort.abort();
   // A busy event loop can deliver a network promise before its overdue
   // timeout callback. Check the original group deadline between all legs.
-  const limitMs = 8000;
+  const limitMs = linkedDeadlineMs;
   let stage: PollStage = main === device ? 'main' : 'opening';
   const expired = readDeadline(limitMs);
+  const finishStage = timing?.begin(stage);
   const checkDeadline = () => {
     if (expired()) cancel();
     if (abort.signal.aborted) throw Error('unavailable');
@@ -82,24 +85,29 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
       (address, sn, port) => readLocalMonitor(address, sn, abort.signal, undefined, port, true));
     const first = main === device ? null : await inspectMember();
     checkDeadline();
+    if (first) finishStage?.('main');
     stage = 'main';
     const result = await withLocalBattery(homey, main, host,
       (address, sn, port) => read(address, sn, abort.signal, port, (key) => !first || first.groupKey === key));
     if (first && first.groupKey !== result.groupKey) throw Error('scope');
     checkDeadline();
     if (first) {
+      finishStage?.('closing');
       stage = 'closing';
       if ((await inspectMember()).groupKey !== first.groupKey) throw Error('scope');
       checkDeadline();
     }
+    finishStage?.();
     return result;
   } catch (error) {
     // Keep cancellation and identity failures distinct from the shared deadline.
     // A rejected read can settle after the deadline but before the timer.
     // Never mask an identity, binding or protocol error as a transient timeout.
     const reason = error instanceof Error ? error.message : '';
-    if (!signal.aborted && (reason === 'timeout'
-      || (reason === 'unavailable' && (abort.signal.aborted || expired())))) throw new PollTimeout(stage);
+    const timeoutReached = !signal.aborted && (reason === 'timeout'
+      || (reason === 'unavailable' && (abort.signal.aborted || expired())));
+    finishStage?.(undefined, timeoutReached);
+    if (timeoutReached) throw new PollTimeout(stage);
     throw error;
   } finally {
     signal.removeEventListener('abort', cancel);
@@ -124,7 +132,25 @@ export class LocalSession {
   private verifying?: AbortController;
   private comparing?: AbortController;
   private liveMain?: string;
-  private healthFirmware?: { version: string; main: string; at: number; revision: string };
+  private readonly packChecks = new PackChecks();
+  private timing?: LinkedPollTiming;
+
+  timingSnapshot() {
+    return this.monitor?.healthSnapshot() && this.timing?.snapshot();
+  }
+
+  recordFallback(routeAt: number) {
+    this.timing?.recordFallback(() => {
+      if (!this.monitor || this.device.getSetting(settingKey) !== true) return undefined;
+      let app: Report = {};
+      try {
+        app = this.device.getComparisonReadings();
+      } catch { /* The display may still have a valid cloud observation. */ }
+      return this.monitor.fallbackPowerSource(app, cloud(this.device)?.fields, routeAt);
+    });
+  }
+
+  private healthFirmware?: { detail?: ReturnType<PackChecks['observe']>; current: () => boolean; packs?: number; version: string; main: string; at: number; revision: string };
 
   private readonly device: Owner;
   private readonly owner = Symbol('local-monitor');
@@ -136,7 +162,9 @@ export class LocalSession {
   stop() {
     this.comparing?.abort();
     this.liveMain = undefined;
+    this.timing = undefined;
     this.healthFirmware = undefined;
+    this.packChecks.reset();
     this.verifying?.abort();
     this.monitor?.stop();
     this.monitor = undefined;
@@ -288,6 +316,7 @@ export class LocalSession {
       if (retry !== undefined) device.homey.clearTimeout(retry);
       retry = undefined;
     };
+    const timing = new LinkedPollTiming();
     const monitor = new LocalMonitor(pin,
       async (signal) => {
         const owner = owners.get(main);
@@ -298,7 +327,7 @@ export class LocalSession {
         const member = main !== saved && target === device ? mainUnit(device, saved) : device;
         const result = await readGroup(device.homey, member, target, signal,
           (address, sn, active, port, accepts) => readLocalMonitor(address, sn, active, undefined, port, false, plan,
-            (key) => accepts(key) && route(key)?.scope === pin.scope));
+            (key) => accepts(key) && route(key)?.scope === pin.scope), '', timing);
         if (mainUnit(device, main, true) !== target || (member !== device && mainUnit(device, saved) !== member)) {
           throw Error('scope');
         }
@@ -312,7 +341,9 @@ export class LocalSession {
       });
     this.liveMain = main;
     this.healthFirmware = undefined;
+    this.packChecks.reset();
     this.monitor = monitor;
+    this.timing = timing;
     this.onRouteChange?.();
     const tick = (delayed = false) => {
       if (this.monitor !== monitor || this.timer === undefined) return;
@@ -457,16 +488,48 @@ export class LocalSession {
     return undefined;
   }
 
+  checkedHealth(main: string, now: number) {
+    const saved = this.healthFirmware;
+    if (!saved?.detail || !this.cachedFirmware(main, now)) return undefined;
+    try {
+      if (!saved.current()) return undefined;
+    } catch {
+      return undefined;
+    }
+    return { ...saved.detail, ageSec: Math.floor((now - saved.at) / 1000) };
+  }
+
+  cachedPacks(main: string, now: number) {
+    return this.cachedFirmware(main, now) ? this.healthFirmware?.packs : undefined;
+  }
+
   async healthSample(signal: AbortSignal, host: unknown) {
     if (typeof host !== 'string' || /\.(?:0|255)$/.test(host)) throw Error('invalid');
     this.healthFirmware = undefined;
-    const { result, current, serial } = await this.explicitRead(signal,
-      (address, sn, active, port, accepts) => readLocalHealth(address, sn, active, undefined, port, accepts), host);
+    const started = Date.now();
+    const {
+      result, current, serial, scope,
+    } = await this.explicitRead(signal,
+      (address, sn, active, port, accepts) => readLocalHealth(address, sn, active, undefined, port, accepts), host)
+      .catch((error) => {
+        this.packChecks.reset();
+        throw error;
+      });
     if (!current() || signal.aborted) throw Error('scope');
+    if (Date.now() < started || Date.now() - started >= 15000) {
+      this.packChecks.reset();
+      throw Error('timeout');
+    }
     const version = result.summary.firmware;
     if (typeof version === 'string') {
       this.healthFirmware = {
-        version, main: serial, at: Date.now(), revision: appAuthCredentialsRevision(this.device.homey),
+        detail: this.packChecks.observe(scope, result.summary, Date.now()),
+        current,
+        packs: result.summary.packs?.length,
+        version,
+        main: serial,
+        at: Date.now(),
+        revision: appAuthCredentialsRevision(this.device.homey),
       };
     }
     return result.summary;

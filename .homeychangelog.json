@@ -1,4 +1,24 @@
 {
+  "2.20.1": {
+    "en": "See how power differences resolve, when Dual CT readings recover and where a local battery check timed out. Existing Flows and Energy counters are preserved.",
+    "de": "Prüfe Leistungsabweichungen, die Rückkehr von Dual-CT-Messwerten und Zeitüberschreitungen beim lokalen Akkuabruf. Bestehende Flows und Energiezähler bleiben erhalten.",
+    "nl": "Bekijk het verloop van vermogensverschillen, het herstel van Dual CT en time-outs tijdens lokale batterijcontroles. Bestaande Flows en energietellers blijven behouden."
+  },
+  "2.20.0": {
+    "en": "Estimate energy shortfalls, compare reported schedules with measured activity and preview import headroom in Advanced Flow. Includes notification examples. No new battery commands.",
+    "de": "Schätze Energielücken, vergleiche Zeitpläne mit Messwerten und prüfe Bezugsreserven in Advanced Flow. Mit Benachrichtigungsbeispielen. Keine neuen Akkubefehle.",
+    "nl": "Schat energietekorten, vergelijk schema’s met werkelijke activiteit en bekijk afnameruimte in Advanced Flow. Met meldingsvoorbeelden. Geen nieuwe batterijopdrachten."
+  },
+  "2.19.0": {
+    "en": "Review battery health, individual PV inputs and independent meter comparisons in System Overview. No automatic control.",
+    "de": "Prüfe Akkuzustand, einzelne PV-Eingänge und unabhängige Zählervergleiche in der Systemübersicht. Keine automatische Steuerung.",
+    "nl": "Controleer batterijstatus, afzonderlijke PV-ingangen en onafhankelijke metervergelijkingen in het systeemoverzicht. Geen automatische bediening."
+  },
+  "2.18.0": {
+    "en": "System Overview explains setup, local recovery and Solar generation. Review recent energy comparisons and preview a compatibility report before sharing.",
+    "nl": "Systeemoverzicht geeft uitleg over de installatie, lokaal herstel en zonneproductie. Bekijk recente energievergelijkingen en controleer het compatibiliteitsrapport voordat je het deelt.",
+    "de": "Die Systemübersicht erklärt Einrichtung, lokale Wiederherstellung und Solarerzeugung. Prüfe letzte Energievergleiche und den Kompatibilitätsbericht vor dem Teilen."
+  },
   "2.17.6": {
     "en": "The battery widget now clears old fallback readings when the main unit changes. Improved diagnostics for repeated readings, conflicting power directions and local connection timeouts.",
     "nl": "De batterijwidget wist oude terugvalwaarden wanneer de hoofdeenheid verandert. Betere diagnostiek voor dubbele metingen, tegengestelde vermogensrichtingen en time-outs van de lokale verbinding.",

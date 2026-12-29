@@ -3,7 +3,6 @@
 import { createHash } from 'node:crypto';
 import { EnergyWatch, View } from '../../lib/energyFlows';
 import { solarSupply } from '../../lib/energyAdvice';
-import { STREAM_5000_POWER_FRESH_MS } from '../../lib/stream5000Readings';
 import { AlertDispatch } from '../../lib/streamSystemAlerts';
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { perPvWatts, solarPowerWatts } from '../../lib/streamMapping';
@@ -16,6 +15,8 @@ import { EnergyCheckpoint } from '../../lib/EnergyCheckpoint';
 import { STREAM_LIVE_TTL_MS } from '../../lib/StreamLiveReadings';
 
 import { appAccountBinding, appAuthClientFromSettings } from '../../lib/appAuthPairing';
+import { SolarProgress, observeProjection } from '../../lib/solarProgress';
+import { STREAM_5000_POWER_FRESH_MS } from '../../lib/stream5000Readings';
 import { LinkedSolarTracking } from '../../lib/linkedSolarTracking';
 import { solarContributorKey, solarSystems, systemSolarWatts } from '../../lib/stream5000SolarSystems';
 import { SolarGeneration } from '../../lib/stream5000Solar';
@@ -40,6 +41,28 @@ function sourceSn(value: unknown): string | undefined {
  * solar counter.
  */
 module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
+  private originalProgress = new SolarProgress();
+
+  settingsSolar(now: number) {
+    const binding = this.binding();
+    const verified = binding && this.linkedVerified() && this.linkedSubscribed;
+    const main = binding ? verified && binding.main : this.getOriginalSolarReporter();
+    const members = binding ? this.verified?.members : this.original?.members;
+    const progress = binding ? this.linkedGeneration?.progress : this.originalProgress;
+    let reason: string | undefined;
+    if (this.energyReadOnly) reason = 'blocked';
+    else if (!main || this.changingSource) reason = 'unverified';
+    else if (binding ? this.linkedTracking.warning : this.trackingReference(this.lastAppliedPv)) reason = 'mismatch';
+    else if (!this.getAvailable()) reason = 'offline';
+    return {
+      main,
+      kind: binding ? 'linked' : 'original',
+      originals: verified ? this.verified?.originals : undefined,
+      members: main ? members : undefined,
+      progress: progress?.snapshot(now, binding ? STREAM_5000_POWER_FRESH_MS : STREAM_LIVE_TTL_MS, reason) ?? { status: 'waiting' },
+    };
+  }
+
   private generatedWh = 0;
   private lastTs = 0;
   private lastAppliedPv = 0;
@@ -57,7 +80,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
 
   private readonly linkedTracking = new LinkedSolarTracking();
   private linkedGeneration?: SolarGeneration;
-  private verified?: { at: number; owners: string; credentials: string; members: string[]; scope: object };
+  private verified?: { originals: number; membership: string; at: number; owners: string; credentials: string; members: string[]; scope: object };
   private verifying?: Promise<void>;
   private safetyTimer?: NodeJS.Timeout;
   private changingSource = false;
@@ -155,6 +178,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     if (!valid()) throw Error('Solar route expired');
     if (!this.energyReadOnly && stamp !== route.scope) await this.setStoreValue('solarOriginalScope', route.scope);
     if (!valid()) throw Error('Solar route expired');
+    if (!continuous) this.originalProgress = new SolarProgress();
     this.original = route;
     if (!continuous) await this.showInputs(route.members);
   }
@@ -221,7 +245,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     this.resetLiveReadingReceipts();
   }
 
-  async reviewLinkedSource(onMembers?: (members: string[]) => void): Promise<Binding> {
+  async reviewLinkedSource() {
     const client = appAuthClientFromSettings(this.homey);
     const error = () => Error(this.homey.__('solar5000.topology'));
     if (!client || !this.energyKnown || this.energyReadOnly || this.isShuttingDown()) throw error();
@@ -229,24 +253,32 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     const groups = await solarSystems(this, await client.getDeviceList(), this, this.getData().sn);
     if (groups.length !== 1 || !isSupportedStream5000Sn(groups[0].main) || client !== appAuthClientFromSettings(this.homey)) throw error();
     if (groups[0].occupied) throw Error(this.homey.__('original_solar.unavailable'));
-    onMembers?.(groups[0].units.slice().sort());
-    return { main: groups[0].main, account };
+    const {
+      membership, originals = 0, main, units,
+    } = groups[0];
+    if (!membership || !units.length) throw error();
+    return {
+      main, account, membership, originals, members: units.slice().sort(), at: Date.now(),
+    };
   }
 
-  async confirmLinkedSource(expected: Binding): Promise<void> {
+  async confirmLinkedSource(expected: Binding & { membership: string; at: number }): Promise<void> {
     if (this.changingSource || this.binding()) throw Error(this.homey.__('solar5000.selection'));
     this.changingSource = true;
     try {
       const credentials = this.credentialsKey();
       const owners = solarContributorKey(this, this);
       const source = await this.reviewLinkedSource();
+      if (source.membership !== expected.membership) throw Error(this.homey.__('solar5000.selection'));
       if (source.main !== expected.main || source.account !== expected.account) throw Error(this.homey.__('solar5000.selection'));
       await this.queueDeviceWork(async () => {
         await this.energyCheckpoint?.flush();
         if (this.isShuttingDown() || credentials !== this.credentialsKey() || owners !== solarContributorKey(this, this)
           || !this.energyKnown || this.energyReadOnly || this.binding()) throw Error(this.homey.__('solar5000.selection'));
         // One durable choice. The existing precise counter stays with the same Homey device.
-        await this.setStoreValue('originalSolarBinding', source);
+        const age = Date.now() - expected.at;
+        if (!Number.isSafeInteger(age) || age < 0 || age >= 60000) throw Error(this.homey.__('solar5000.selection'));
+        await this.setStoreValue('originalSolarBinding', { main: source.main, account: source.account });
         this.startLinkedAccounting();
         this.mismatch = undefined;
         this.resetLiveReadingReceipts();
@@ -351,10 +383,8 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         }
         const owners = solarContributorKey(this, this);
         const credentials = this.credentialsKey();
-        let members: string[] = [];
-        const found = await this.reviewLinkedSource((units) => {
-          members = units;
-        });
+        const found = await this.reviewLinkedSource();
+        const { members, originals, membership } = found;
         if (this.isShuttingDown() || lifecycle !== this.lifecycleGeneration) return;
         const checkCurrent = () => {
           const age = Date.now() - at;
@@ -365,7 +395,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         checkCurrent();
         const old = this.verified;
         const scope = old && old.owners === owners && old.credentials === credentials
-          && old.members.join(',') === members.join(',') ? old.scope : {};
+          && old.membership === membership ? old.scope : {};
         if (old && scope !== old.scope) {
           // A change of members can change the PV total even when the main is unchanged.
           // Block queued readings from borrowing the next verification while we clear it.
@@ -375,7 +405,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
           checkCurrent();
         }
         this.verified = {
-          at, owners, credentials, members, scope,
+          at, owners, credentials, members, scope, originals, membership,
         };
       } catch {
         this.verified = undefined;
@@ -614,6 +644,7 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
         return;
       }
       const power = raw;
+      this.originalProgress.accepted(now, power, !this.energyReadOnly && power > 0 ? dtMs : 0);
       if (this.energyReadOnly) {
         this.lastTs = 0;
         await this.applyLiveReading('measure_power', power, now);
@@ -687,7 +718,14 @@ module.exports = class StreamSolarDevice extends BaseEcoFlowDevice {
     const total = this.generatedWh / 1000;
     const next = validTotal(projection) ? Math.max(projection, total) : total;
     if (projection !== next) {
-      await this.setCapabilityValue('meter_power', next).catch((e) => this.error('meter_power', e));
+      const progress = this.binding() ? this.linkedGeneration?.progress : this.originalProgress;
+      try {
+        await this.setCapabilityValue('meter_power', next);
+        if (progress) observeProjection(progress, this, next);
+      } catch (e) {
+        progress?.readback(next, null);
+        this.error('meter_power', e);
+      }
     }
   }
 

@@ -409,3 +409,20 @@ test('night, delayed reference, overlap, gaps and missing scope cannot produce a
   assert.deepEqual(f.events, []);
   assert.equal(f.values.meter_power, initial);
 });
+
+test('2.18 explains positive battery PV against a flat original tile without repairing it or renewing a stale receipt',async t=>{
+  const f=await trackingFixture(t);
+  f.ref=150;
+  await f.repeat(2);
+  const before=f.values.meter_power;
+  const solar=f.device.settingsSolar(f.now);
+  assert.equal(solar.progress.status,'mismatch');
+  assert.equal(solar.progress.receiptSec,0);
+  assert.equal(solar.progress.creditSec,null);
+  assert.equal(solar.main,a);
+  assert.equal(f.device.settingsSolar(f.now+10000).progress.receiptSec,10);
+  assert.equal(f.values.meter_power,before);
+  assert.equal(f.events.length,0);
+  f.ref=0;
+  assert.equal(f.device.settingsSolar(f.now).progress.status,'zero');
+});

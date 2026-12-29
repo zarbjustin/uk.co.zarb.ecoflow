@@ -273,3 +273,104 @@ test('daily coverage keeps native-only windows out of the matched difference and
   assert.equal(pv.differenceWh,4);
   assert.equal(pv.comparedMs,period);
 });
+
+const {saveCheck, recentChecks} = require('../.homeybuild/lib/comparisonHistory');
+const {soleComparisonMeter} = require('../.homeybuild/lib/dualCtHomeyEnergyContext');
+function localHistory() {
+  const store = new Map();
+  const device = { getStoreValue:key => store.get(key),
+    async setStoreValue(key, value) {
+      assert.equal(key,'energyComparisonHistoryV1');
+      await new Promise(resolve => setImmediate(resolve));
+      store.set(key,structuredClone(value));
+    } };
+  const repair = () => new CounterComparison(undefined,undefined,r => saveCheck(device,r));
+  return {store,device,repair};
+}
+
+test('2.18 compares increments only, retains exact signed differences and cannot resume a baseline across restart',async()=>{
+  const {device,repair,store}=localHistory();
+  const first = repair();
+  await run(first,'start',endpoint(0));
+  assert.equal(store.size,0);
+  assert.equal((await run(repair(),'finish',endpoint(period))).status,'invalid');
+  const result=await run(first,'finish',endpoint(period,{chargedWh:300250,chargedTile:300.25}));
+  assert.equal(result.saved,true);
+  const checked=recentChecks(device)[0];
+  assert.equal(checked.start,start);
+  assert.equal(checked.end,start+period);
+  assert.equal(row(checked,'charged').nativeWh,250);
+  assert.equal(row(checked,'charged').homeyWh,250);
+  assert.equal(row(checked,'charged').differenceWh,0);
+  assert.equal(row(checked,'consumed').status,'native');
+  assert.ok(row(checked,'charged').resolutionWh>0);
+  assert.doesNotMatch(JSON.stringify(checked),/300250|PRIVATE|1\.2\.3\.4/);
+  assert.equal((await run(first,'finish',endpoint(period))).status,'invalid');
+  assert.equal(recentChecks(device).length,1);
+});
+
+test('coverage, firmware, reset, jump and failed reads are explained without manufacturing another interval',async()=>{
+  const {device,repair}=localHistory();
+  for (const [state,change] of [['gap',{generation:6}],['gap',{coveredMs:period-2}],['scope',{firmware:'other'}],
+    ['unavailable',{samples:0}],['compared',{chargedWh:100,chargedTile:0.1}],['compared',{chargedWh:1000000,chargedTile:1000}]]) {
+    const session=repair();
+    await run(session,'start',endpoint(0));
+    const done=await run(session,'finish',endpoint(period,change));
+    assert.equal(done.saved,true);
+    assert.equal(recentChecks(device)[0].state,state);
+  }
+  const [jump,down,failed]=recentChecks(device);
+  assert.equal(row(jump,'charged').status,'jump');
+  assert.equal(row(down,'charged').status,'decreased');
+  assert.equal(failed.rows,undefined);
+});
+
+test('history serialises independent finishes, limits retained windows and refuses a corrupt or newer schema',async()=>{
+  const {device,store,repair}=localHistory();
+  const record=i=>({start:i,end:i+60000,state:'gap',raw:'PRIVATE'});
+  assert.ok((await Promise.all(Array.from({length:12},(_,i)=>saveCheck(device,record(i+1))))).every(Boolean));
+  assert.deepEqual(recentChecks(device).map(x=>x.start),[12,11,10,9,8,7,6,5]);
+  assert.doesNotMatch(JSON.stringify(recentChecks(device)),/PRIVATE/);
+  const original = [...store.values()][0];
+  original.version=99;
+  assert.equal(recentChecks(device),null);
+  const session=repair();
+  await run(session,'start',endpoint(0));
+  const result=await run(session,'finish',endpoint(period));
+  assert.equal(result.status,'compared');
+  assert.equal(result.saved,false);
+  assert.equal([...store.values()][0],original);
+  original.version=1;
+  device.setStoreValue=async()=>{ throw Error('private store failure'); };
+  assert.equal(await saveCheck(device,record(13)),false);
+  assert.equal(recentChecks(device)[0].start,12);
+});
+
+test('only one included app-owned property source may support the CT1 interval',()=>{
+  const meter = (id,driver,role) => ({id,driverId:'homey:app:uk.co.zarb.ecoflow:'+driver,
+    data:{sn:id},capabilities:['measure_power'],energyObj:{cumulative:true},
+    energyRoleVisibility:'sdk_owned',settings:{property_meter_role:role}});
+  const ct=meter('ct','smartmeter_dual_ct_energy','included');
+  const old=meter('old','smartmeter','not_included');
+  assert.equal(soleComparisonMeter({ct,old},'ct'),true);
+  assert.equal(soleComparisonMeter({ct,old},'old'),false);
+  for(const role of ['included','unreviewed',null]) {
+    old.settings.property_meter_role=role;
+    assert.equal(soleComparisonMeter({ct,old},'ct'),false);
+  }
+  ct.driverId='homey:app:uk.co.zarb.ecoflow:smartmeter_dual_ct_preview';
+  assert.equal(soleComparisonMeter({ct},'ct'),false);
+  ct.driverId='homey:app:uk.co.zarb.ecoflow:ct2';
+  assert.equal(soleComparisonMeter({ct},'ct'),false);
+});
+
+test('relay time, impossible negative endpoints and unmeasured Solar cannot supply a matched difference', async()=>{
+  for (const edit of [(a,b)=>{a.grid.meter.imported=-1;},(a,b)=>{b.grid.relay=10;},
+    (a,b)=>{b.grid.epoch={};},(a,b)=>{b.grid.meter.scope={};},(a,b)=>{b.grid.relay=undefined;a.grid.relay=undefined;}]) {
+    const result=await dailyCheck(undefined,edit);
+    assert.equal(row(result,'imported').status,'native');
+    assert.equal(row(result,'imported').differenceWh,undefined);
+  }
+  const result=await dailyCheck(undefined,(a,b)=>{b.solar.coveredMs=0;});
+  assert.equal(row(result,'generated').status,'native');
+});

@@ -1,5 +1,7 @@
 'use strict';
 
+import { recordChannel, resetChannels } from '../../lib/unitChannels';
+
 import { BaseEcoFlowDevice, QuotaSampleContext } from '../../lib/BaseEcoFlowDevice';
 import { mapStreamQuota } from '../../lib/streamMapping';
 import { streamModelFromSn, streamAcOutletCount } from '../../lib/streamModels';
@@ -63,6 +65,7 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
   }
 
   private resetUnitAlerts(): void {
+    resetChannels(this);
     this.socAlert.reset();
     this.directionAlert.reset();
   }
@@ -200,6 +203,7 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
         if (!this.hasCapability(cap)) await this.addCapability(cap);
         if (!active()) return;
         await this.setCapabilityValue(cap, field.value);
+        if (active()) recordChannel(this, cap, field.value, field.at);
       }
       await expire();
     });
@@ -504,7 +508,10 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
     const values = mapStreamQuota(quota, 'unit');
     const ownSocDelivery = context?.source === 'mqtt' && context.sourceSn === this.getData().sn && this.supportsUnitAlerts()
       ? context.mqttDelivery : undefined;
-    if (context?.accountingDiscontinuity) this.socAlert.reset();
+    if (context?.accountingDiscontinuity) {
+      this.socAlert.reset();
+      resetChannels(this);
+    }
     // Only the original unit SOC fields accepted by the unit mapper are evidence.
     const ownSocReported = !!ownSocDelivery
       && ['f32ShowSoc', 'soc', 'actSoc'].some((field) => Object.prototype.hasOwnProperty.call(quota, field));
@@ -528,11 +535,13 @@ module.exports = class StreamUnitDevice extends BaseEcoFlowDevice {
         if (this.isLiveReading(cap)) {
           const applied = await this.applyLiveReading(cap, value, context?.receivedAt ?? Date.now());
           if (!applied) {
+            recordChannel(this, cap, null, Date.now());
             this.unitComparison.failed(cap); continue;
           }
         } else
           if (this.getCapabilityValue(cap) !== value) await this.setCapabilityValue(cap, value);
         if (cap === 'measure_battery') socApplied = true;
+        if (context?.receivedAt && context.sourceSn === this.getData().sn) recordChannel(this, cap, value, context.receivedAt);
         this.unitComparison.observe(cap, value, context?.receivedAt ?? Date.now());
         if (cap === 'stream_unit_power_grid' && typeof value === 'number') {
           this.powerHistory.observe('gridPortW', value, context?.receivedAt ?? Date.now());

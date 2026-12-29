@@ -205,7 +205,9 @@
   bind('health-read', 'health-report', () => Homey.emit('read_system_health', document.getElementById('health-host').value.trim()), d => [
     'Firmware ' + d.firmware,
     tr('grid') + ' · ' + (['onGrid','offGrid'].includes(d.grid) ? tr(d.grid) : tr('unknown')),
+    Homey.__('measurements.reporting') + ' · ' + text(d.online) + ' / ' + text(d.expected),
     tr('offline') + ' · ' + text(d.offline),
+    Homey.__('measurements.slotSoc') + ' · ' + (d.slotSoc?.length ? d.slotSoc.map((v, i) => (i + 1) + ' · ' + text(v, '%')).join(' / ') : tr('unknown')),
     tr('systemFaults') + ' · ' + text(d.systemFaults),
     tr('mainErrors') + ' · ' + text(d.mainErrors),
     tr('cells') + ' · ' + (d.coolest == null ? tr('unknown') : text(d.coolest, ' °C') + ' – ' + text(d.warmest, ' °C')),
@@ -692,7 +694,7 @@
   const time = value => new Date(value).toLocaleTimeString();
   panel.querySelector('summary').textContent = tr('title');
   panel.querySelector('.help').textContent = tr('help');
-  panel.querySelector('.limits').textContent = tr('limits');
+  panel.querySelector('.limits').textContent = tr('limits') + ' ' + Homey.__('checks.historyHelp');
   let phase = 'start', windowText = '';
   button.textContent = tr(phase);
   function row(item) {
@@ -732,6 +734,7 @@
         phase = 'start';
         windowText = '';
         message.textContent = tr(result.status);
+        if (result.saved === false) message.textContent += ' ' + Homey.__('checks.unsaved');
         if (result.status === 'compared') {
           message.textContent += ' ' + seconds(result.homeySec) + ' · ' + result.samples + ' ' + tr('samples');
           result.rows.forEach(row);

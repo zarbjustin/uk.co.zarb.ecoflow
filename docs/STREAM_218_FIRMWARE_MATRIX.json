@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "candidate": "2.18.0",
+  "evidenceCut": "2026-12-29",
+  "pins": {
+    "1.3.2": "7744eb167c07ed25a1b371835c894d505a47af5b",
+    "1.3.4": "26160a94eff37ae0fc319e8716dce0df2020477d",
+    "later": null
+  },
+  "protocol": {
+    "base": 40001,
+    "unit": 1,
+    "function": 3,
+    "offsetsHex": {
+      "mainGrouped": ["0003", "1001", "1004", "0208", "1001", "1004"],
+      "member": ["0003", "1001", "1004", "1001", "1004"],
+      "excluded": ["025F", "1608", "160A", "1610", "1611", "1612", "1613", "1614"]
+    }
+  },
+  "profiles": [
+    {"model":"ES21","firmware":"1.1.7.34","role":"main","transport":"modbus","membership":"historical observation","passive":"scope checked system","control":"unqualified"},
+    {"model":"ES21","firmware":"1.1.7.34","role":"member","transport":"modbus","membership":"historical observation","passive":"identity and membership only during continuous monitoring","control":"unqualified"},
+    {"model":"ES21","firmware":null,"role":"main","transport":"modbus","membership":"untested","passive":"require proven identity, role, group and field","control":"unqualified"},
+    {"model":"ES21","firmware":null,"role":"member","transport":"modbus","membership":"untested","passive":"membership only","control":"unqualified"},
+    {"model":"ES22","firmware":null,"role":"main","transport":"modbus","membership":"untested","passive":"system only, no device PV inputs","control":"unqualified"},
+    {"model":"ES22","firmware":null,"role":"member","transport":"modbus","membership":"untested","passive":"membership only","control":"unqualified"},
+    {"model":"ES21","firmware":null,"role":"main","transport":"cloud","membership":"separate verification","passive":"qualified fresh system report","control":"outside this study"},
+    {"model":"ES22","firmware":null,"role":"main","transport":"cloud","membership":"separate verification","passive":"qualified fresh system report","control":"outside this study"},
+    {"model":"ES21","firmware":null,"role":"member","transport":"cloud","membership":"separate verification","passive":"unit-labelled records only","control":"outside this study"},
+    {"model":"ES22","firmware":null,"role":"member","transport":"cloud","membership":"separate verification","passive":"unit-labelled records only","control":"outside this study"},
+    {"model":"STREAM 3000","firmware":null,"role":"unknown","transport":"modbus","membership":"unsupported","passive":"research only","control":"unqualified"}
+  ]
+}

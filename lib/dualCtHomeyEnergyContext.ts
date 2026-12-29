@@ -125,6 +125,21 @@ export async function readOwnAppEnergyDevices(homey: any): Promise<Record<string
 }
 
 /** Synchronous SDK metadata getters only; no vendor/API requests or writes. Never returns identities or exceptions. */
+// Comparison only. This cannot give a second circuit, relay or another grid
+// contributor permission to publish. External Homey inventory is not assumed.
+export function soleComparisonMeter(rows: Record<string, any>, sn: string) {
+  const classified = dualCtHomeyContributors(rows);
+  if (!classified.complete || !sn) return false;
+  const included = classified.contributors.filter((c) => c.contributes);
+  if (included.length !== 1) return false;
+  const source = rows[included[0].id];
+  return source.driverId === 'homey:app:uk.co.zarb.ecoflow:smartmeter_dual_ct_energy' && source.data?.sn === sn;
+}
+
+export function ownComparisonMeter(homey: any, sn: string) {
+  return soleComparisonMeter(readOwnAppEnergyDevicesNow(homey), sn);
+}
+
 export function dualCtOwnedInventoryDiagnostics(homey: any) {
   const common = { scope: 'app_owned', externalInventoryVerified: false, readOnly: true };
   try {

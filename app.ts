@@ -2,6 +2,8 @@
 
 import Homey from 'homey';
 import { createHash, randomUUID } from 'crypto';
+import { saveAdvice, hasShortfall } from './lib/windowAdvice';
+import { comparePanels } from './lib/unitChannels';
 import { registerBatterySimulation } from './lib/stream5000Simulation';
 import { registerPowerPreview } from './lib/stream5000Preview';
 import { registerEnergyCards } from './lib/energyFlows';
@@ -137,6 +139,44 @@ module.exports = class EcoFlowApp extends Homey.App {
         });
       }
       registerEnergyCards(this.homey);
+      this.homey.flow.getDeviceTriggerCard?.('stream_5000_window_activity').registerRunListener(
+        (args: any, state: any) => args.device.activityCurrent(args.change, state),
+      );
+      this.homey.flow.getActionCard?.('battery_plan_interval').registerRunListener(async (args: any) => {
+        try {
+          return saveAdvice(args, Date.now());
+        } catch {
+          throw Error(this.homey.__('decisions.planError'));
+        }
+      });
+      this.homey.flow.getConditionCard('battery_plan_shortfall').registerRunListener(async (args: any) => {
+        try {
+          return hasShortfall(args.device, Date.now());
+        } catch {
+          throw Error(this.homey.__('decisions.planError'));
+        }
+      });
+      this.homey.flow.getActionCard?.('meter_peak_preview').registerRunListener(async (args: any) => {
+        const result = args.device.assessPeak(args);
+        const text = this.homey.__(`decisions.${result.reason}`);
+        const detail = result.headroom_w !== undefined
+          ? ` · ${result.assumed_w} W / ${result.headroom_w} W · ${result.valid_seconds} s` : '';
+        return { eligible: result.eligible, explanation: text + detail };
+      });
+      this.homey.flow.getActionCard?.('unit_compare_pv').registerRunListener(async (args: any) => {
+        try {
+          return comparePanels(args);
+        } catch {
+          throw Error(this.homey.__('measurements.pvError'));
+        }
+      });
+      this.homey.flow.getActionCard?.('meter_inspect_ct2').registerRunListener(async (args: any) => {
+        try {
+          return args.device.inspectCircuit(args.role);
+        } catch {
+          throw Error(this.homey.__('measurements.circuitError'));
+        }
+      });
       this.homey.flow.getActionCard?.('meter_compare_reference').registerRunListener(
         async (args: any) => args.device.compareProperty(args, 'grid'),
       );

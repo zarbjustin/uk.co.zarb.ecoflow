@@ -1,4 +1,5 @@
 import type Homey from 'homey';
+import { rememberSupport } from './streamCompatibility';
 import { checkLocalStream5000, discoveredBatteryEndpoint } from './stream5000LocalComparison';
 import { isSupportedStream5000Sn } from './stream5000Models';
 
@@ -40,11 +41,19 @@ const errors = new Set(['discovery', 'busy', 'identity', 'invalid', 'timeout', '
 export function registerLocalSupport(homey: Homey.Driver['homey'], session: any, device: PairedDevice) {
   session.setHandler('check_local_support', async (host: unknown) => {
     try {
-      return await withLocalBattery(homey, device, host,
+      const identity = device.getData().sn;
+      const checked = await withLocalBattery(homey, device, host,
         (address, serial, port) => checkLocalStream5000(address, serial, undefined, port));
+      if (device.getData().sn !== identity) throw Error('identity');
+      rememberSupport(device, identity, checked);
+      return checked;
     } catch (err) {
       // Do not serialise an operating-system message, endpoint or device identity.
-      return { error: err instanceof Error && errors.has(err.message) ? err.message : 'unavailable' };
+      const error = err instanceof Error && errors.has(err.message) ? err.message : 'unavailable';
+      try {
+        rememberSupport(device, device.getData().sn, { error });
+      } catch { /* identity unavailable */ }
+      return { error };
     }
   });
 }

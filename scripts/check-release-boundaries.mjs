@@ -90,6 +90,7 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
   }
   const flowChecks = {
     triggers: [
+      ['stream_5000_window_activity', 'stream_5000_system', 'change'],
       ['stream_unit_became_idle', 'stream_unit', '', 'power'],
       ['battery_temperature_low', 'stream_5000_system', 'level', 'reading'],
       ['meter_headroom_above_held', 'smartmeter_dual_ct_energy', 'limit level seconds', 'reading'],
@@ -101,12 +102,19 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
       ['meter_headroom_at_least', 'smartmeter_dual_ct_energy', 'limit level'],
       ['solar_generation_power', 'stream_solar|stream_5000_solar', 'direction level'],
       ['solar_surplus_at_most', 'stream_solar|stream_5000_solar', 'level'],
+      ['battery_plan_shortfall', 'stream|stream_5000_system', ''],
       ['battery_at_limit', 'stream|stream_5000_system', 'limit'],
       ['battery_temperature', 'stream_5000_system', 'direction level'],
       ['stream_unit_level', 'stream_unit', 'direction level'],
       ['stream_unit_activity', 'stream_unit', 'activity'],
     ],
     actions: [
+      ['battery_plan_interval', 'stream|stream_5000_system', 'watts efficiency from end kind forecast buy sell unit lifetime',
+        'demand_kwh usable_kwh delivered_kwh shortfall_kwh import_cost export_rate currency forecast_minutes',
+        'number number number number number number string number'],
+      ['meter_peak_preview', 'smartmeter_dual_ct_energy', 'request limit controller priority observed seconds', 'eligible explanation', 'boolean string'],
+      ['unit_compare_pv', 'stream_unit|stream_5000_unit', 'first second exposure', 'first_w second_w held_seconds weaker_input advisory', 'number number number number boolean'],
+      ['meter_inspect_ct2', 'smartmeter_dual_ct_energy', 'role', 'circuit_w demand_w supply_w unexpected', 'number number number boolean'],
       ['meter_read_headroom', 'smartmeter_dual_ct_energy', 'limit', 'direct_w import_w export_w headroom_w'],
       ['solar_read_surplus', 'stream_solar|stream_5000_solar', '', 'generation_w surplus_w'],
       ['battery_read_runtime', 'stream|stream_5000_system', 'watts efficiency', 'usable_kwh minutes'],
@@ -119,12 +127,13 @@ export function assertReleaseBoundaries({ homeyReader, app, compose, pkg, lock, 
     actions: ['meter_compare_reference', 'meter_ev_headroom', 'stream_hourly_yield', 'stream_5000_compare_power', 'stream_5000_preview_power', 'stream_5000_request_backup_reserve', 'set_stream_operating_mode'],
   };
   for (const [kind, cards] of Object.entries(flowChecks)) {
-    for (const [id, drivers, inputs, tags] of cards) {
+    for (const [id, drivers, inputs, tags, types] of cards) {
       const card = app.flow[kind].find(c => c.id === id);
       assert.equal(card.args[0].filter, 'driver_id=' + drivers, id);
       assert.deepEqual(card.args.map(a => a.name), ['device', ...inputs.split(' ').filter(Boolean)], id);
       assert.deepEqual((card.tokens || []).map(t => t.name), tags ? tags.split(' ') : [], id);
-      assert((card.tokens || []).every(t => t.type === 'number'), id);
+      if (types) assert.deepEqual(card.tokens.map(t => t.type), types.split(' '), id);
+      else assert((card.tokens || []).every(t => t.type === 'number'), id);
       if (kind === 'actions') assert.equal(card.advanced, true, id);
       additions[kind].push(id);
     }

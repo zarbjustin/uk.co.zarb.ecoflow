@@ -1,9 +1,13 @@
 'use strict';
 
 import Homey from 'homey';
+import { currentAdvice } from './windowAdvice';
+import { ScheduleActivity } from './scheduleActivity';
+import { recordChannel, resetChannels } from './unitChannels';
 import {
   comparePower, comparisonTags, DirectionAlert, pairIssue, receiptDiagnostics, powerDirection,
 } from './stream5000PairDiagnostics';
+import { recentChecks } from './comparisonHistory';
 import { PairStudy } from './streamReliability';
 import { PowerPreview } from './stream5000Preview';
 import { BatterySimulation } from './stream5000Simulation';
@@ -212,6 +216,11 @@ export class Stream5000UnitDevice extends Homey.Device {
   /** Translate protocol capabilities into the public capabilities for this device role. */
   protected capabilityValuesForRole(values: Stream5000CapabilityValues): Stream5000CapabilityValues {
     return values;
+  }
+
+  widgetWindow(now: number) {
+    const view = currentAdvice(this, now);
+    return view && { kwh: view.shortfall_kwh, remainingMs: view.remainingMs, solar: view.forecast_minutes > 0 };
   }
 
   readonly energyWatch = new EnergyWatch(this, (now) => this.energyInputs(now));
@@ -566,6 +575,49 @@ export class Stream5000UnitDevice extends Homey.Device {
     return sample;
   }
 
+  private readonly scheduleActivity = new ScheduleActivity();
+
+  private inspectActivity(now: number, advance = false) {
+    const main = this.energyReporter(now);
+    const epoch = getApp(this.homey)?.stream5000OverviewEpoch?.();
+    const fields = main && epoch !== undefined ? this.mainSettings(main, epoch, now, true)?.values : undefined;
+    const power = fields ? this.input('measure_power', now) : undefined;
+    return this.scheduleActivity.inspect(main, fields ?? {}, this.homey.clock?.getTimezone?.() ?? '', power, now, advance);
+  }
+
+  activityStatus(now: number) {
+    const {
+      status, watts, seconds, measured,
+    } = this.inspectActivity(now);
+    return {
+      status, watts, seconds, measured,
+    };
+  }
+
+  activityCurrent(change: string, state: { change?: unknown; id?: unknown }) {
+    try {
+      const now = Date.now();
+      const { event } = this.inspectActivity(now);
+      return !!event && event.id === state?.id && change === event.change && state.change === change;
+    } catch {
+      return false;
+    }
+  }
+
+  private checkActivity() {
+    if (!this.isEnergyAggregate() || this.isStopped()) return;
+    try {
+      const { change, event } = this.inspectActivity(Date.now(), true);
+      if (change && event) {
+        const card = this.homey.flow?.getDeviceTriggerCard?.('stream_5000_window_activity');
+        if (card) card.trigger(this, {}, { change, id: event.id }).catch(() => {});
+      }
+    } catch {
+      // An unavailable observation must not interrupt device expiry or telemetry.
+      this.scheduleActivity.reset();
+    }
+  }
+
   scheduleEvidence() {
     const now = Date.now();
     const main = this.energyReporter(now);
@@ -597,6 +649,23 @@ export class Stream5000UnitDevice extends Homey.Device {
     return view ? {
       ...view, powerComparison: this.getPowerComparisonDiagnostics(), reliability: this.getBatteryReliability(),
     } : null;
+  }
+
+  widgetCheckSummary() {
+    if (!this.isEnergyAggregate() || this.isStopped()) return undefined;
+    const latest = recentChecks(this)?.[0];
+    const health = this.localSession?.healthSnapshot?.();
+    return {
+      lost: health?.powerLosses,
+      returned: health?.powerReturns,
+      matched: latest?.rows?.filter((r) => r.status === 'measured' || r.status === 'stationary').length,
+      checked: latest?.state,
+    };
+  }
+
+  localReadTiming() {
+    if (!this.isEnergyAggregate() || this.isStopped() || this.getSetting(settingKey) !== true) return undefined;
+    return this.localSession?.timingSnapshot?.();
   }
 
   getBatteryReliability() {
@@ -652,6 +721,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     this.subscriptionState = 'starting';
     this.deliveryEpoch = undefined;
     this.overview.clear();
+    this.scheduleActivity.reset();
+    resetChannels(this);
     this.deliveryGeneration += 1;
     this.batteryPresentation.reset();
     this.startedAt = Date.now();
@@ -840,6 +911,7 @@ export class Stream5000UnitDevice extends Homey.Device {
       this.directionAlert = new DirectionAlert();
       let started = false;
       this.localSession = new LocalSession(this, () => {
+        this.localSession?.recordFallback?.(this.comparisonRouteAt);
         this.observeLocalHealth();
         this.observePowerPair();
       }, () => {
@@ -1035,6 +1107,10 @@ export class Stream5000UnitDevice extends Homey.Device {
       // A cloud packet can follow its local poll. Wait for SDK application
       // to complete, and never trigger a new poll from the telemetry path.
       const power = batch.readings.measure_power;
+      if (power && this.isEnergyAggregate()) {
+        if (!power.usable || batch.powerInterrupted) this.scheduleActivity.reset();
+        if (power.usable && batch.generation === this.deliveryGeneration) this.checkActivity();
+      }
       if (power && this.localSession && this.getSetting(settingKey) === true) {
         if (!power.usable || batch.powerInterrupted) {
           this.directionAlert.observe(undefined);
@@ -1213,6 +1289,9 @@ export class Stream5000UnitDevice extends Homey.Device {
       if (this.isStopped() || batch.generation !== this.deliveryGeneration) return;
       // eslint-disable-next-line no-await-in-loop
       const success = await this.applyLiveReading(capability, value, receivedAt);
+      if (batch.generation === this.deliveryGeneration && !this.isStopped()) {
+        recordChannel(this, capability, success ? value : null, receivedAt);
+      }
       applied = success && applied;
     }
     if (!this.isStopped() && !applied && this.hasApplicationFailures()) {
@@ -1431,6 +1510,8 @@ export class Stream5000UnitDevice extends Homey.Device {
       anchor,
       configuration: this.mainSettings(main, epoch, now),
       firmware: this.localSession?.cachedFirmware(main, now),
+      packs: this.localSession?.cachedPacks?.(main, now),
+      packCheck: this.localSession?.checkedHealth?.(main, now),
     };
   }
 
@@ -1818,6 +1899,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     this.linkedGrid = null;
     this.relayTrace = newRelayTrace();
     this.overview.clear();
+    this.scheduleActivity.reset();
+    resetChannels(this);
     this.deliveryGeneration += 1;
     this.pendingWork.clear();
     this.pendingReadings.clear();
@@ -1947,6 +2030,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     getApp(this.homey)?.cancelStream5000ReserveRequests?.();
     this.subscriptionState = 'stopped';
     this.overview.clear();
+    this.scheduleActivity.reset();
+    resetChannels(this);
     this.deliveryGeneration += 1;
     this.configurationTracker = undefined;
     this.pendingWork.clear();

@@ -1,0 +1,111 @@
+{
+  "id": "meter_inspect_ct2",
+  "title": {
+    "en": "Read the second circuit",
+    "de": "Zweiten Stromkreis ablesen",
+    "nl": "Tweede circuit uitlezen"
+  },
+  "titleFormatted": {
+    "en": "Read CT2 as [[role]]",
+    "de": "CT2 als [[role]] ablesen",
+    "nl": "CT2 uitlezen als [[role]]"
+  },
+  "hint": {
+    "en": "Confirm the CT2 sign in device settings first. Positive means demand. No additional Energy source.",
+    "de": "Bestätige zuerst das CT2-Vorzeichen in den Geräteeinstellungen. Positiv bedeutet Verbrauch. Keine zusätzliche Energiequelle.",
+    "nl": "Bevestig eerst het CT2-teken in de apparaatinstellingen. Positief is afname. Geen extra energiebron."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=smartmeter_dual_ct_energy"
+    },
+    {
+      "type": "dropdown",
+      "name": "role",
+      "title": {
+        "en": "Circuit role",
+        "de": "Rolle",
+        "nl": "Functie"
+      },
+      "values": [
+        {
+          "id": "unknown",
+          "label": {
+            "en": "Choose role",
+            "de": "Rolle auswählen",
+            "nl": "Kies functie"
+          }
+        },
+        {
+          "id": "load",
+          "label": {
+            "en": "Load",
+            "de": "Verbraucher",
+            "nl": "Verbruiker"
+          }
+        },
+        {
+          "id": "generation",
+          "label": {
+            "en": "Generation",
+            "de": "Erzeugung",
+            "nl": "Opwekking"
+          }
+        },
+        {
+          "id": "battery",
+          "label": {
+            "en": "Battery",
+            "de": "Batterie",
+            "nl": "Batterij"
+          }
+        }
+      ]
+    }
+  ],
+  "advanced": true,
+  "tokens": [
+    {
+      "name": "circuit_w",
+      "type": "number",
+      "title": {
+        "en": "Signed power (W)",
+        "de": "Leistung mit Vorzeichen (W)",
+        "nl": "Vermogen met teken (W)"
+      },
+      "example": -100
+    },
+    {
+      "name": "demand_w",
+      "type": "number",
+      "title": {
+        "en": "Demand (W)",
+        "de": "Verbrauch (W)",
+        "nl": "Afname (W)"
+      },
+      "example": 0
+    },
+    {
+      "name": "supply_w",
+      "type": "number",
+      "title": {
+        "en": "Supply (W)",
+        "de": "Abgabe (W)",
+        "nl": "Levering (W)"
+      },
+      "example": 100
+    },
+    {
+      "name": "unexpected",
+      "type": "boolean",
+      "title": {
+        "en": "Check direction",
+        "de": "Richtung prüfen",
+        "nl": "Controleer richting"
+      },
+      "example": false
+    }
+  ]
+}

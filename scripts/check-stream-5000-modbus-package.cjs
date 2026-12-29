@@ -106,7 +106,7 @@ async function exercise(reader) {
   await run('fallback','readLocalMonitor',main(0x208,...live),false,poll);
   assert.equal(poll.individual,true);
   await run('health','readLocalHealth',main(11,0x1000,0x1002,0x800,0x2010,0x2400,0x2202,0x2204,
-    0x820,0x2300,0x2301,0x2302,0x820,0x1002,0x1000,11));
+    0x820,0x821,0x822,0x823,0x2300,0x2301,0x2302,0x820,0x1002,0x1000,11));
   await run('limits','readLocalLimits',main(11,...limits,11));
   await run('counters','readLocalCounters',main(11,...totals,11));
   await run('target','readControlState',main(11,0x1610,0x1611,0x1611,0x1610,11));

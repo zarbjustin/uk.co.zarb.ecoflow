@@ -1,0 +1,53 @@
+{
+  "id": "stream_5000_window_activity",
+  "title": {
+    "en": "Scheduled battery activity changed",
+    "de": "Geplante Akkuaktivität geändert",
+    "nl": "Geplande batterijactiviteit gewijzigd"
+  },
+  "titleFormatted": {
+    "en": "Battery activity [[change]] the reported window",
+    "de": "Akkuaktivität [[change]] zum gemeldeten Zeitfenster",
+    "nl": "Batterijactiviteit [[change]] bij het gemelde tijdvak"
+  },
+  "hint": {
+    "en": "Two minutes of fresh observations in Custom mode. Matching direction cannot identify the controller.",
+    "de": "Zwei Minuten aktuelle Messwerte im benutzerdefinierten Modus. Die Richtung zeigt nicht, wer steuert.",
+    "nl": "Twee minuten actuele metingen in aangepaste modus. De richting geeft niet aan wie stuurt."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_5000_system"
+    },
+    {
+      "type": "dropdown",
+      "name": "change",
+      "title": {
+        "en": "Change",
+        "de": "Änderung",
+        "nl": "Wijziging"
+      },
+      "values": [
+        {
+          "id": "mismatch",
+          "label": {
+            "en": "does not match",
+            "de": "passt nicht",
+            "nl": "past niet"
+          }
+        },
+        {
+          "id": "recovery",
+          "label": {
+            "en": "matches again",
+            "de": "passt wieder",
+            "nl": "past weer"
+          }
+        }
+      ]
+    }
+  ],
+  "tokens": []
+}

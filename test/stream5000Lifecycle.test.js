@@ -3785,3 +3785,35 @@ test('a new main clears old meter references and pending alerts without dropping
   assert.equal(h.events.length,0);
   assert.equal(d.getBatteryReliability().paired,1);
 });
+
+test('schedule disagreement is evaluated on applied power between watchdog ticks and cancels on shutdown',async(t)=>{
+ let now=Date.UTC(2026,11,25,23,59);
+ t.mock.method(Date,'now',()=>now);
+ const {device}=await harness(classes.Stream5000UnitDevice);
+ const events=[];
+ device.homey.flow={getDeviceTriggerCard:id=>({trigger:async(d,tokens,state)=>{
+   if(id==='stream_5000_window_activity')events.push(state);
+ }})};
+ device.homey.clock={getTimezone:()=>'UTC'};
+ device.homey.app.stream5000OverviewEpoch=()=>2;
+ device.energyReporter=()=>device.getData().sn;
+ device.mainSettings=()=>({values:{
+   mode:{value:'custom',stale:false,at:now},
+   tasks:{value:[{enabled:true,startMinute:1380,endMinute:360,chargeW:300}],at:now,clockZone:'UTC',stale:false},
+ }});
+ try{
+   for(let n=0;n<=12;n++){
+     await device.queueTelemetry({measure_power:0,battery_charging_state:'idle'},now,true);
+     if(n!==12)now+=10000;
+   }
+   assert.deepEqual(events.map(s=>s.change),['mismatch']);
+   assert.equal(device.activityCurrent('mismatch',events[0]),true);
+   assert.equal(device.activityCurrent('recovery',events[0]),false);
+   now+=10000;
+   await device.queueTelemetry({measure_power:150,battery_charging_state:'charging'},now,true);
+   assert.deepEqual(events.map(s=>s.change),['mismatch','recovery']);
+   assert.equal(device.activityCurrent('mismatch',events[0]),false);
+   assert.equal(device.activityCurrent('recovery',events[1]),true);
+ }finally{await device.onUninit();}
+ assert.equal(device.activityCurrent('recovery',events[1]),false);
+});

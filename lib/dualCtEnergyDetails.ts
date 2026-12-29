@@ -93,6 +93,10 @@ export class DualCtEnergyDetails {
     this.pending = pending; return pending;
   }
 
+  phaseObservations(now: number) {
+    return this.monitor?.detailReadings(now);
+  }
+
   private readings() {
     const now = this.now();
     const direct = this.monitor?.detailReadings(now);

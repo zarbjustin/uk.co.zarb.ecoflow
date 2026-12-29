@@ -1,7 +1,8 @@
 import Homey from 'homey';
 import { randomUUID } from 'crypto';
+import { PeakAdvice } from '../../lib/windowAdvice';
 import { GridCoverage, type GridEvidence } from '../../lib/streamDailyEnergy';
-import { PropertyAdvice } from '../../lib/propertyAdvice';
+import { PropertyAdvice, circuitView, sameReceiptPhases } from '../../lib/propertyAdvice';
 import { EnergyWatch, View } from '../../lib/energyFlows';
 import energyManifest from './driver.compose.json';
 import type { Stream5000PhysicalUnitDevice } from '../../lib/Stream5000UnitDevice';
@@ -12,7 +13,7 @@ import { DUAL_CT_DISPLAY_SETTINGS } from '../../lib/dualCtDisplaySettings';
 import { DualCtCommunityFeedback } from '../../lib/dualCtCommunityFeedback';
 import { appAuthClientFromSettings, clearSavedAppAuthCreds } from '../../lib/appAuthPairing';
 import { hasOtherAppAuthDevices } from '../../lib/appAuthConsumers';
-import { DualCtHomeyEnergyContext, dualCtCredentialsRevision } from '../../lib/dualCtHomeyEnergyContext';
+import { DualCtHomeyEnergyContext, dualCtCredentialsRevision, ownComparisonMeter } from '../../lib/dualCtHomeyEnergyContext';
 import { DualCtGridEnergySession } from '../../lib/dualCtGridEnergySession';
 import { DualCtGridEnergyDeviceAdapter } from '../../lib/dualCtGridEnergyDeviceAdapter';
 import { DualCtEnergyAuthority } from '../../lib/dualCtEnergyAdoption';
@@ -64,6 +65,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     if (this.linkedGrid.host(now) !== host || !this.meterSourceCurrent?.() || this.gridNotificationAnchorPending
       || this.getStoreValue('dualCtEnergyMode') === 'three_phase_community' || !this.getAvailable()) return undefined;
     if (!this.adapter) return undefined;
+    if (!ownComparisonMeter(this.homey, this.getData().sn)) return undefined;
     const evidence = this.dailyGrid.read(host, now, this.adapter);
     const point = this.adapter?.counterReference(now);
     if (evidence && point && point.wiring === 'single_phase' && this.ct1BelowDelivery?.isCurrent?.()) {
@@ -106,11 +108,56 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
 
   readonly energyWatch = new EnergyWatch(this, (now) => this.meterView(now));
 
+  private readonly previewBudget = new PeakAdvice();
+
+  assessPeak(args: Record<string, unknown>) {
+    const now = Date.now();
+    return this.previewBudget.assess(args, this.meterView(now).direct, now);
+  }
+
   private readonly advice = new PropertyAdvice();
 
   compareProperty(args: Record<string, unknown>, kind: 'grid' | 'ev') {
     const now = Date.now();
     return this.advice.compare(args, this.meterView(now).direct, now, kind);
+  }
+
+  private circuit?: { role: string; configuration: string; epoch: unknown };
+
+  inspectCircuit(role: unknown) {
+    const now = Date.now();
+    const configuration = this.ct2FlowConfiguration();
+    const input = this.meterView(now).ct2;
+    if (!configuration || !input || typeof role !== 'string') throw Error('CT2');
+    const result = circuitView(role, input, now);
+    this.circuit = { role, configuration, epoch: input.epoch };
+    return result;
+  }
+
+  settingsCircuits(now: number) {
+    const { direct, ct2 } = this.meterView(now);
+    const three = this.getStoreValue('dualCtEnergyMode') === 'three_phase_community';
+    const fields = three && direct && this.details.phaseObservations(now);
+    const circuit = ct2 && this.circuit?.configuration === this.ct2FlowConfiguration()
+      && this.circuit?.epoch === ct2.epoch ? { role: this.circuit.role, watts: ct2.value } : undefined;
+    return {
+      circuit,
+      phases: fields && direct ? sameReceiptPhases(fields, direct, now) : undefined,
+      comparison: this.advice.view(direct, now),
+    };
+  }
+
+  settingsGrid(now: number) {
+    if (this.getStoreValue('dualCtEnergyMode') === 'three_phase_community') return undefined;
+    const coverage = this.singlePhaseFeed.powerCoverage();
+    return {
+      main: this.getAvailable() && this.meterSourceCurrent?.() && !this.gridNotificationAnchorPending
+        ? this.linkedGrid.host(now) : undefined,
+      interruptions: coverage.interruptions,
+      recoveries: coverage.recoveries,
+      gapSec: this.singlePhaseFeed.lastPowerGap(now)?.ageSec,
+      history: this.singlePhaseFeed.gapDetails(now),
+    };
   }
 
   settingsMeterSource(now: number) {
@@ -552,10 +599,12 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
               this.tickBelowNotifications('ct2', this.ct2FlowInput.current(configuration, now), now);
             } else if (configuration) {
               this.ct2FlowInput.reset();
+              this.circuit = undefined;
               this.tickBelowNotifications('ct2', null, now);
             }
           } catch {
             this.ct2FlowInput.reset();
+            this.circuit = undefined;
             this.tickBelowNotifications('ct2', null, now);
           }
           const result = deliveryGuard.inspect(payload, topic, `/app/device/property/${source.device}`, delivery, Date.now());
@@ -704,6 +753,8 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
     this.ct1BelowDelivery = undefined;
     this.meterSourceCurrent = null;
     this.ct2FlowInput.reset();
+    this.advice.reset();
+    this.circuit = undefined;
     this.tickBelowNotifications('ct2', null, Date.now());
     if (this.retry) this.homey.clearTimeout(this.retry);
     this.retry = null;
@@ -739,6 +790,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   async onSettings({ newSettings, changedKeys }: { newSettings: any; changedKeys: string[] }): Promise<void> {
     if (changedKeys.includes('display_ct2') || changedKeys.includes('ct2_flow_import_sign')) {
       this.ct2FlowInput.reset();
+      this.circuit = undefined;
       this.tickBelowNotifications('ct2', null, Date.now());
     }
     if (changedKeys.some((key) => DUAL_CT_DISPLAY_SETTINGS.includes(key))) await this.configureDetails(newSettings);

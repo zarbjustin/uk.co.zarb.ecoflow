@@ -1,5 +1,23 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 29 December 2026 — 2.20.1 recovery review
+
+Review the new settings and recovery diagnostics. For a separately approved runtime, verify preservation, measure timing at each linked read stage and compare the first usable half hour against the native individual inverter counter. Keep existing limits until the evidence supports a change. Validate the optional next-run local review integration separately. The 2.17.6 observation cannot qualify this source. No physical control, new network traffic, store or device action is authorised.
+
+See the [review, validation and next monitoring procedure](STREAM_2201_RECOVERY.md).
+
+## 29 December 2026 — 2.19.0 and 2.20.0 local review
+
+Review the six additive cards and source eligibility examples in 2.20.0. Measure the on-demand health reader under contention before proposing automatic checks and opt-in alerts. Require independent phase evidence before offering wiring guidance. Validate actual PV, outlets, meter roles, native Custom task direction and preservation on an approved runtime. Keep physical controls blocked pending authority, real limits and independent stop proof. A synthetic acknowledgement and the older soak cannot close these gaps.
+
+Read the [planning guide](STREAM_220_PLANNING.md), [measurement changes](STREAM_219_MEASUREMENTS.md) and [offline release review](STREAM_220_RELEASE_REVIEW.md).
+
+## 29 December 2026 — Sprints 159–163 · 2.18.0 local review
+
+Sprints 159–162 cover setup and attribution, local recovery, Solar trace and Repair previews, and bounded interval comparison history. Sprint 163 compares the recorded 1.3.2 and 1.3.4 profiles offline. Preserve the omitted inverter limits until a newer pinned schema and model evidence justify change. [Engineering review](STREAM_218_REVIEW.md) and [offline firmware matrix](STREAM_218_FIRMWARE_MATRIX.json).
+
+After review, check exact CI and separately authorised preservation, natural local return, matching daylight windows, historical readback and a candidate-specific soak. Keep ES22 and three-phase evidence separate. Do not grant physical control rights from reported firmware, task echoes or a prior observation.
+
 ## 29 December 2026 — Combined 2.17.6 source for Development
 
 The branch candidate/stream-2176-recovery includes Sprints 148–158 on top of 2.17.4. The two local review checkpoints below describe the pre-commit work. See [the recovery review](STREAM_2176_RECOVERY_REVIEW.md) for implementation and tests. Runtime fingerprint c2e16c9321d78b3658cc97761ad5e9919b099bf6fcb365e11a9f1aedcf1a7558. Check the exact push CI, installed package and 48-hour observation separately. Keep the previous observation as partial evidence only. No store or physical control changes.

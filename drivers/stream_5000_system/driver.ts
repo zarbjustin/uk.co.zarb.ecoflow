@@ -3,6 +3,7 @@
 import Homey from 'homey';
 import { previewFailure } from '../../lib/stream5000Preview';
 import { DailyEnergyReport } from '../../lib/streamDailyEnergy';
+import { saveCheck } from '../../lib/comparisonHistory';
 import { CounterComparison } from '../../lib/stream5000CounterComparison';
 import { registerLocalSupport, withLocalBattery } from '../../lib/stream5000LocalRepair';
 import { registerAppAuthRepair } from '../../lib/appAuthRepair';
@@ -28,7 +29,7 @@ module.exports = class Stream5000SystemDriver extends Homey.Driver {
   async onRepair(session: any, device: any): Promise<void> {
     const daily = this.dailyReports.get(device) ?? new DailyEnergyReport();
     this.dailyReports.set(device, daily);
-    const counters = new CounterComparison(daily, () => this.homey.clock.getTimezone());
+    const counters = new CounterComparison(daily, () => this.homey.clock.getTimezone(), (record) => saveCheck(device, record));
     const limits = new AbortController();
     registerAppAuthRepair(this, session, device, Date.now, () => {
       counters.cancel();

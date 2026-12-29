@@ -31,7 +31,7 @@ function fixture() {
     }) }],
   };
   const report = () => createSupportSnapshot({
-    manifest: { version: '2.17.6' }, settings: { get: () => false },
+    manifest: { version: require('../app.json').version }, settings: { get: () => false },
     drivers: { getDriver: id => ({ getDevices: () => devices[id] || [] }) },
   });
   return { pair, health, feed, micro, report, sample: slot => at(slot, capture(report())) };
@@ -668,4 +668,54 @@ test('a changing reader cannot make a shared interruption, even when all its cou
   assert.equal(summary.groups.ct.counts.interruptions,2);
   assert.equal(summary.groups.battery.counts.timeoutFailures,1);
   assert.equal(summary.groups.battery.sessionChanges.monitorSession,1);
+});
+
+test('candidate supplement checks the real manifest version and rejects mixed observations',()=>{
+  const v=require('../.homeycompose/app.json').version;
+  const {report}=fixture();
+  assert.equal(capture(report()).version,v);
+  assert.equal(v,require('../package.json').version);
+  for(const appVersion of ['2.17.6','2.18.0','2.20.0',v+'-extra',undefined]){
+    assert.throws(()=>capture({...report(),appVersion}),/version/);
+  }
+});
+
+test('the first fresh inverter generation anchors one fixed comparison even if the middle is missing',()=>{
+  const {firstMicroDaylight}=require('../scripts/stream-reliability-soak.cjs');
+  const {rows,native}=daylightFixture();
+  const before=structuredClone(rows[0]);
+  before.slot--;before.at-=60000;
+  before.coverage.micro.positiveReports--;
+  before.coverage.generation='expired_after_generation';
+  rows[0].solarW=[250];
+  const all=[before,...rows];
+  assert.equal(firstMicroDaylight([before]).status,'awaiting_generation');
+  assert.equal(firstMicroDaylight(all.slice(0,12)).status,'observing');
+  const r=firstMicroDaylight(all,native);
+  assert.equal(r.status,'compared');
+  assert.equal(r.startSlot,rows[0].slot);
+  assert.equal(r.differenceWh,-2);
+  assert.equal(r.coverage,'matched_duration');
+  assert.equal(firstMicroDaylight(all).reason,'native_scope');
+  rows[16].microAvailable=false;
+  assert.equal(firstMicroDaylight(all,native).reason,'inverter_unverified');
+});
+test('cached watts and sub-watt reports cannot start a daylight comparison',()=>{
+  const {firstMicroDaylight}=require('../scripts/stream-reliability-soak.cjs');
+  const {rows}=daylightFixture();
+  for(const r of rows) {
+    r.solarW=[200];r.coverage.micro.subWattReports=r.coverage.micro.positiveReports;
+  }
+  assert.equal(firstMicroDaylight(rows).status,'awaiting_generation');
+  rows[10].version='2.20.0';
+  assert.equal(firstMicroDaylight(rows).status,'incomplete');
+});
+test('daylight comparison preserves zero coverage, partial coverage and unmatched native duration as separate facts',()=>{
+  const {rows,native}=daylightFixture();
+  for(const [i,r] of rows.entries())r.coverage.micro.coveredMs=i*30000;
+  assert.equal(compareMicroDaylight(rows,native).coverage,'partial');
+  native.start.at+=9000;native.end.at-=9000;
+  assert.equal(compareMicroDaylight(rows,native).reason,'native_duration');
+  for(const r of rows)r.coverage.micro.coveredMs=0;
+  assert.equal(compareMicroDaylight(rows,native).reason,'missing_coverage');
 });

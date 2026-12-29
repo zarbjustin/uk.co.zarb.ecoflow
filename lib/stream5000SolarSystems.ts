@@ -9,7 +9,7 @@ import { isSupportedStream5000Sn } from './stream5000Models';
 
 type Context = { homey: Homey.Device['homey'] };
 type Contributor = { driver: string; device: Homey.Device; anchors: string[] };
-export type SolarSystem = { main: string; units: string[]; occupied: boolean; contributors: Contributor[]; membership?: string };
+export type SolarSystem = { main: string; units: string[]; occupied: boolean; contributors: Contributor[]; membership?: string; originals?: number };
 
 export function membershipKey(members: string[]) {
   return createHash('sha256').update(JSON.stringify([...members].sort())).digest('hex');
@@ -98,6 +98,7 @@ async function verifiedGroups(
   if (family === '5000' && except) {
     for (const group of groups.values()) {
       const linked = originals.filter((sn) => routes.get(sn) === group.main);
+      if (linked.length) group.originals = linked.length;
       group.membership = membershipKey([...group.units, ...linked]);
     }
   }

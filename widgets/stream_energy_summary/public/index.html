@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <style>
+    :root { color-scheme:light dark }
     * { box-sizing:border-box }
     body { color-scheme:light dark; margin:0; font:14px/1.25 system-ui; color:#182432; --accent:#087669; --tint:#edf7f6 }
     main { padding:10px 12px; font-variant-numeric:tabular-nums }
@@ -73,7 +74,13 @@ function onHomeyReady(Homey) {
       show('v1', health ? format(d.powerAge, 's') : format(d.space, 'kWh', 2));
       show('v2', health ? format(d.socAge, 's') : duration(d.toFloor));
       show('v3', health ? tr(d.localStatus) : duration(d.toLimit));
-      show('hint', tr(health ? 'age' : d.usable == null ? 'capacity' : 'hint'));
+      let hint = tr(health ? 'age' : d.usable == null ? 'capacity' : 'hint');
+      if (health && d.lost > 0) hint = Homey.__('checks.events') + ' ' + d.lost + ' / ' + d.returned;
+      if (!health && d.checked) hint = Homey.__('checks.last') + ' · '
+        + (Number.isInteger(d.matched) ? d.matched + ' ' + Homey.__('checks.matched') : Homey.__('checks.excluded'));
+      if (Number.isFinite(d.gapKwh)) hint = Homey.__('decisions.gapKwh') + ' ' + format(d.gapKwh, 'kWh', 2)
+        + ' · ' + Homey.__(d.withSolar ? 'decisions.pv' : 'decisions.noPv');
+      show('hint', hint);
     } catch { if (version === request) clear('stale'); }
     finally {
       if (version === request) {

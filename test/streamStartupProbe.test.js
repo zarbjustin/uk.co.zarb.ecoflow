@@ -347,3 +347,27 @@ test('a broken peer read cannot suppress a valid decrease or leak an exception',
   assert.equal(q.status,'decrease');
   assert.doesNotMatch(JSON.stringify(q),/private|sensitive/);
 });
+
+test('ledger evidence, current readiness and visibility remain independent after an empty-map episode',()=>{
+  const healthy=comparisonFixture();
+  const {read,initial}=createStartupProbe(healthy);
+  const blank=comparisonFixture();gap(blank);
+  const polls=[read(blank,1000)];
+  assert.deepEqual(startup(initial,polls).summary,
+    {visibility:'missing',ledger:'unverified',cause:'declared_empty_maps',currentReady:0,allReady:false});
+  const sleeping=comparisonFixture();sleeping.privateC.available=false;
+  polls.push(read(sleeping,4135));
+  assert.deepEqual(startup(initial,polls).summary,
+    {visibility:'returned',ledger:'nondecreasing',cause:'declared_empty_maps',currentReady:4,allReady:false});
+  const lower=read(healthy,6000);
+  const changed=initial.findIndex(n=>n>0);assert.ok(changed>=0);
+  lower.counters[changed]=0;
+  polls.push(lower,read(healthy,7000));
+  const result=startup(initial,polls);
+  assert.equal(result.summary.ledger,'decrease');
+  assert.equal(result.summary.allReady,true);
+  assert.equal(result.status,'decrease');
+  assert.equal(startup(initial,[read(null,1)]).summary.cause,'read_failure');
+  const zeros=Array(8).fill(0);
+  assert.equal(startup(zeros,[{at:4,counters:zeros}]).summary.ledger,'nondecreasing');
+});

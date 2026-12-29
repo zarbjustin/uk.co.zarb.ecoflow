@@ -1,0 +1,129 @@
+{
+  "id": "unit_compare_pv",
+  "title": {
+    "en": "Compare two PV inputs",
+    "de": "Zwei PV-Eingänge vergleichen",
+    "nl": "Twee PV-ingangen vergelijken"
+  },
+  "titleFormatted": {
+    "en": "Compare PV [[first]] and [[second]] with [[exposure]]",
+    "de": "PV [[first]] und [[second]] bei [[exposure]] vergleichen",
+    "nl": "Vergelijk PV [[first]] en [[second]] met [[exposure]]"
+  },
+  "hint": {
+    "en": "Use one Flow per pair. One advisory after five minutes with both inputs active, one at least 150 W and the other at most a quarter. Check shade first.",
+    "de": "Ein Flow pro Paar. Ein Hinweis nach fünf Minuten mit zwei aktiven Eingängen, einer ab 150 W, der andere höchstens ein Viertel. Zuerst Schatten prüfen.",
+    "nl": "Eén Flow per paar. Eén melding na vijf minuten met twee actieve ingangen, een vanaf 150 W en de andere maximaal een kwart. Controleer eerst schaduw."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream_unit|stream_5000_unit"
+    },
+    {
+      "name": "first",
+      "type": "number",
+      "title": {
+        "en": "First port",
+        "de": "Erster Eingang",
+        "nl": "Eerste ingang"
+      },
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "name": "second",
+      "type": "number",
+      "title": {
+        "en": "Second port",
+        "de": "Zweiter Eingang",
+        "nl": "Tweede ingang"
+      },
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "type": "dropdown",
+      "name": "exposure",
+      "title": {
+        "en": "Panel comparison",
+        "de": "Modulvergleich",
+        "nl": "Paneelvergelijking"
+      },
+      "values": [
+        {
+          "id": "shade",
+          "label": {
+            "en": "Different or shaded",
+            "de": "Verschieden oder verschattet",
+            "nl": "Verschillend of schaduw"
+          }
+        },
+        {
+          "id": "matched",
+          "label": {
+            "en": "Same rating and exposure",
+            "de": "Gleiche Leistung und Ausrichtung",
+            "nl": "Gelijk vermogen en oriëntatie"
+          }
+        }
+      ]
+    }
+  ],
+  "advanced": true,
+  "tokens": [
+    {
+      "name": "first_w",
+      "type": "number",
+      "title": {
+        "en": "First input (W)",
+        "de": "Erster Eingang (W)",
+        "nl": "Eerste ingang (W)"
+      },
+      "example": 300
+    },
+    {
+      "name": "second_w",
+      "type": "number",
+      "title": {
+        "en": "Second input (W)",
+        "de": "Zweiter Eingang (W)",
+        "nl": "Tweede ingang (W)"
+      },
+      "example": 30
+    },
+    {
+      "name": "held_seconds",
+      "type": "number",
+      "title": {
+        "en": "Difference held (s)",
+        "de": "Abweichung seit (s)",
+        "nl": "Verschil gedurende (s)"
+      },
+      "example": 300
+    },
+    {
+      "name": "weaker_input",
+      "type": "number",
+      "title": {
+        "en": "Lower input (0 if none)",
+        "de": "Schwächerer Eingang (0 ohne Hinweis)",
+        "nl": "Lagere ingang (0 indien geen)"
+      },
+      "example": 2
+    },
+    {
+      "name": "advisory",
+      "type": "boolean",
+      "title": {
+        "en": "New advisory",
+        "de": "Neuer Hinweis",
+        "nl": "Nieuw advies"
+      },
+      "example": true
+    }
+  ]
+}

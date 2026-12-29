@@ -178,3 +178,84 @@ test('a throwing import getter preserves a valid export and withholds private er
   assert.equal(result.devices[0].source,undefined);
   assert.doesNotMatch(JSON.stringify(result),/private/i);
 });
+
+test('same names never determine Solar, meter, pack or physical role attribution and a conflicting relink detaches the links',()=>{
+  const sn='ES21TEST0001', second='ES22TEST0002';
+  const a=paired(sn), b=paired(second);
+  a.settingsEvidence=()=>({...binding(sn),packs:0});
+  b.settingsEvidence=()=>({...binding(second),packs:3,firmware:'255.255.255.255'});
+  const solar={_driver:'stream_5000_solar',getAvailable:()=>true,getName:()=> 'House',
+    settingsSolar:()=>({main:sn,kind:'linked',members:[sn,'ES21PRIVATE'],originals:2,
+      progress:{status:'zero',receiptSec:0,private:'SECRET'}})};
+  const grid={_driver:'smartmeter_dual_ct_energy',getAvailable:()=>true,getSetting:()=> 'included',
+    settingsGrid:()=>({main:sn,interruptions:3,recoveries:2,gapSec:6})};
+  const excluded={_driver:'smartmeter',getAvailable:()=>true,getSetting:()=> 'not_included'};
+  const result=inventory([a,b,solar,grid,excluded]);
+  const [house,office]=result.devices;
+  assert.equal(house.packs,0);
+  assert.equal(office.packs,undefined);
+  assert.equal(office.firmware,undefined);
+  assert.equal(office.model,'STREAM AC 5000');
+  assert.equal(office.solarIndex,undefined);
+  assert.equal(result.devices[house.solarIndex].generation.originals,2);
+  assert.equal(result.devices[house.solarIndex].generation.receiptSec,0);
+  assert.equal(result.devices[house.meterIndex].ct.returns,2);
+  assert.doesNotMatch(JSON.stringify(result),/TEST000|PRIVATE|SECRET/);
+  const both=inventory([a,b,grid,{...excluded,getSetting:()=> 'included'}]);
+  assert.equal(both.devices[0].meterIndex,undefined);
+  const conflict=inventory([a,b,solar,{...paired(sn,second),_driver:'stream_5000_unit'}]);
+  assert.equal(conflict.devices[0].conflict,true);
+  assert.equal(conflict.devices[0].solarIndex,undefined);
+  const overlap=inventory([a,b,solar,solar]);
+  assert.equal(overlap.devices[0].solarIndex,undefined);
+  assert.ok(overlap.devices.filter(r=>r.generation).every(r=>r.generation.status==='conflict'));
+});
+
+test('local fallback, both expired, delayed recovery and several timeout attempts stay separate from CT1',()=>{
+  const {BatteryHealth,PairStudy}=require('../.homeybuild/lib/streamReliability');
+  const {comparePower}=require('../.homeybuild/lib/stream5000PairDiagnostics');
+  const h=new BatteryHealth(),study=new PairStudy();
+  const a=paired('ES21TEST0001');
+  a.getBatteryReliability=()=>({...h.snapshot(),...study.snapshot(),secret:'PRIVATE'});
+  let local=current('local',0);
+  a.getLocalMonitoring=()=>({status:'waiting',readings:{systemBatteryW:local}});
+  const check=()=>inventory([a]).devices[0];
+  h.update(10,true,true);
+  assert.equal(check().widget.fields.systemBatteryW.source,'local');
+  for (const [i,stage] of ['opening','main','closing'].entries()) h.update(20+i,false,false,'timeout',stage);
+  local=current('cloud',10);
+  assert.equal(check().widget.fields.systemBatteryW.source,'cloud');
+  local=current('cloud',30);
+  assert.equal(check().widget.fields.systemBatteryW,undefined);
+  assert.equal(check().health.lost,1);
+  assert.equal(check().health.returned,0);
+  h.update(40,true,true);
+  for(const [at,value] of [[10000,10],[20000,1200],[30000,1300],[40000,10]]){
+    const p=comparePower({at,value},{at,value:10},at);
+    study.observe(p);study.observe(p);
+  }
+  const result=check().health;
+  assert.deepEqual([result.lost,result.returned,result.longestMs],[1,1,20]);
+  assert.deepEqual([result.opening,result.reading,result.closing],[1,1,1]);
+  assert.deepEqual([result.steps,result.persistent,result.settled],[1,1,1]);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+});
+
+test('verified monitor PV inputs omit missing, stale and zero fields and failed counter reads differ from an empty capability map',()=>{
+  const monitor = {...fakeDevice('m', {
+    stream_unit_power_pv1:80, stream_unit_power_pv2:0, stream_unit_power_pv3:60, stream_unit_power_pv4:50,
+  }),_driver:'stream_unit',getReadingDiagnostics:()=>({
+    stream_unit_power_pv1:{stale:false},stream_unit_power_pv2:{stale:false},stream_unit_power_pv3:{stale:true},
+  })};
+  const meter = caps=>({...fakeDevice('n',caps),_driver:'smartmeter'});
+  const all = inventory([monitor,meter({}),meter({'meter_power.imported':0,'meter_power.exported':0}),
+    {...meter({}),hasCapability:()=>true,getCapabilityValue:()=>{throw Error('PRIVATE');}}]);
+  assert.deepEqual(all.devices.find(r=>r.driver==='stream_unit').inputs,[1]);
+  const [empty,zero,failed]=all.devices.filter(r=>r.driver==='smartmeter');
+  assert.equal(empty.counters.present,0);
+  assert.equal(empty.counterReadError,undefined);
+  assert.equal(zero.counters.present,2);
+  assert.equal(failed.counterReadError,true);
+  assert.equal(all.partial,true);
+  assert.doesNotMatch(JSON.stringify(all),/PRIVATE/);
+});

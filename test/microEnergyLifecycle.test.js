@@ -1199,3 +1199,25 @@ for (const asleep of [0,0.01,120]) {
     assert.ok(Math.abs(d.generatedWh-1000.6)<1e-7);
   });
 }
+
+test('Solar trace separates sub-Wh readback from partial input and the night gap',async t=>{
+  const {d,send}=await linkedReports(t);
+  d.getAvailable=()=>true;
+  const write=d.setCapabilityValue.bind(d);
+  d.setCapabilityValue=(cap,value)=>write(cap,cap==='meter_power'?Math.round(value*1000)/1000:value);
+  await send(0,{powGetPv:0.01,powGetPv2:0});
+  await send(30000,{powGetPv:0.01,powGetPv2:0});
+  const proof=d.settingsSolar(Date.now()).progress;
+  assert.equal(proof.status,'precision');
+  assert.equal(proof.durationMs,30000);
+  await send(35000,{powGetPv:0.01});
+  const partial=d.settingsSolar(Date.now()).progress;
+  assert.equal(partial.status,'partial');
+  assert.equal(partial.receiptSec,5);
+  const floor=d.generatedWh;
+  await send(43200000,{powGetPv:150,powGetPv2:0});
+  assert.equal(d.generatedWh,floor);
+  assert.ok(d.settingsSolar(Date.now()).progress.creditSec>40000);
+  await send(43210000,{powGetPv:150,powGetPv2:0});
+  assert.ok(Math.abs(d.generatedWh-floor-150*10/3600)<1e-8);
+});

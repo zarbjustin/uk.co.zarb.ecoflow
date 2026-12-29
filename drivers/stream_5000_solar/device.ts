@@ -1,5 +1,6 @@
 import Homey from 'homey';
 import { performance } from 'node:perf_hooks';
+import { observeProjection } from '../../lib/solarProgress';
 import { LinkedSolarTracking } from '../../lib/linkedSolarTracking';
 import { EnergyWatch, View } from '../../lib/energyFlows';
 import { solarSupply } from '../../lib/energyAdvice';
@@ -35,7 +36,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
   private adopting = false;
   private systemOff?: () => void;
   private lastSystemPvAt?: number;
-  private systemCheck?: { at: number; contributors: string; members: string[]; main: string; scope: object };
+  private systemCheck?: { originals?: number; at: number; contributors: string; members: string[]; main: string; scope: object };
   private lastMembers: string[] = [];
   private pendingReporter?: { main: string; at: number; membership: string; owners: string };
   private reason?: 'confirming' | 'changed';
@@ -161,22 +162,41 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
 
   // An explicit in-place change preserves Homey's immutable device identity, Insights
   // and the existing Wh checkpoint. Never pool counters from other paired tiles.
-  async adoptSystemSolar(): Promise<void> {
+  private async proposedCoverage() {
+    const { revision } = this;
+    if (this.stopped || !this.generation || this.getStoreValue('solarSystemMain')) throw Error('selection');
+    const client = appAuthClientFromSettings(this.homey);
+    if (!client || appAccountBinding(await client.getSession()) !== this.getStoreValue('solarAccountBinding')) throw Error('account');
+    const key = solarContributorKey(this, this);
+    const groups = await solarSystems(this, await client.getDeviceList(), this);
+    const group = groups.find((g) => g.units.includes(this.getData().sn));
+    if (!group?.membership || group.occupied || this.stopped || revision !== this.revision
+      || key !== solarContributorKey(this, this) || this.getStoreValue('solarSystemMain')) throw Error('selection');
+    return {
+      main: group.main, membership: group.membership, count: group.units.length, originals: group.originals || 0, revision, key, at: Date.now(),
+    };
+  }
+
+  async reviewSystemSolar() {
+    if (this.adopting) throw Error('selection');
+    return this.proposedCoverage();
+  }
+
+  async adoptSystemSolar(expected: { main: string; membership: string; revision: number; key: string; at: number }): Promise<void> {
     if (this.stopped || this.adopting || !this.generation) throw Error(this.homey.__('solar5000.selection'));
     if (this.getStoreValue('solarSystemMain')) {
       if (this.reason) throw Error(this.waitingMessage());
       return;
     }
+    if (!expected) throw Error(this.homey.__('solar5000.selection'));
     this.adopting = true;
     const { revision } = this;
     try {
-      const client = appAuthClientFromSettings(this.homey);
-      if (!client || appAccountBinding(await client.getSession()) !== this.getStoreValue('solarAccountBinding')) throw Error();
-      const key = solarContributorKey(this, this);
-      const groups = await solarSystems(this, await client.getDeviceList(), this);
-      const group = groups.find((g) => g.units.includes(this.getData().sn));
-      if (!group || group.occupied || this.stopped || revision !== this.revision || key !== solarContributorKey(this, this)) throw Error();
-      if (!group.membership) throw Error(this.homey.__('solar5000.topology'));
+      const group = await this.proposedCoverage();
+      const { key } = group;
+      const age = Date.now() - expected.at;
+      if (!Number.isSafeInteger(age) || age < 0 || age >= 60000 || expected.main !== group.main
+        || expected.membership !== group.membership || expected.revision !== group.revision || expected.key !== key) throw Error(this.homey.__('solar5000.selection'));
       await this.setStoreValue('solarMembershipV1', group.membership);
       if (this.stopped || revision !== this.revision || key !== solarContributorKey(this, this)) throw Error();
       await this.setStoreValue('solarSystemMain', group.main);
@@ -249,7 +269,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       this.refresh();
     }
     this.systemCheck = {
-      at, contributors: key, members, main, scope,
+      at, contributors: key, members, main, scope, originals: group.originals,
     };
     if (this.systemOff) return;
     const app = getApp(this.homey);
@@ -334,6 +354,23 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
       || ![anchor, saved, check.main].every((id) => check.members.includes(id))
       || check.contributors !== solarContributorKey(this, this)) return undefined;
     return check.main;
+  }
+
+  settingsSolar(now: number) {
+    const saved = this.getStoreValue('solarSystemMain');
+    const main = saved && this.verifiedReporter(this.getData().sn, saved, now);
+    let reason: string | undefined;
+    if (this.stopped) reason = 'offline';
+    else if (this.reason || (saved && !main)) reason = this.reason === 'changed' ? 'conflict' : 'unverified';
+    else if (this.linkedTracking.warning) reason = 'mismatch';
+    else if (!this.getAvailable()) reason = 'offline';
+    return {
+      main,
+      kind: saved ? 'linked' : 'unit',
+      members: main ? this.systemCheck?.members : undefined,
+      originals: main ? this.systemCheck?.originals : undefined,
+      progress: this.generation?.progress.snapshot(now, STREAM_5000_POWER_FRESH_MS, reason) ?? { status: 'waiting' },
+    };
   }
 
   solarRouteStatus() {
@@ -439,7 +476,14 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
         if (watts !== null || old === 0 || kWh > 0) this.energyKnown = true;
         if (this.energyKnown && (old == null || (typeof old === 'number' && old >= 0
           && old < kWh && old !== Math.round(this.generation!.wh) / 1000))) {
-          await this.setCapabilityValue('meter_power', kWh);
+          const { progress } = this.generation!;
+          try {
+            await this.setCapabilityValue('meter_power', kWh);
+            observeProjection(progress, this, kWh);
+          } catch (error) {
+            progress.readback(kWh, null);
+            throw error;
+          }
         }
         if (this.getCapabilityValue('measure_power') !== watts) await this.setCapabilityValue('measure_power', watts);
         if (watts === null && this.getAvailable()) await this.setUnavailable(this.waitingMessage());

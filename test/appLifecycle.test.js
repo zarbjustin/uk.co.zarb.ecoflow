@@ -132,7 +132,7 @@ test('5000 read-only conditions route to fresh device observations, not a contro
     'coordination_readings_current', 'coordination_external_priority', 'coordination_grid_export_sustained', 'coordination_circuit_power_sustained',
     'smartmeter_grid_power_at_most', 'stream_unit_level', 'stream_unit_activity',
     'meter_ct2_current', 'meter_headroom_at_least', 'solar_generation_power', 'solar_surplus_at_most', 'battery_at_limit', 'battery_temperature',
-    'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'stream_5000_preview_at_least', 'stream_5000_simulation_check', 'stream_5000_power_difference']);
+    'meter_direct_current', 'meter_circuit_power', 'solar_generation_current', 'solar_observed_above', 'solar_surplus_above', 'battery_energy_available', 'battery_covers_demand', 'tariff_margin_positive', 'battery_plan_shortfall', 'stream_5000_preview_at_least', 'stream_5000_simulation_check', 'stream_5000_power_difference']);
   const device = {
     systemFeedInLimitEnabled: async () => false,
     systemReserveAtLeast: async percent => percent === 0,
@@ -603,4 +603,33 @@ test('removing credentials cancels developer retries and stale timer callbacks',
   assert.equal(old.recovering, false);
   t.mock.timers.tick(310000);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('2.20 registered planning cards use real Flow arguments and reject inverted missing evidence',async()=>{
+ const {app}=harness();
+ app.homey.__=key=>key;
+ const conditions=new Map(),triggers=new Map(),actions=new Map();
+ const listeners=map=>id=>({registerRunListener:fn=>map.set(id,fn)});
+ app.homey.flow={getConditionCard:listeners(conditions),getDeviceTriggerCard:listeners(triggers),getActionCard:listeners(actions)};
+ await app.onInit();
+ try{
+  const device={
+   activityCurrent:(change,s)=>change==='recovery'&&s.id===3,
+   inspectCircuit:role=>({role}),assessPeak:()=>({eligible:false,reason:'ownership'}),
+   getAvailable:()=>true,energyReporter:()=> 'TESTMAIN0001',
+   energyWatch:{view:now=>({usable:{value:1.5,epoch:1,at:now,until:now+20000}})},
+  };
+  assert.equal(await triggers.get('stream_5000_window_activity')({device,change:'recovery'},{id:3}),true);
+  assert.equal(await triggers.get('stream_5000_window_activity')({device,change:'mismatch'},{id:3}),false);
+  assert.deepEqual(await actions.get('meter_inspect_ct2')({device,role:'load'}),{role:'load'});
+  assert.equal((await actions.get('meter_peak_preview')({device})).eligible,false);
+  await assert.rejects(conditions.get('battery_plan_shortfall')({device}));
+  const from=Math.floor(Date.now()/1000);
+  const tags=await actions.get('battery_plan_interval')({device,kind:'none',forecast:0,watts:650,from,end:from+10800,efficiency:90,buy:1,sell:0,unit:'EUR',lifetime:300});
+  assert.equal(tags.shortfall_kwh,.6);
+  assert.equal(await conditions.get('battery_plan_shortfall')({device}),true);
+  device.getAvailable=()=>false;
+  await assert.rejects(conditions.get('battery_plan_shortfall')({device}));
+  await assert.rejects(actions.get('unit_compare_pv')({device,first:1,second:2,exposure:'matched'}));
+ }finally{await app.onUninit();}
 });

@@ -31,6 +31,7 @@ import { REPORTING_CAPABILITIES, ReportingObservation } from '../../lib/streamRe
 import { ReporterTimeline } from '../../lib/reporterTimeline';
 import { StreamCounterContinuity } from '../../lib/streamDiagnosticChecks';
 import { StreamLimitObservations } from '../../lib/streamLimitDiagnostics';
+import { currentAdvice } from '../../lib/windowAdvice';
 import { ForecastFlowReadings, localForecastDay, sameForecastZone } from '../../lib/forecastFlowReadings';
 import {
   MONITORING_TRIAL_SETTING, MONITORING_TRIAL_STORE, MONITORING_TICK_MS, MONITORING_RESOLVE_MS,
@@ -1518,6 +1519,11 @@ module.exports = class StreamDevice extends BaseEcoFlowDevice {
   }
 
   /** Same-system comparison only. This cannot supply watts to a Solar meter. */
+  widgetWindow(now: number) {
+    const view = currentAdvice(this, now);
+    return view && { kwh: view.shortfall_kwh, remainingMs: view.remainingMs, solar: view.forecast_minutes > 0 };
+  }
+
   readonly energyWatch = new EnergyWatch(this, (now) => this.energyInputs(now));
 
   energyReporter(_now: number) {

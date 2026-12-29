@@ -1,0 +1,274 @@
+{
+  "id": "battery_plan_interval",
+  "title": {
+    "en": "Estimate an energy shortfall",
+    "de": "Energielücke schätzen",
+    "nl": "Energietekort schatten"
+  },
+  "titleFormatted": {
+    "en": "Plan [[watts]] W at [[efficiency]]% from [[from]] to [[end]] with [[kind]] [[forecast]] kWh, import [[buy]], export [[sell]] [[unit]], valid [[lifetime]] s",
+    "de": "Plane [[watts]] W bei [[efficiency]]% von [[from]] bis [[end]] mit [[kind]] [[forecast]] kWh, Bezug [[buy]], Einspeisung [[sell]] [[unit]], gültig [[lifetime]] s",
+    "nl": "Plan [[watts]] W bij [[efficiency]]% van [[from]] tot [[end]] met [[kind]] [[forecast]] kWh, afname [[buy]], levering [[sell]] [[unit]], geldig [[lifetime]] s"
+  },
+  "hint": {
+    "en": "Use Unix seconds. Supply one calibrated forecast for the linked Solar system over the entire interval or choose no PV and enter 0. Assume a constant load and import price.",
+    "de": "Unix-Sekunden verwenden. Eine kalibrierte Prognose für das ganze Intervall und das verknüpfte Solarsystem angeben oder ohne PV und 0 wählen. Last und Bezugspreis gelten als konstant.",
+    "nl": "Gebruik Unix-seconden. Geef één gekalibreerde prognose voor het gekoppelde zonnesysteem en de hele periode of kies geen PV en 0. Verbruik en afnameprijs zijn constant."
+  },
+  "args": [
+    {
+      "type": "device",
+      "name": "device",
+      "filter": "driver_id=stream|stream_5000_system"
+    },
+    {
+      "name": "watts",
+      "type": "number",
+      "title": {
+        "en": "Average load (W)",
+        "de": "Mittlere Last (W)",
+        "nl": "Gemiddelde belasting (W)"
+      },
+      "min": 1,
+      "max": 100000,
+      "step": 1
+    },
+    {
+      "name": "efficiency",
+      "type": "number",
+      "title": {
+        "en": "Discharge efficiency (%)",
+        "de": "Entladewirkungsgrad (%)",
+        "nl": "Ontlaadrendement (%)"
+      },
+      "min": 1,
+      "max": 100,
+      "step": 1
+    },
+    {
+      "name": "from",
+      "type": "number",
+      "title": {
+        "en": "Start (Unix seconds)",
+        "de": "Start (Unix-Sekunden)",
+        "nl": "Start (Unix-seconden)"
+      },
+      "min": 1,
+      "max": 4102444800,
+      "step": 1
+    },
+    {
+      "name": "end",
+      "type": "number",
+      "title": {
+        "en": "End (Unix seconds)",
+        "de": "Ende (Unix-Sekunden)",
+        "nl": "Einde (Unix-seconden)"
+      },
+      "min": 1,
+      "max": 4102444800,
+      "step": 1
+    },
+    {
+      "type": "dropdown",
+      "name": "kind",
+      "title": {
+        "en": "Forecast",
+        "de": "Prognose",
+        "nl": "Prognose"
+      },
+      "values": [
+        {
+          "id": "none",
+          "label": {
+            "en": "No PV",
+            "de": "Ohne PV",
+            "nl": "Geen PV"
+          }
+        },
+        {
+          "id": "system",
+          "label": {
+            "en": "Linked Solar",
+            "de": "Verknüpfte PV",
+            "nl": "Gekoppelde PV"
+          }
+        }
+      ]
+    },
+    {
+      "name": "forecast",
+      "type": "number",
+      "title": {
+        "en": "Expected PV (kWh)",
+        "de": "PV-Prognose (kWh)",
+        "nl": "PV-prognose (kWh)"
+      },
+      "min": 0,
+      "max": 200,
+      "step": 0.001
+    },
+    {
+      "name": "buy",
+      "type": "number",
+      "title": {
+        "en": "Import price",
+        "de": "Bezugspreis",
+        "nl": "Afnameprijs"
+      },
+      "min": -10000,
+      "max": 10000,
+      "step": 0.0001
+    },
+    {
+      "name": "sell",
+      "type": "number",
+      "title": {
+        "en": "Export price",
+        "de": "Einspeisepreis",
+        "nl": "Terugleverprijs"
+      },
+      "min": -10000,
+      "max": 10000,
+      "step": 0.0001
+    },
+    {
+      "type": "dropdown",
+      "name": "unit",
+      "title": {
+        "en": "Price unit",
+        "de": "Preiseinheit",
+        "nl": "Prijseenheid"
+      },
+      "values": [
+        {
+          "id": "GBP",
+          "label": {
+            "en": "GBP/kWh",
+            "de": "GBP/kWh",
+            "nl": "GBP/kWh"
+          }
+        },
+        {
+          "id": "GBp",
+          "label": {
+            "en": "p/kWh",
+            "de": "p/kWh",
+            "nl": "p/kWh"
+          }
+        },
+        {
+          "id": "EUR",
+          "label": {
+            "en": "EUR/kWh",
+            "de": "EUR/kWh",
+            "nl": "EUR/kWh"
+          }
+        },
+        {
+          "id": "ct",
+          "label": {
+            "en": "ct/kWh",
+            "de": "ct/kWh",
+            "nl": "ct/kWh"
+          }
+        }
+      ]
+    },
+    {
+      "name": "lifetime",
+      "type": "number",
+      "title": {
+        "en": "Valid from start (s)",
+        "de": "Ab Start gültig (s)",
+        "nl": "Geldig vanaf start (s)"
+      },
+      "min": 1,
+      "max": 900,
+      "step": 1
+    }
+  ],
+  "advanced": true,
+  "tokens": [
+    {
+      "name": "demand_kwh",
+      "type": "number",
+      "title": {
+        "en": "Demand (kWh)",
+        "de": "Bedarf (kWh)",
+        "nl": "Vraag (kWh)"
+      },
+      "example": 1.95
+    },
+    {
+      "name": "usable_kwh",
+      "type": "number",
+      "title": {
+        "en": "Usable (kWh)",
+        "de": "Nutzbar (kWh)",
+        "nl": "Bruikbaar (kWh)"
+      },
+      "example": 1.5
+    },
+    {
+      "name": "delivered_kwh",
+      "type": "number",
+      "title": {
+        "en": "After losses (kWh)",
+        "de": "Nach Verlusten (kWh)",
+        "nl": "Na verliezen (kWh)"
+      },
+      "example": 1.35
+    },
+    {
+      "name": "shortfall_kwh",
+      "type": "number",
+      "title": {
+        "en": "Shortfall (kWh)",
+        "de": "Fehlmenge (kWh)",
+        "nl": "Tekort (kWh)"
+      },
+      "example": 0.6
+    },
+    {
+      "name": "import_cost",
+      "type": "number",
+      "title": {
+        "en": "Estimated import cost",
+        "de": "Geschätzte Bezugskosten",
+        "nl": "Geschatte afnamekosten"
+      },
+      "example": 0.15
+    },
+    {
+      "name": "export_rate",
+      "type": "number",
+      "title": {
+        "en": "Export price per kWh",
+        "de": "Einspeisepreis pro kWh",
+        "nl": "Terugleverprijs per kWh"
+      },
+      "example": 0.12
+    },
+    {
+      "name": "currency",
+      "type": "string",
+      "title": {
+        "en": "Currency",
+        "de": "Währung",
+        "nl": "Valuta"
+      },
+      "example": "GBP"
+    },
+    {
+      "name": "forecast_minutes",
+      "type": "number",
+      "title": {
+        "en": "PV forecast (minutes)",
+        "de": "PV-Prognose (Minuten)",
+        "nl": "PV-prognose (minuten)"
+      },
+      "example": 0
+    }
+  ]
+}

@@ -102,7 +102,18 @@ function startup(baseline, polls) {
     }
   }
   const { drops, missing } = audit.counts;
-  return { ...audit.counts, ...evidence, ...(failedReads ? {failedReads} : {}), returns, lastReturnMs, pending:!!firstMissing,
+  // Preserve the old verdict. State independently what was visible and
+  // what the old high-water marks can actually prove about returned values.
+  const lastPoll = polls[polls.length - 1];
+  const ready = Object.values(startupReadiness(lastPoll));
+  const visibility = !missing ? 'continuous' : firstMissing ? 'missing' : 'returned';
+  const ledger = drops ? 'decrease' : firstMissing ? 'unverified' : 'nondecreasing';
+  const cause = !missing ? 'none'
+    : failedReads === audit.counts.missingPolls ? 'read_failure'
+    : evidence.declaredEmptyMapGaps === audit.counts.missingPolls ? 'declared_empty_maps' : 'other_or_mixed';
+  const currentReady = ready.filter(Boolean).length;
+  const summary = { visibility, ledger, cause, currentReady, allReady: currentReady === ready.length };
+  return { summary, ...audit.counts, ...evidence, ...(failedReads ? {failedReads} : {}), returns, lastReturnMs, pending:!!firstMissing,
     status:drops ? 'decrease' : firstMissing ? 'missing' : missing ? 'returned-with-gap' : 'continuous' };
 }
 

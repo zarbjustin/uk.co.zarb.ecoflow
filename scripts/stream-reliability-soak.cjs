@@ -3,11 +3,14 @@
 // Offline supplement for one linked battery, one single-phase Dual CT and one
 // microinverter. Call after the existing monitor has verified device scope.
 // Consume the same support GET. No client, scheduler, credentials or file I/O.
-const { PairStudy, BatteryHealth, reliabilitySummary } = require('../.homeybuild/lib/streamReliability');
+const { PairStudy, BatteryHealth, reliabilitySummary, comparisonSummary } = require('../.homeybuild/lib/streamReliability');
 const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
 
-const VERSION = '2.17.6';
+// Match the candidate that provides the compiled diagnostics. Do not accept
+// a previous release merely because it happens to share the same schema.
+const VERSION = require('../app.json').version;
+if (!/^\d+\.\d+\.\d+$/.test(VERSION)) throw Error('Missing observation version');
 const MINUTES = 48 * 60;
 const templates = {
   battery: { ...new PairStudy().snapshot(), ...new BatteryHealth().snapshot(), deliverySession: 0, monitorSession: 0 },
@@ -75,6 +78,7 @@ function coherent(group, row) {
       && row.longestRecoveryMs <= row.observedRecoveryMs
       && (row.recoveries > 0 ? row.longestRecoveryMs > 0 : row.observedRecoveryMs === 0);
   }
+  if (!comparisonSummary(row)) return false;
   const directions = row.oppositePersistedNext + row.oppositeReversedNext + row.oppositeResolvedNext
     + row.oppositeIndeterminateNext + row.oppositeInterrupted;
   if (row.opposite !== row.oppositeAfterStep + row.oppositeWithoutStep + row.oppositeUnanchored
@@ -346,6 +350,13 @@ function compareMicroDaylight(samples, native) {
   const report = { homeyWh, counts, pendingAtStart: a.awaitingConfirmation, pendingAtEnd: b.awaitingConfirmation };
   const unresolved = reason => ({ ...report, status: 'unresolved', reason });
   if (counts.positiveReports - counts.subWattReports < 2) return unresolved('insufficient_generation');
+  // Neither an increasing display nor a pair of isolated positive packets
+  // can certify that power was integrated. Do not bridge unobserved time.
+  if (!counts.coveredMs || !counts.intervals || !counts.energyAdvances) return unresolved('missing_coverage');
+  if (!counts.projectionConfirmed && homeyWh > 0) return unresolved('unconfirmed_advance');
+  report.elapsedMs = last.at - first.at;
+  report.coverage = counts.coveredMs < report.elapsedMs ? 'partial' :
+    counts.coveredMs === report.elapsedMs ? 'matched_duration' : 'crosses_boundary';
   if (native?.driver !== 'stream_micro' || native.sameInverter !== true || native.samePeriod !== true) {
     return unresolved('native_scope');
   }
@@ -355,6 +366,7 @@ function compareMicroDaylight(samples, native) {
       return unresolved('native_endpoint');
     }
   }
+  if (Math.abs(native.end.at - native.start.at - report.elapsedMs) > 10000) return unresolved('native_duration');
   if (native.end.kWh < native.start.kWh) return unresolved('native_decrease');
   const nativeWh = changeWh(native.start.kWh, native.end.kWh);
   if (!Number.isFinite(native.stepWh) || native.stepWh <= 0 || nativeWh <= native.stepWh) {
@@ -365,4 +377,35 @@ function compareMicroDaylight(samples, native) {
     differenceWh: Number((homeyWh - nativeWh).toFixed(6)) };
 }
 
-module.exports = { capture, coverageReport, compareMicroDaylight };
+// For the next offline monitor only. The caller must bind the same inverter
+// across the run. Anchor the FIRST qualifying fresh generation and preserve
+// any subsequent gap instead of searching for a more flattering half hour.
+function firstMicroDaylight(samples, native) {
+  if (!Array.isArray(samples) || samples.length > MINUTES + 1) throw Error('Invalid observation list');
+  let previous;
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i], m = sample?.coverage?.micro;
+    if (sample?.version !== VERSION || sample.coverage?.version !== VERSION ||
+        !valid(sample.slot) || !valid(sample.at) || (previous && sample.slot <= previous.slot)) {
+      return {status:'incomplete',reason:'incompatible_report'};
+    }
+    const prior = previous?.coverage.micro;
+    const eligible = previous && sample.slot === previous.slot + 1 && Math.abs(sample.at - previous.at - 60000) <= 10000
+      && sample.definitionsMatch === true && sample.microAvailable === true && previous.definitionsMatch === true
+      && coherent('micro', m) && coherent('micro', prior) && !m.readOnly && !prior.readOnly
+      && ['generating','partial'].includes(sample.coverage.generation)
+      && Number.isFinite(sample.solarW?.[0]) && sample.solarW[0] >= 1
+      && m.subWattReports >= prior.subWattReports
+      && m.positiveReports - prior.positiveReports > m.subWattReports - prior.subWattReports;
+    if (eligible) {
+      const window = samples.slice(i, i + 31);
+      const result = window.length < 31 ? {status:'observing', samples:window.length}
+        : compareMicroDaylight(window, native);
+      return { ...result, startSlot:sample.slot };
+    }
+    previous = sample;
+  }
+  return {status:'awaiting_generation'};
+}
+
+module.exports = { capture, coverageReport, compareMicroDaylight, firstMicroDaylight };

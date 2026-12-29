@@ -114,3 +114,60 @@ test('an out-of-scope pair cannot poison the clocks of the paired system',()=>{
   const res=reconcile([{...good,localScope:'unit',now:20000},good,{...good,now:17000}]);
   a.equal(res.scope,1);a.equal(res.agree,1);a.equal(res.replay,1);
 });
+
+test('firmware, route, membership and ownership matrix never grants control', () => {
+  let cases = 0;
+  let simulated = 0;
+  for (const family of ['ES21', 'ES22']) {
+    for (const firmware of ['1.1.7.34', '1.1.8.15', 'unknown']) {
+      for (const route of ['one', 'two']) {
+        for (const group of ['single', 'pair', 'mixed']) {
+          for (const controller of ['none', 'external', undefined]) {
+            const t = trace();
+            for (const s of [t.before, t.after]) {
+              Object.assign(s, {family, firmware, route, controller});
+              for (const member of s.members) Object.assign(member, {family, firmware});
+              if (group === 'single') s.members.pop();
+              if (group === 'mixed') s.members[1].family = 'UltraX';
+            }
+            for (const event of t.events) Object.assign(event, {firmware, route, controller});
+            const result = rehearse(t);
+            a.equal(result.decision, 'hold');
+            a.equal(result.resume, false);
+            a.equal(result.physicalControls, false);
+            const eligible = family === 'ES21' && firmware === '1.1.7.34'
+              && group !== 'mixed' && route === 'one' && controller === 'none';
+            a.equal(result.reason === 'simulated-recovery', eligible, JSON.stringify({family, firmware, route, group, controller}));
+            if (eligible) simulated++;
+            cases++;
+          }
+        }
+      }
+    }
+  }
+  a.equal(cases, 108);
+  a.equal(simulated, 2);
+});
+
+test('an ACK and a native echo cannot stand in for independent recovery before the stop deadline', () => {
+  for (const lag of [1999, 2000, 2001]) {
+    for (const recovered of [undefined, false, true]) {
+      const t = trace();
+      t.events[3].at = t.events[0].at + lag;
+      t.events[3].recovered = recovered;
+      if (lag >= 2000) expect(t, 'late');
+      else expect(t, recovered ? 'simulated-recovery' : 'meter');
+    }
+  }
+  for (const stage of ['before', 'after']) {
+    const t = trace();
+    t[stage].independentStop = false;
+    expect(t, 'unverified');
+    const conflict = trace();
+    conflict[stage].members[1].role = 'main';
+    expect(conflict, 'scope');
+    const unknown = trace();
+    delete unknown[stage].externalOwner;
+    expect(unknown, 'ownership');
+  }
+});

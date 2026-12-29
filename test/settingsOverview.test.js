@@ -283,3 +283,57 @@ test('overview distinguishes missing counters and schedules from zero and clears
   assert.equal(await p.textContent('#systemRows'),'');
   assert.ok((await p.evaluate(()=>events)).every(([verb])=>verb==='GET'));
 });
+
+test('2.20.1 local history, Solar evidence and opt-in report are private, translatable and passive on narrow and desktop layouts',async t=>{
+  const b=await chromium.launch(); t.after(()=>b.close());
+  for (const [lang,width,theme] of [['en',320,'dark'],['de',320,'light'],['nl',320,'dark'],['en',920,'light'],['de',920,'dark'],['nl',920,'light']]) {
+    const p=await open(b,lang,width,theme);
+    const snapshot=systemSnapshot();
+    const [house,office,ct,solar]=snapshot.devices;
+    const labels=require('../locales/'+lang+'.json').checks;
+    assert.deepEqual(Object.keys(labels).sort(),Object.keys(require('../locales/en.json').checks).sort());
+    house.label='East';office.label='East';
+    house.packs=0;house.meterIndex=2;house.solarIndex=3;
+    house.health={lost:1,returned:1,longestMs:12500,socLost:0,socReturned:0,opening:1,reading:0,closing:0,
+      other:0,steps:1,persistent:0,settled:1,raw:'PRIVATE'};
+    house.support={model:'es21',firmware:'1.1.8.15',status:'checked',role:'main',sn:'PRIVATE',fields:{grid:'read',secret:'PRIVATE'}};
+    house.checks=[{start:1000000000000,end:1000001800000,state:'compared',rows:[
+      {name:'charged',status:'measured',nativeWh:250,homeyWh:250,differenceWh:0,elapsedSec:1800,resolutionWh:0.15,skewSec:1},
+      {name:'exported',status:'native',nativeWh:80,elapsedSec:1800,resolutionWh:0.04,excluded:'relay'}]}];
+    ct.ct={losses:4,returns:3,gapSec:90,history:{expired:3,netOnly:1,otherGap:0,unavailable:7,
+      noWatts:3,unresolved:0,current:{cause:'netOnly',ms:1000,raw:'PRIVATE'},
+      last:{cause:'expired',ms:2999,via:'direct',ageSec:60,host:'PRIVATE'}}};
+    Object.assign(house.health,{steps:63,persistent:5,settled:31,
+      comparison:{total:69,pairs:704,pending:0,middle:32,broken:1,withoutStep:3,unanchored:3,localLater:600,
+        cloudLater:104,together:0,localLarge:60,cloudLarge:9,togetherLarge:0,single:57,double:5,cut:1,sustained:0,
+        longestRun:2,secret:'PRIVATE'},
+      timing:{main:{attempts:5,lastMs:610,peakMs:3000,leftMs:5000,address:'PRIVATE'},
+        failure:{stage:'closing',fallback:'cloud',leftMs:400,spentMs:401,serial:'PRIVATE'}}});
+    solar.generation={status:'mismatch',kind:'linked',members:2,originals:1,receiptSec:0,creditSec:320,durationMs:60100,confirmedSec:315,inputs:[]};
+    await p.evaluate(value=>{window.reply=value;},snapshot);
+    await p.click('#checkOverview');
+    await p.locator('#systemRows details').evaluateAll(nodes=>nodes.forEach(n=>{n.open=true;}));
+    const text=await p.innerText('#systemRows');
+    const rev=require('../locales/'+lang+'.json').recovery_view;
+    for(const phrase of [rev.total,rev.single,rev.sustained,rev.middle,rev.broken,rev.current,rev.via,rev.main,
+      rev.closing,rev.cloud,'69 / 704','2.999 s',labels.health,labels.mismatch,labels.relay,labels.independent,labels.setup,'250 Wh','0 Wh','East · 1','East · 2']) {
+      assert.ok(text.includes(phrase),phrase);
+    }
+    assert.doesNotMatch(text,/checks\.|undefined|null|NaN|PRIVATE/);
+    assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+    await p.locator('.support-check button').click();
+    const report=await p.locator('.support-report').inputValue();
+    assert.doesNotMatch(report,/PRIVATE|East|100000000|250|60100|315|raw|secret|password|email/);
+    const safe=JSON.parse(report).devices;
+    assert.equal(safe[0].compatibility.fields.grid,'read');
+    assert.equal(safe[0].recovery.middle,32);
+    assert.equal(safe[0].recovery.pending,0);
+    assert.equal(safe[0].stages.failure.fallback,'cloud');
+    assert.deepEqual(safe.find(x=>x.ct).ct.last,{ms:2999,cause:'expired',via:'direct'});
+    assert.deepEqual(await p.evaluate(()=>events),[['GET','/settings-overview',null]]);
+    await p.evaluate(()=>{window.reply={version:'2.18.0',partial:true,devices:[]};});
+    await p.click('#checkOverview');
+    assert.equal(await p.locator('.support-report').count(),0);
+    await p.close();
+  }
+});

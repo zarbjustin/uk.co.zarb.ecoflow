@@ -469,11 +469,12 @@ test('a sole legacy tile can change source in place without counting the handoff
   const saved=r.values.meter_power;
   assert.equal(saved,0.004);
   identities.push(existing);
+  await assert.rejects(device.reviewSystemSolar());
   await assert.rejects(device.adoptSystemSolar());
   assert.equal(r.store.solarSystemMain,undefined); assert.equal(r.values.meter_power,saved);
   identities.pop();
   const id=device.getData();
-  await device.adoptSystemSolar();
+  await device.adoptSystemSolar(await device.reviewSystemSolar());
   assert.deepEqual(device.getData(),id); assert.equal(r.store.solarSystemMain,B);
   assert.equal(r.values.meter_power,saved); assert.equal(r.values.measure_power,null);
   r.advance(10000); await r.send(B,A,1000); assert.equal(r.values.measure_power,null);
@@ -895,4 +896,75 @@ test('Solar does not accept a broken clock or let it destroy the last valid anch
   assert.equal(g.observe(A, 600, receipt(16000), 16000), true);
   assert.equal(g.wh, 31);
   assert.equal(g.power(NaN), null);
+});
+
+test('member Solar 300 W for half an hour credits 150 Wh once with relay duplicates and readback proof',async t=>{
+  const r=await systemRig(t,[A,B]);
+  t.after(()=>r.device.onUninit());
+  const start=r.values.meter_power;
+  const total={'sysEnergyStreamReport-pvPwr':300};
+  for(let minute=0;minute<=30;minute++) {
+    if(minute) {r.advance(60000);await r.tick();}
+    await r.packet(B,total);
+    await r.packet(A,total);
+    await r.packet(A,total,{duplicate:true});
+  }
+  assert.ok(Math.abs((r.values.meter_power-start)*1000-150)<1e-8);
+  const data=r.device.settingsSolar(Date.now());
+  assert.equal(data.main,A);
+  assert.equal(data.members.length,2);
+  assert.equal(data.progress.status,'generating');
+  assert.equal(data.progress.durationMs,60000);
+  assert.equal(data.progress.confirmedSec,0);
+  assert.equal(data.progress.creditSec,0);
+  assert.equal(r.slots.size,1);
+});
+
+test('legacy physical Solar refuses changed membership after review without touching history',async t=>{
+  const r=await solarRig(t,{keys:true,peers:[A,B]});
+  t.after(()=>r.device.onUninit());
+  const d=r.device;
+  d.homey.drivers={getDriver: id=>({getDevices:()=>id==='stream_5000_solar'?[d]:[]})};
+  require('../.homeybuild/lib/pairing').clientFromSettings.mock.mockImplementation(()=>({getMainSn:async()=>B}));
+  const proposal=await d.reviewSystemSolar();
+  assert.equal(proposal.count,2);
+  const before=structuredClone(r.store);
+  await assert.rejects(d.adoptSystemSolar({...proposal,membership:'old'}));
+  assert.deepEqual(r.store,before);
+});
+
+test('5000 Repair requires a single fresh server-side coverage review, even across failed or disconnected sessions',async t=>{
+  const Driver=loadDriver('driver'), driver=new Driver();
+  let now=10000, changed=0;
+  t.mock.method(Date,'now',()=>now);
+  const events={};
+  driver.homey={__:key=>key,settings:{get:()=>undefined}};
+  const device={reviewSystemSolar:async()=>({main:A,count:2,originals:1,membership:'PRIVATE',revision:1,key:'PRIVATE',at:now}),
+    adoptSystemSolar:async selection=>{assert.equal(selection.main,A);changed++;}};
+  await driver.onRepair({setHandler:(k,fn)=>{events[k]=fn;}},device);
+  await assert.rejects(events.use_system_solar({main:B}));
+  assert.deepEqual(await events.review_system_solar(),{suffix:A.slice(-4),count:2,originals:1});
+  assert.equal(changed,0);
+  now+=60000;
+  await assert.rejects(events.use_system_solar());
+  await events.review_system_solar();
+  await events.use_system_solar({main:B});
+  await assert.rejects(events.use_system_solar());
+  await events.review_system_solar();
+  await events.disconnect();
+  await assert.rejects(events.use_system_solar());
+  assert.equal(changed,1);
+});
+
+test('both reporters deliver the same member PV at different times, without creating a second interval',()=>{
+  const meter=new SolarGeneration(710);
+  for(let i=0;i<=60;i++){
+    const at=50000+i*30000;
+    assert.equal(meter.observe(B,300,receipt(at),at),true);
+    assert.equal(meter.observe(A,300,receipt(at+2000),at+2000),false);
+    assert.equal(meter.progress.snapshot(at+2000,180000).receiptSec,2);
+  }
+  assert.equal(meter.wh,860);
+  assert.equal(meter.comparison(B,1850000).coveredMs,1800000);
+  assert.equal(meter.comparison(A,1850000),null);
 });

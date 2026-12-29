@@ -977,7 +977,7 @@ test('system health reads are voluntary and role-fenced, independent of grid con
  };
  for(const serial of [sn,'ES22SYNTHETIC001']){
    const {summary}=await run({},serial);
-   assert.deepEqual(summary,{firmware:'1.1.7.34',offline:1,systemFaults:0,mainErrors:1,
+   assert.deepEqual(summary,{firmware:'1.1.7.34',expected:3,online:2,slotSoc:[52,52],offline:1,systemFaults:0,mainErrors:1,
      grid:'onGrid',coolest:13,warmest:24,packs:[52,52]});
    assert.ok(!JSON.stringify(summary).includes(serial));
  }
@@ -999,4 +999,34 @@ test('system health reads are voluntary and role-fenced, independent of grid con
  const f=fixture();
  await assert.rejects(reader.readLocalHealth(host,sn,new AbortController().signal,f.connect,1502,()=>false),/scope/);
  assert.deepEqual(f.requests,[3,0x1001,0x1004]);
+});
+
+test('Sprint 163 offline profiles retain the grouped read budget and distinguish main, member, error, genuine zero and invalid sentinel', async()=>{
+  const matrix = require('../docs/STREAM_218_FIRMWARE_MATRIX.json');
+  const {classifySupport}=require('../.homeybuild/lib/streamCompatibility');
+  const offsets=k=>matrix.protocol.offsetsHex[k].map(h=>parseInt(h,16));
+  assert.equal(matrix.protocol.function,3);
+  assert.equal(matrix.pins.later,null);
+  for (const serial of [sn,'ES22SYNTHETIC001']) {
+    for (const isMember of [true,false]){
+      const role=isMember?0:1;
+      const main=fixture({serial,role});
+      await main.live(undefined,isMember,{individual:false});
+      assert.deepEqual(main.requests,offsets(isMember?'member':'mainGrouped'));
+      const probe=fixture({serial,role,exception:{[0x0880]:2},change:(o,b)=>{
+        if(o===11)b.writeUInt32BE(0x0101080f);
+        if(o===0x0208)b.writeFloatBE(NaN);
+      }});
+      const r=classifySupport(serial,await probe.run());
+      assert.equal(r.firmware,'1.1.8.15');
+      assert.equal(r.role,isMember?'member':'main');
+      assert.equal(r.fields.soc,isMember?'readable':'read');
+      assert.equal(r.fields.exported,'unsupported');
+      assert.equal(r.fields.grid,'invalid');
+      assert.equal(r.fields.input1,serial===sn?'read':undefined);
+      assert.equal(probe.requests.some(v=>offsets('excluded').includes(v)),false);
+      assert.ok(matrix.profiles.some(p=>p.model.toLowerCase()===r.model&&p.transport==='modbus'&&p.role===r.role
+        && p.firmware===null&&p.control==='unqualified'));
+    }
+  }
 });
