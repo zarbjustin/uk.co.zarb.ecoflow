@@ -7,7 +7,7 @@ const { PairStudy, BatteryHealth, reliabilitySummary } = require('../.homeybuild
 const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
 
-const VERSION = '2.17.3';
+const VERSION = '2.17.4';
 const MINUTES = 48 * 60;
 const templates = {
   battery: { ...new PairStudy().snapshot(), ...new BatteryHealth().snapshot() },
@@ -53,7 +53,13 @@ function coherent(group, row) {
     typeof example === 'boolean' ? typeof row[key] === 'boolean' : valid(row[key]))) return false;
   if (group === 'micro') {
     const settled = row.projectionConfirmed + row.projectionUnconfirmed + row.projectionFailures;
-    return row.confirmedEchoIntervals + row.singleChannelIntervals <= row.intervals
+    const shapes = row.directPositivePartials + row.directZeroPartials + row.componentOnlyPartials + row.otherPartials;
+    const partial = row.partialNoAnchor + row.partialExpired + row.partialUnverified + row.partialUnusable + row.partialConflict
+      + row.partialEchoOnly + row.inactiveZeroReports + row.componentBreaks + row.singleChannelReports;
+    return shapes === row.partialReports && partial === row.partialReports
+      && row.singleChannelReports <= row.directPositivePartials && row.inactiveZeroReports <= row.directZeroPartials
+      && row.componentBreaks <= row.componentOnlyPartials
+      && row.confirmedEchoIntervals + row.singleChannelIntervals <= row.intervals
       && row.singleChannelReports <= row.partialReports && row.singleChannelIntervals * 2 <= row.singleChannelReports
       && row.subWattReports <= row.positiveReports && row.roundedReadbacks <= row.projectionConfirmed
       && row.singleChannelMs <= row.coveredMs && (row.singleChannelMs > 0) === (row.singleChannelIntervals > 0)
@@ -160,4 +166,66 @@ function coverageReport(start, samples) {
   };
 }
 
-module.exports = { capture, coverageReport };
+// Offline comparison for a preselected half hour. The caller binds the individual
+// inverter and verifies that the native register covers the same device and day.
+// Never derive kWh from sampled watts or use a counter position as identity.
+function compareMicroDaylight(samples, native) {
+  const incomplete = reason => ({ status: 'incomplete', reason });
+  if (!Array.isArray(samples) || samples.length !== 31) return incomplete('sample_count');
+  const first = samples[0], last = samples[30];
+  const keys = Object.keys(templates.micro).filter(k => typeof templates.micro[k] === 'number');
+  let prev;
+  for (const [i, row] of samples.entries()) {
+    const m = row?.coverage?.micro;
+    if (row?.version !== VERSION || row.coverage?.version !== VERSION || !coherent('micro', m)) {
+      return incomplete('incompatible_report');
+    }
+    if (!valid(row.at) || !valid(row.slot) || row.slot !== first.slot + i ||
+        Math.abs(row.at - first.at - i * 60000) > 10000 || (prev && Math.abs(row.at - prev.at - 60000) > 10000)) {
+      return incomplete('timing');
+    }
+    if (row.definitionsMatch !== true || row.microAvailable !== true || m.readOnly ||
+        !['generating', 'partial', 'reported_zero'].includes(row.coverage.generation)) {
+      return incomplete('inverter_unverified');
+    }
+    if (!Number.isFinite(row.microKWh) || row.microKWh < 0 || !Number.isFinite(row.microKWh * 1000)) {
+      return incomplete('missing_meter');
+    }
+    if (prev && row.microKWh < prev.microKWh) return incomplete('counter_decrease');
+    if (prev && keys.some(k => m[k] < prev.coverage.micro[k])) return incomplete('diagnostic_reset');
+    if (row.checkpointFailures !== 0 || m.checkpointFailures !== 0) return incomplete('checkpoint_failure');
+    prev = row;
+  }
+  const a = first.coverage.micro, b = last.coverage.micro;
+  const counts = Object.fromEntries(keys.map(k => [k, b[k] - a[k]]));
+  const pendingWrite = m => m.projectionAttempts > m.projectionConfirmed + m.projectionUnconfirmed + m.projectionFailures;
+  if (counts.projectionFailures || counts.projectionUnconfirmed || pendingWrite(a) || pendingWrite(b)) {
+    return incomplete('write_unverified');
+  }
+  // Coverage counts describe work committed in the window. An interval may
+  // have started before the baseline or still be pending when sampling ends.
+  const changeWh = (x, y) => Number(((y - x) * 1000).toFixed(6));
+  const homeyWh = changeWh(first.microKWh, last.microKWh);
+  const report = { homeyWh, counts, pendingAtStart: a.awaitingConfirmation, pendingAtEnd: b.awaitingConfirmation };
+  const unresolved = reason => ({ ...report, status: 'unresolved', reason });
+  if (counts.positiveReports - counts.subWattReports < 2) return unresolved('insufficient_generation');
+  if (native?.driver !== 'stream_micro' || native.sameInverter !== true || native.samePeriod !== true) {
+    return unresolved('native_scope');
+  }
+  for (const [point, row] of [[native.start, first], [native.end, last]]) {
+    if (!valid(point?.at) || Math.abs(point.at - row.at) > 10000 ||
+        !Number.isFinite(point.kWh) || point.kWh < 0 || !Number.isFinite(point.kWh * 1000)) {
+      return unresolved('native_endpoint');
+    }
+  }
+  if (native.end.kWh < native.start.kWh) return unresolved('native_decrease');
+  const nativeWh = changeWh(native.start.kWh, native.end.kWh);
+  if (!Number.isFinite(native.stepWh) || native.stepWh <= 0 || nativeWh <= native.stepWh) {
+    return unresolved('native_resolution');
+  }
+  // Return a signed difference, never an automatic accuracy verdict.
+  return { ...report, status: 'compared', nativeWh, nativeStepWh: native.stepWh,
+    differenceWh: Number((homeyWh - nativeWh).toFixed(6)) };
+}
+
+module.exports = { capture, coverageReport, compareMicroDaylight };

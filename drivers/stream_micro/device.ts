@@ -224,8 +224,14 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
       } else if (typeof pv1 !== 'number' || typeof pv2 !== 'number') {
         // Only a subsequent complete receipt may commit measured spans.
         if (!this.ownsCounter() && this.lastTs) this.breakInterval();
+        // A valid standalone component is a gap in measurement. Malformed,
+        // calculated or mixed partial frames must still invalidate the proof.
+        const componentsOnly = incompleteInput && pv1 === undefined && pv2 === undefined
+          && [quota.plugInInfoPvAmp, quota.plugInInfoPvVol, quota.plugInInfoPv2Amp, quota.plugInInfoPv2Vol]
+            .every((v) => v === undefined || validTotal(toFiniteNumber(v)));
         const keep = this.coverage.partial(receipt, this.lastTs,
-          incompleteInput ? undefined : pv1 ?? undefined, incompleteInput ? undefined : pv2 ?? undefined, direct);
+          incompleteInput ? undefined : pv1 ?? undefined, incompleteInput ? undefined : pv2 ?? undefined,
+          direct, componentsOnly);
         if (!keep) this.lastTs = 0;
       } else {
         this.accountComplete(receipt, pv1, pv2, direct);

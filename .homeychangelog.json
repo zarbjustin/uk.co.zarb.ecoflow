@@ -1,4 +1,9 @@
 {
+  "2.17.4": {
+    "en": "Fixed a microinverter issue where the generated energy counter could stay flat while solar power was visible. Improved diagnostics for gaps between readings.",
+    "nl": "Een probleem met de micro-omvormer opgelost waardoor de teller voor opgewekte energie kon stilstaan terwijl er wel zonnevermogen zichtbaar was. De diagnose van ontbrekende metingen is verbeterd.",
+    "de": "Ein Problem beim Mikro-Wechselrichter wurde behoben, bei dem der Ertragszähler trotz angezeigter Solarleistung stehen bleiben konnte. Die Diagnose von Messlücken wurde verbessert."
+  },
   "2.17.3": {
     "en": "Improved microinverter energy estimates when one solar input reports more often. Better protection for counters at startup, quicker Dual CT recovery and clearer diagnostics for local and cloud battery readings.",
     "nl": "Betere energieschatting voor de micro-omvormer als één zonne-ingang vaker gegevens doorgeeft. Betere bescherming van tellerstanden bij het opstarten, sneller herstel van de Dual CT en duidelijkere diagnostiek voor lokale batterijmetingen en metingen via de cloud.",

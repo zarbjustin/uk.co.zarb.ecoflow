@@ -1,5 +1,11 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 29 December 2026 — 2.17.4 microinverter daylight candidate
+
+The installed 2.17.3 soak continues on its original source. Separate local worktree `candidate/stream-micro-accounting` is based on `0864958112bd6ad14a10e2554c8e7d07a73e30e3`. Locate it with `git worktree list` and read its `docs/STREAM_MICRO_ACCOUNTING_REVIEW.md`. 2.17.4 is a Development candidate only. Verify the exact push CI before considering any installation. No deployment, hardware acceptance or store change follows from source checks.
+
+Five failures reproduced on the baseline. Added 26 tests. All 2,768 tests and 148 focused checks passed, plus 4,000 independent synthetic comparisons. Lint showed five existing warnings and no errors. Software release checks, verified Homey validation, package checks and whitespace checks passed. Strict hardware gates remain open. The existing aggregate evidence cannot identify each discarded packet or establish how many Wh were missed.
+
 ## 29 December 2026 — 2.17.3 daylight and reliability candidate
 
 - Sprints 141–146 are uncommitted in the separate worktree on `candidate/stream-2173-daylight`, based on `2a8489c1c57cc8c5c6076d377d4694b1f102d93f`. Use `git worktree list` and read its `docs/STREAM_2173_DAYLIGHT_REVIEW.md`. Runtime source fingerprint `313568cc73da04b64fb50bd43a0c931ffa7be551db06ffcdd0cf7e66359e49ac`.

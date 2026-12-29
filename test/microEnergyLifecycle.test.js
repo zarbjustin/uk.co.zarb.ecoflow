@@ -997,3 +997,177 @@ test('a newer single-input reading cannot be described as the last complete zero
   assert.equal(d.values.measure_power, 40);
   assert.equal(d.getMicroCoverage().coveredMs, 0);
 });
+
+for (const active of ['powGetPv', 'powGetPv2']) {
+  const inactive = active === 'powGetPv' ? 'powGetPv2' : 'powGetPv';
+  const full = watts => ({ [active]: watts, [inactive]: 0 });
+  test('repeated inactive zero preserves direct measured spans without renewing total on ' + active, async t => {
+    const { d, send } = await linkedReports(t);
+    await send(0, full(30));
+    await send(4000, { [active]: 34 });
+    await send(6000, { [inactive]: 0 });
+    await send(8000, { [active]: 28 });
+    await send(11000, { [inactive]: 0, gridConnectionPower: 750 });
+    assert.equal(d.values.meter_power, 1);
+    assert.equal(d.values.measure_power, 30);
+    assert.equal(d.getReadingDiagnostics().measure_power.ageSec, 11);
+    await send(12000, full(32));
+    assert.equal(d.getMicroCoverage().coveredMs, 12000);
+    assert.equal(Math.round((d.generatedWh - 1000) * 3600), 4 * (30 + 28 + 28));
+  });
+
+  test('voltage-only break saves independent measured runs and skips both adjacent gaps on ' + active, async t => {
+    const { d, send } = await linkedReports(t);
+    await send(0, full(20));
+    await send(5000, { [active]: 30 });
+    await send(10000, { [active]: 40 });
+    await send(12000, { plugInInfoPvVol: 23 });
+    await send(14000, { [active]: 50 });
+    await send(18000, { [active]: 60 });
+    assert.equal(d.values.meter_power, 1);
+    await send(22000, full(70));
+    // 0..10s and 14..22s. No contribution across the component-only packet.
+    assert.equal(d.getMicroCoverage().coveredMs, 18000);
+    assert.equal(Math.round((d.generatedWh - 1000) * 3600), 5 * (20 + 30) + 4 * (50 + 60));
+    await send(22000, full(70));
+    await send(27000, full(10));
+    assert.equal(Math.round((d.generatedWh - 1000) * 3600), 740);
+  });
+}
+
+test('sparse daytime reports on a single input move the rounded meter exactly once across restart', async t => {
+  const { d, send } = await linkedReports(t);
+  const write = d.setCapabilityValue.bind(d);
+  d.setCapabilityValue = (cap, v) => write(cap, cap === 'meter_power' ? Math.round(v * 1000) / 1000 : v);
+  for (let i = 0; i <= 360; i++) {
+    const at = i * 5000;
+    if (i) await send(at - 1000, { powGetPv: 0 });
+    await send(at, { ...(i % 24 ? {} : {powGetPv: 0}), powGetPv2: i % 2 ? 36 : 24, gridConnectionPower: 700 });
+  }
+  assert.equal(d.getMicroCoverage().singleChannelMs, 1800000);
+  assert.equal(d.values.meter_power, 1.012);
+  await d.onUninit();
+  assert.ok(Math.abs(d.store.microEnergyState.generatedWh - 1012) < 1e-8);
+  await d.onInit();
+  await send(1805000, {powGetPv: 0, powGetPv2: 99});
+  assert.equal(d.values.meter_power, 1.012);
+});
+
+test('inactive zeros alone neither certify a long span nor re-anchor power after expiry', async t => {
+  const { d, send } = await linkedReports(t);
+  const full = { powGetPv: 0, powGetPv2: 40 };
+  await send(0, full);
+  for (const time of [4000, 9000, 15000]) await send(time, { powGetPv: 0 });
+  await send(20000, full);
+  await send(25000, { powGetPv2: 30 });
+  await send(29000, { powGetPv: 0 });
+  await send(34000, { powGetPv: 0 });
+  await send(39000, { powGetPv2: 35 });
+  await send(44000, full);
+  // Never connect 25..39s through the idle input.
+  assert.equal(d.getMicroCoverage().coveredMs, 10000);
+  assert.equal(d.getMicroCoverage().inactiveZeroReports, 5);
+  assert.equal(d.getMicroCoverage().skippedLongSpans, 1);
+  assert.equal(Math.round((d.generatedWh - 1000) * 3600), 325);
+  await send(48000, { powGetPv2: 20 });
+  await send(52000, { powGetPv2: 10 });
+  await send(224001, { powGetPv: 0 });
+  await d.expireLiveReadings();
+  assert.equal(d.values.measure_power, null);
+  await send(224002, full);
+  assert.equal(d.getMicroCoverage().coveredMs, 10000);
+  assert.equal(d.getMicroCoverage().partialExpired, 1);
+});
+
+test('matching inactive reports cannot revive an echo after the active side changes', async t => {
+  const { d, send } = await linkedReports(t);
+  const full = { powGetPv: 40, powGetPv2: 0 };
+  await send(0, full);
+  await send(1000, { powGetPv: 20 });
+  await send(2000, { powGetPv2: 0 });
+  await send(3000, full);
+  assert.equal(d.getMicroCoverage().coveredMs, 0);
+  await send(4000, { powGetPv2: 0 });
+  await send(5000, { powGetPv: 40 });
+  await send(6000, full);
+  assert.equal(d.getMicroCoverage().confirmedEchoIntervals, 1);
+  assert.equal(d.getMicroCoverage().singleChannelIntervals, 0);
+  assert.equal(d.getMicroCoverage().coveredMs, 3000);
+});
+
+test('no joining isolated readings, no complete power synthesized from components', async t => {
+  const { d, send } = await linkedReports(t);
+  const full = { powGetPv: 0, powGetPv2: 25 };
+  await send(0, full);
+  await send(1000, { powGetPv2: 25 });
+  await send(2000, { plugInInfoPv2Amp: '1.2' });
+  await send(3000, { plugInInfoPv2Vol: 33 });
+  await send(4000, { powGetPv2: 25 });
+  await send(5000, full);
+  const c = d.getMicroCoverage();
+  assert.equal(c.componentBreaks, 2);
+  assert.equal(c.singleChannelReports, 2);
+  assert.equal(c.confirmedEchoIntervals, 0);
+  assert.equal(c.coveredMs, 0);
+  assert.equal(d.values.meter_power, 1);
+});
+
+for (const [name,frame,change={},close] of [
+  ['zero on the active side', {powGetPv2:0}],
+  ['power on the idle side', {powGetPv:5}],
+  ['invalid current', {plugInInfoPvAmp:-1}],
+  ['invalid voltage', {plugInInfoPv2Vol:'invalid'}],
+  ['null voltage', {plugInInfoPvVol:null}],
+  ['calculated partial', {plugInInfoPv2Vol:20,plugInInfoPv2Amp:2}],
+  ['mixed partial', {powGetPv2:50,plugInInfoPvAmp:0}],
+  ['different source', {powGetPv:0}, {sourceSn:'OTHER'}],
+  ['new session at idle zero', {powGetPv:0}, {epoch:2}],
+  ['queue gap at idle zero', {powGetPv:0}, {accountingDiscontinuity:true}],
+  ['unproven session', {powGetPv:0}, {mqttDelivery:undefined}],
+  ['both inputs active at closure', {powGetPv:0}, {}, {powGetPv:5,powGetPv2:50}],
+  ['changed active input at closure', {powGetPv:0}, {}, {powGetPv:50,powGetPv2:0}],
+]) {
+  test('pending measured runs discarded on ' + name, async t => {
+    const {d,send} = await linkedReports(t);
+    const full = {powGetPv:0,powGetPv2:40};
+    await send(0, full);
+    await send(2000, {powGetPv2:42});
+    await send(4000, {powGetPv2:45});
+    await send(5000, {plugInInfoPv2Vol:30});
+    assert.equal(d.getMicroCoverage().awaitingConfirmation, true);
+    await send(6000, frame, change);
+    await send(7000, close || full, {epoch:change.epoch || 1});
+    assert.equal(d.getMicroCoverage().coveredMs, 0);
+    assert.equal(d.getMicroCoverage().awaitingConfirmation, false);
+    assert.equal(d.values.meter_power, 1);
+  });
+}
+
+test('pending runs never persist or survive loss of ownership, restart or unconfirmed closure', async t => {
+  const {d,send} = await linkedReports(t);
+  const full = {powGetPv:0,powGetPv2:25};
+  const prepare = async offset => {
+    await send(offset + 3000, {powGetPv2:20});
+    await send(offset + 6000, {powGetPv2:23});
+    await send(offset + 7000, {plugInInfoPv2Amp:1});
+    assert.equal(d.getMicroCoverage().awaitingConfirmation, true);
+  };
+  await send(0, full);
+  await prepare(0);
+  await d.onUninit();
+  assert.equal(d.store.microEnergyState.generatedWh, 1000);
+  await d.onInit();
+  await send(9000, full);
+  assert.equal(d.values.meter_power, 1);
+  await prepare(9000);
+  const previous = d.store.microEnergyState;
+  d.store.microEnergyState = {version:2, sourceSn:source};
+  await send(17000, {powGetPv:0});
+  d.store.microEnergyState = previous;
+  await send(18000, full);
+  assert.equal(d.values.meter_power, 1);
+  await prepare(18000);
+  await send(198001, full);
+  assert.equal(d.getMicroCoverage().coveredMs, 0);
+  assert.equal(d.values.meter_power, 1);
+});

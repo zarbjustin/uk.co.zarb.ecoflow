@@ -7,7 +7,7 @@ const { PairStudy, BatteryHealth } = require('../.homeybuild/lib/streamReliabili
 const { comparePower } = require('../.homeybuild/lib/stream5000PairDiagnostics');
 const { MicroGenerationCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
-const { capture, coverageReport } = require('../scripts/stream-reliability-soak.cjs');
+const { capture, coverageReport, compareMicroDaylight } = require('../scripts/stream-reliability-soak.cjs');
 
 const start = 100000;
 const at = (slot, coverage) => ({ at: start + slot * 60000, coverage });
@@ -31,7 +31,7 @@ function fixture() {
     }) }],
   };
   const report = () => createSupportSnapshot({
-    manifest: { version: '2.17.3' }, settings: { get: () => false },
+    manifest: { version: '2.17.4' }, settings: { get: () => false },
     drivers: { getDriver: id => ({ getDevices: () => devices[id] || [] }) },
   });
   return { pair, health, feed, micro, report, sample: slot => at(slot, capture(report())) };
@@ -84,6 +84,7 @@ test('missing, mixed, multiple or incompatible devices cannot silently supply co
     s => { s.appVersion = '2.16.2'; },
     s => { s.appVersion = '2.17.1'; },
     s => { s.appVersion = '2.17.2'; },
+    s => { s.appVersion = '2.17.3'; },
     s => { s.dualCtEnergyRecovery[0].mode = 'three_phase_community'; },
     s => s.developerDelivery.push(s.developerDelivery[0]),
     s => s.dualCtEnergyRecovery.push(s.dualCtEnergyRecovery[0]),
@@ -278,5 +279,107 @@ test('impossible micro coverage statistics are missing, never accepted progress'
     const row = sample(1);
     row.coverage.micro[key] = 1;
     assert.equal(coverageReport(start, [sample(0), row]).groups.micro.missing, 1);
+  }
+});
+
+test('micro sparse reason counts are a complete partition and exclude raw measurements', () => {
+  const { micro, sample } = fixture();
+  const receipt = receivedAt => ({source:'mqtt',sourceSn:'PRIVATE_SOURCE',receivedAt,
+    mqttDelivery:{isCurrent:()=>true,connectionEpoch:1}});
+  const first = sample(0);
+  micro.partial(receipt(500), 0, 0, undefined, true);
+  micro.complete(receipt(1000), 0, 0, 39.75, 0, false, true);
+  micro.partial(receipt(2000), 1000, 0, undefined, true);
+  micro.partial(receipt(3000), 1000, undefined, 20, true);
+  micro.partial(receipt(4000), 1000, undefined, undefined, false, true);
+  micro.partial(receipt(5000), 1000, 8, undefined, true);
+  const last = sample(1);
+  const log = coverageReport(start,[first,last]).groups.micro;
+  assert.equal(log.missing,0);
+  assert.equal(log.counts.partialReports,5);
+  assert.equal(log.counts.directPositivePartials,2);
+  assert.equal(log.counts.directZeroPartials,2);
+  assert.equal(log.counts.componentOnlyPartials,1);
+  for (const key of ['partialNoAnchor','inactiveZeroReports','singleChannelReports','componentBreaks','partialConflict']) {
+    assert.equal(log.counts[key],1);
+  }
+  assert.doesNotMatch(JSON.stringify(last.coverage.micro),/PRIVATE_SOURCE|39\.75|watts|sourceSn/);
+  last.coverage.micro.inactiveZeroReports++;
+  assert.equal(coverageReport(start,[first,last]).groups.micro.missing,1);
+});
+
+function daylightFixture() {
+  const { sample } = fixture();
+  const rows = Array.from({ length: 31 }, (_, i) => {
+    const row = sample(i + 8);
+    const m = row.coverage.micro;
+    m.positiveReports = 4 + i;
+    m.intervals = m.energyAdvances = m.projectionAttempts = m.projectionConfirmed = i;
+    m.coveredMs = 60000 * i;
+    return { ...row, slot: i + 8, version: row.coverage.version, checkpointFailures: 0,
+      definitionsMatch: true, microAvailable: true, microKWh: i === 30 ? 12.345 : 12.333 };
+  });
+  const native = { driver: 'stream_micro', sameInverter: true, samePeriod: true, stepWh: 1,
+    start: { at: rows[0].at, kWh: 0.06 }, end: { at: rows[30].at, kWh: 0.074 } };
+  return { rows, native };
+}
+
+test('individual daylight comparison uses differences, excludes unrelated battery resets and reports no automatic pass', () => {
+  const { rows, native } = daylightFixture();
+  rows[10].coverage.battery = null;
+  rows[0].coverage.micro.awaitingConfirmation = true;
+  rows[1].solarW = [9900, 9900, 9900, 9900];
+  const report = compareMicroDaylight(rows, native);
+  assert.equal(report.status, 'compared');
+  assert.equal(report.pendingAtStart, true);
+  assert.equal(report.counts.positiveReports, 30);
+  assert.equal(report.counts.coveredMs, 1800000);
+  assert.deepEqual([report.homeyWh, report.nativeWh, report.differenceWh], [12, 14, -2]);
+  assert.doesNotMatch(JSON.stringify(report), /9900|12\.345|0\.074/);
+  rows[30].microKWh = rows[0].microKWh;
+  assert.equal(compareMicroDaylight(rows, native).differenceWh, -14);
+});
+
+test('an advancing meter cannot hide an incomplete inverter window', () => {
+  for (const [reason, change] of [
+    ['sample_count', r => r.splice(15, 1)],
+    ['incompatible_report', r => { r[1].version = '2.17.3'; }],
+    ['timing', r => { r[19].at += 10001; }],
+    ['timing', r => { r[10].slot++; }],
+    ['missing_meter', r => { r[4].microKWh = null; }],
+    ['counter_decrease', r => { r[9].microKWh--; }],
+    ['inverter_unverified', r => { r[16].microAvailable = false; }],
+    ['inverter_unverified', r => { r[16].coverage.generation = 'expired_after_generation'; }],
+    ['inverter_unverified', r => { r[20].coverage.micro.readOnly = true; }],
+    ['inverter_unverified', r => { r[21].definitionsMatch = false; }],
+    ['checkpoint_failure', r => { r[8].checkpointFailures++; }],
+    ['diagnostic_reset', r => { r[5].coverage.micro.coveredMs = 0; }],
+    ['write_unverified', r => { r[30].coverage.micro.projectionConfirmed--; }],
+  ]) {
+    const { rows, native } = daylightFixture();
+    change(rows);
+    assert.deepEqual(compareMicroDaylight(rows, native), {status:'incomplete', reason});
+  }
+});
+
+test('daylight comparison needs meaningful generation and an aligned, resolvable native counter on the same inverter', () => {
+  for (const [reason, change] of [
+    ['insufficient_generation', (n,r) => r.forEach(p => { p.coverage.micro.subWattReports = p.coverage.micro.positiveReports; })],
+    ['native_scope', n => { n.driver = 'stream_5000_solar'; }],
+    ['native_scope', n => { n.sameInverter = false; }],
+    ['native_scope', n => { n.samePeriod = false; }],
+    ['native_endpoint', n => { n.end.at -= 10001; }],
+    ['native_endpoint', n => { n.start.kWh = null; }],
+    ['native_decrease', n => { n.end.kWh = 0; }],
+    ['native_resolution', n => { n.stepWh = 14; }],
+    ['native_resolution', n => { n.stepWh = NaN; }],
+  ]) {
+    const { rows, native } = daylightFixture();
+    change(native, rows);
+    const result = compareMicroDaylight(rows, native);
+    assert.equal(result.status, 'unresolved');
+    assert.equal(result.reason, reason);
+    assert.equal(result.homeyWh, 12);
+    assert.equal(result.differenceWh, undefined);
   }
 });

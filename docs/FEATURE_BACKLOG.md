@@ -1,5 +1,9 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 29 December 2026 — Verify 2.17.4 individual microinverter accounting
+
+Review `candidate/stream-micro-accounting` before a future approved install. Compare matched 30-minute daylight deltas for the individual inverter in EcoFlow and Homey with start and end resolution, availability, credited seconds and rejection counts. Keep an interrupted observation incomplete. Do not change historical totals or substitute whole-system generation. See `docs/STREAM_MICRO_ACCOUNTING_REVIEW.md` in that worktree.
+
 ## 29 December 2026 — Daylight comparison and recovery
 
 Review `candidate/stream-2173-daylight` and `docs/STREAM_2173_DAYLIGHT_REVIEW.md` there. Verify estimated Wh over a matched daylight interval on the individual microinverter after separate approval. Compare confirmed input spans with both displayed and native increments. Keep system Solar separate. Recheck the eight-counter startup gap, independently qualified CT1 relay transitions, Modbus restarts and missing Solar readings. No new installation or monitor is authorised by this entry.
