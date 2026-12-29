@@ -160,8 +160,8 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     });
     // An interrupted update can leave the coalesced store behind Homey's
     // already-published total. Persist the recovered floor without downtime fill.
-    if (!this.accountingReadOnly && ((this.importWh > 0 && this.importWh !== this.getStoreValue('importWh'))
-      || (this.exportWh > 0 && this.exportWh !== this.getStoreValue('exportWh')))) this.energyCheckpoint.mark();
+    if (!this.accountingReadOnly && ((this.energyKnown.importWh && this.importWh !== this.getStoreValue('importWh'))
+      || (this.energyKnown.exportWh && this.exportWh !== this.getStoreValue('exportWh')))) this.energyCheckpoint.mark();
     await this.ensureCapabilities(SmartMeterDevice.LIVE_POWER_CAPS);
     await this.removeCapabilities(SmartMeterDevice.LEGACY_LIVE_POWER_CAPS);
     if (!this.accountingReadOnly) {
@@ -237,6 +237,8 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
     if (typeof gridW === 'number') {
       const now = context.receivedAt;
       if (!this.accountingReadOnly) {
+        // The first accepted grid sample establishes both totals even when idle.
+        if (!this.energyKnown.importWh || !this.energyKnown.exportWh) this.energyCheckpoint.mark();
         this.energyKnown.importWh = true;
         this.energyKnown.exportWh = true;
         this.retainFloor('importWh', this.getCapabilityValue('meter_power.imported'));
@@ -266,7 +268,10 @@ module.exports = class SmartMeterDevice extends BaseEcoFlowDevice {
   }
 
   private retainFloor(key: 'importWh' | 'exportWh', current: unknown): void {
-    if (current === 0) this.energyKnown[key] = true;
+    if (current === 0 && !this.energyKnown[key]) {
+      this.energyKnown[key] = true;
+      this.energyCheckpoint.mark();
+    }
     const higher = higherCounterWh(current, this[key]);
     if (higher === undefined) return;
     this.energyKnown[key] = true;

@@ -17,7 +17,21 @@ function mapShape(map) {
   if (!map || typeof map !== 'object' || Array.isArray(map)) return 'unknown';
   const proto = Object.getPrototypeOf(map);
   if (proto !== null && proto !== Object.prototype) return 'unknown';
-  return Reflect.ownKeys(map).length ? 'populated' : 'empty';
+  try { return Reflect.ownKeys(map).length ? 'populated' : 'empty'; }
+  catch { return 'unmeasured'; } // Own counter keys can still be readable.
+}
+
+// Homey returns Date objects. A private baseline may already have passed
+// through JSON. A capability update is not proof of a live power receipt.
+function updatedAt(entry) {
+  try {
+    if (!Object.hasOwn(entry, 'lastUpdated')) return null;
+    const value = entry.lastUpdated;
+    const time = typeof value === 'string' ? Date.parse(value) : Date.prototype.getTime.call(value);
+    if (!Number.isSafeInteger(time) || time <= 0) return null;
+    if (typeof value === 'string' && new Date(time).toISOString() !== value) return null;
+    return time;
+  } catch { return null; }
 }
 
 function counter(map, cap) {
@@ -25,11 +39,12 @@ function counter(map, cap) {
     if (!Object.hasOwn(map, cap)) return {state:'counter-missing'};
     const entry = map[cap];
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return {state:'invalid-counter'};
+    if (!Object.hasOwn(entry, 'value')) return {state:'value-missing'};
     const value = entry.value;
     if (value === undefined) return {state:'value-missing'};
     if (value === null) return {state:'null'};
     if (!Number.isFinite(value) || value < 0) return {state:'invalid-value'};
-    return {state:'present', value};
+    return {state:'present', value, updated:updatedAt(entry)};
   } catch { return {state:'read-error'}; }
 }
 
@@ -58,6 +73,7 @@ function inspect(devices, {id, driverId, caps}) {
     if (values == null) return missing('capabilities-missing');
     map = mapShape(values);
     if (map === 'unknown') return missing('invalid-capabilities');
+    if (map === 'unmeasured') map = 'unknown';
     return rows(cap => counter(values, cap));
   } catch { return missing('read-error'); }
 }
@@ -88,7 +104,7 @@ function groupShape(devices, group) {
       const d = Object.hasOwn(devices, id) ? devices[id] : null;
       if (d?.id !== id || d.driverId !== driverId) return 'unknown';
       const next = mapShape(d.capabilitiesObj);
-      if (next === 'unknown') return 'unknown';
+      if (next !== 'empty' && next !== 'populated') return 'unknown';
       shape = shape && shape !== next ? 'mixed' : next;
     }
   } catch { return 'unknown'; }
@@ -106,7 +122,8 @@ function createStartupProbe(baseline) {
     return {id, driverId, caps};
   });
   const observe = devices => bindings.flatMap(ref => inspect(devices, ref));
-  const initial = observe(baseline).map(e => e.value);
+  const first = observe(baseline);
+  const initial = first.map(e => e.value);
   if (initial.includes(null)) throw Error('incomplete baseline');
   const groups = comparisonGroups(baseline, bindings);
   function read(devices, at) {
@@ -118,6 +135,13 @@ function createStartupProbe(baseline) {
     const row = {at, counters:samples.map(e => e.value), states:samples.map(e => e.state),
       available:samples.map(e => e.available), maps:samples.map(e => e.map),
       declared:samples.map(e => e.declared)};
+    if (first.some(e => e.updated != null)) {
+      row.updates = samples.map(({updated},i) => {
+        const previous = first[i].updated;
+        if (updated == null || previous == null) return 'unknown';
+        return updated === previous ? 'same' : updated > previous ? 'newer' : 'older';
+      });
+    }
     if (samples.every(e => e.state === 'counter-missing' && e.map === 'empty'
         && e.available === false && e.declared === true)) {
       row.scope = {sameApp:groupShape(devices, groups.sameApp),
@@ -145,4 +169,10 @@ function startupReadiness(row) {
   return ready;
 }
 
-module.exports = { createStartupProbe, startupReadiness };
+// Share the exact private vector layout with the offline minute study.
+function counterLayout() {
+  let offset = 0;
+  return roles.map(([name,...caps]) => [name,caps.map(() => offset++)]);
+}
+
+module.exports = { createStartupProbe, startupReadiness, counterLayout };

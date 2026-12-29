@@ -1,4 +1,9 @@
 {
+  "2.20.2": {
+    "en": "Improves recovery of zero energy readings after a restart for the Smart Meter, STREAM 5000 Home Battery, STREAM 5000 Solar and microinverter. No re-pairing is needed.",
+    "de": "Verbessert die Wiederherstellung von Nullwerten der Energiezähler nach einem Neustart für Smart Meter, STREAM 5000 Home Battery, STREAM 5000 Solar und Mikrowechselrichter. Erneutes Koppeln ist nicht erforderlich.",
+    "nl": "Nulstanden van energietellers worden na een herstart beter hersteld voor de Smart Meter, STREAM 5000 Home Battery, STREAM 5000 Solar en micro-omvormer. Opnieuw koppelen is niet nodig."
+  },
   "2.20.1": {
     "en": "See how power differences resolve, when Dual CT readings recover and where a local battery check timed out. Existing Flows and Energy counters are preserved.",
     "de": "Prüfe Leistungsabweichungen, die Rückkehr von Dual-CT-Messwerten und Zeitüberschreitungen beim lokalen Akkuabruf. Bestehende Flows und Energiezähler bleiben erhalten.",

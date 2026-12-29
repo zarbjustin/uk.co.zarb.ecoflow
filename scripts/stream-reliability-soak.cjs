@@ -3,6 +3,9 @@
 // Offline supplement for one linked battery, one single-phase Dual CT and one
 // microinverter. Call after the existing monitor has verified device scope.
 // Consume the same support GET. No client, scheduler, credentials or file I/O.
+const { counterLayout } = require('./stream-startup-probe.cjs');
+const { STREAM_5000_POWER_FRESH_MS } = require('../.homeybuild/lib/stream5000Readings');
+const { METER_FRESH_MS } = require('../.homeybuild/lib/smartMeterTelemetry');
 const { PairStudy, BatteryHealth, reliabilitySummary, comparisonSummary } = require('../.homeybuild/lib/streamReliability');
 const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
@@ -22,8 +25,35 @@ const peaks = new Set(['longestRecoveryMs', 'longestLowRun', 'longestDifference5
 const statuses = ['reported_zero', 'expired_after_zero', 'partial', 'expired_after_generation',
   'waiting', 'generating', 'write_failed', 'invalid'];
 const valid = n => Number.isSafeInteger(n) && n >= 0;
-const age = n => Number.isFinite(n) && n >= 0 ? n : null;
+const nonnegative = n => Number.isFinite(n) && n >= 0;
+const age = n => nonnegative(n) ? n : null;
 const only = rows => Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+
+// Positive evidence is source-specific. A recent receipt need not coincide
+// with a tile update. Silence, a missing scope or a partial PV report cannot
+// certify freshness. No raw fields from the support response leave this step.
+function recentPower(support, driver, meter, micro) {
+  const power = only(driver.readingFreshness);
+  const applied = power?.deviceIndex === 0 ? power.readings?.measure_power : null;
+  const ct = meter.publication;
+  const original = only(support.smartMeters);
+  const grid = original?.deviceIndex === 0 ? original.evidence?.activeGrid : null;
+  const solar = only(support.developerDelivery.filter(d => d.driverId === 'stream_5000_solar'));
+  const status = micro.generationStatus;
+  return {
+    smartmeter_dual_ct_energy: age(ct?.receiptAgeMs) === null ? null
+      : meter.active === true && ['direct','relay'].includes(meter.condition)
+        && ct.source === meter.condition && ct.matchesTile === true && ct.receiptAgeMs < 5000,
+    stream_5000_system: age(applied?.ageSec) === null ? null
+      : applied.applicationStatus === 'applied' && applied.stale === false && applied.ageSec * 1000 < STREAM_5000_POWER_FRESH_MS,
+    stream_5000_solar: solar?.deviceIndex !== 0 || age(solar.sourceCheckAgeSec) === null || age(solar.lastPvAgeSec) === null
+      ? null : solar.listenerRegistered === true && solar.sourceCheckAgeSec < 120 && solar.lastPvAgeSec * 1000 < STREAM_5000_POWER_FRESH_MS,
+    stream_micro: ['generating','reported_zero'].includes(status) ? true
+      : ['expired_after_generation','expired_after_zero','write_failed','invalid'].includes(status) ? false : null,
+    smartmeter: age(grid?.ageSec) === null || !['direct_meter','linked_installation'].includes(grid.source)
+      ? null : grid.stale === false && grid.ageSec * 1000 < METER_FRESH_MS && Number.isFinite(grid.value),
+  };
+}
 
 function capture(support) {
   if (support?.appVersion !== VERSION) throw Error('Unsupported observation version');
@@ -36,6 +66,7 @@ function capture(support) {
       || meter?.mode !== 'single_phase') throw Error('Ambiguous observation scope');
   return {
     version: VERSION,
+    recentPower: recentPower(support, driver, meter, micro),
     battery: reliabilitySummary({ getBatteryReliability: () => battery }),
     micro: safeMicroCoverage(micro.coverage) ?? null,
     generation: statuses.includes(micro.generationStatus) ? micro.generationStatus : null,
@@ -238,6 +269,55 @@ function overlapStudy(start) {
 
 // Never combine minute comparisons with the app's independently received pairs.
 // Peaks already accumulated before slot zero are labelled session maxima.
+// Supplemental only. The authoritative audit still checks against the
+// preservation baseline. This study starts at the first observed minute.
+function counterStudy() {
+  const roles = counterLayout();
+  const availability = { smartmeter_dual_ct_energy:'ctAvailable', stream_5000_system:'systemAvailable',
+    stream_5000_solar:'solarAvailable', stream_micro:'microAvailable', smartmeter:'meterAvailable' };
+  const counts = Object.fromEntries(roles.map(([name]) => [name, {
+    visible:0, missing:0, belowHigh:0, restored:0, visibleWhileUnavailable:0,
+    recentPower:0, noRecentPower:0, unknownPower:0, recentPowerReturns:0, returnWithRecentPower:0,
+  }]));
+  const highs = Array(8).fill(null);
+  const before = new Map();
+  let studied = false;
+  function observe(row, adjacent) {
+    const values = row.counters;
+    if (row.definitionsMatch !== true || row.readFailed === true || values == null) {
+      before.clear();
+      return;
+    }
+    if (!adjacent) before.clear();
+    if (!Array.isArray(values) || values.length !== highs.length) throw Error('Invalid counter shape');
+    studied = true;
+    for (const [role, indices] of roles) {
+      const stat = counts[role];
+      const old = before.get(role);
+      const power = row.coverage.recentPower?.[role];
+      const known = indices.every(i => highs[i] !== null);
+      const visible = indices.every(i => nonnegative(values[i]));
+      let lower = false;
+      for (const i of indices) {
+        if (!nonnegative(values[i])) continue;
+        if (highs[i] !== null && values[i] < highs[i]) lower = true;
+        else highs[i] = values[i];
+      }
+      stat[visible ? 'visible' : 'missing']++;
+      stat[power === true ? 'recentPower' : power === false ? 'noRecentPower' : 'unknownPower']++;
+      if (lower) stat.belowHigh++;
+      if (visible && row[availability[role]] === false) stat.visibleWhileUnavailable++;
+      if (power === true && old?.power === false) stat.recentPowerReturns++;
+      if (visible && known && !lower && old?.visible === false) {
+        stat.restored++;
+        if (power === true) stat.returnWithRecentPower++;
+      }
+      before.set(role,{visible,power});
+    }
+  }
+  return {observe, report: () => studied ? { counterHealth:counts } : {}};
+}
+
 function coverageReport(start, samples) {
   if (!valid(start) || !valid(start + (MINUTES + 1) * 60000) || !samples.length || samples[0]?.at !== start)
     throw Error('Missing baseline');
@@ -253,12 +333,17 @@ function coverageReport(start, samples) {
   const prev = {};
   const lastValid = {};
   const overlap = overlapStudy(start);
+  const counters = counterStudy();
   for (const sample of samples) {
-    const { at, coverage: point } = sample;
+    const { at } = sample;
+    const point = sample.readFailed === true ? {version:sample.coverage?.version} : sample.coverage;
     const previousComparisons = groups.ct.compared + groups.battery.compared;
     const slot = Math.floor((at - start) / 60000);
     if (!valid(at) || slot <= lastSlot || slot > MINUTES) throw Error('Invalid observation slot');
-    if (point?.version !== VERSION) throw Error('Observation version changed');
+    if (point?.version !== VERSION || (sample.version !== undefined && sample.version !== VERSION))
+      throw Error('Observation version changed');
+    if (sample.readFailed === true && sample.counters != null) throw Error('inconsistent read');
+    counters.observe(sample, slot === lastSlot + 1);
     let incomplete = !point.publication || !point.generation || !point.linkedStatus || point.condition === 'unknown';
     if (point.micro?.readOnly === true) readOnlyChecks++;
     for (const [name, group] of Object.entries(groups)) {
@@ -302,6 +387,7 @@ function coverageReport(start, samples) {
     observations: samples.length, plannedObservations: MINUTES + 1,
     elapsedMinutes: lastSlot, plannedMinutes: MINUTES, missedThroughLatest: lastSlot + 1 - samples.length,
     readOnlyChecks, incompleteEvidence, groups, overlap: overlap.counts,
+    ...counters.report(),
     microCounter: microCounterStatus(samples, groups.micro, readOnlyChecks),
     microWake: microWake(samples),
   };

@@ -332,6 +332,11 @@ module.exports = class StreamMicroDevice extends BaseEcoFlowDevice {
   }
 
   private retainFloor(tile: unknown): void {
+    // An explicit zero can reappear after startup while the inverter sleeps.
+    if (!this.energyKnown && tile === 0) {
+      this.energyKnown = true;
+      this.energyCheckpoint?.mark();
+    }
     const higher = higherCounterWh(tile, this.generatedWh);
     if (higher === undefined) return;
     this.energyKnown = true;

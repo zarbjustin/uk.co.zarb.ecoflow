@@ -1,5 +1,15 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 29 December 2026 — 2.20.2 counter recovery candidate
+
+The [startup review and observation plan](STREAM_2201_STARTUP_REVIEW.md) covers confirmed zero recovery and the new per-device soak analysis. The 2.20.1 app-wide visibility gap remains open. Keep startup, counter continuity, receipt freshness and physical accuracy separate. Use the existing devices and a fresh version-specific observation. Check deployment receipts independently of this source checkpoint.
+
+## 29 December 2026 — Startup counter investigation on the 2.20.1 base
+
+Review the active 2.20.1 endpoint separately. On the next approved installation keep all original gap observations, inspect first-return update timestamps and use the per-device counter study. Check natural failover and daylight generation against the correct source. Do not treat a missing observation as a zero, a new tile timestamp as a fresh receipt or a quiet night as proof of a stall.
+
+See [the investigation and next validation plan](STREAM_2201_STARTUP_REVIEW.md). Source-only work on candidate/stream-2201-startup-trace from a0943e83. The base version is unchanged.
+
 ## 29 December 2026 — 2.20.1 recovery review
 
 Review the new settings and recovery diagnostics. For a separately approved runtime, verify preservation, measure timing at each linked read stage and compare the first usable half hour against the native individual inverter counter. Keep existing limits until the evidence supports a change. Validate the optional next-run local review integration separately. The 2.17.6 observation cannot qualify this source. No physical control, new network traffic, store or device action is authorised.

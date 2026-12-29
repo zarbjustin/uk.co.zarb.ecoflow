@@ -371,3 +371,68 @@ test('ledger evidence, current readiness and visibility remain independent after
   const zeros=Array(8).fill(0);
   assert.equal(startup(zeros,[{at:4,counters:zeros}]).summary.ledger,'nondecreasing');
 });
+
+test('failure to enumerate a plain map cannot conceal a readable counter decrease', () => {
+  const devices = comparisonFixture();
+  const {initial,read} = createStartupProbe(devices);
+  const meter = devices.privateA;
+  meter.capabilitiesObj['meter_power.exported'].value = 0;
+  meter.capabilitiesObj = new Proxy(meter.capabilitiesObj, {ownKeys(){ throw Error('sensitive'); }});
+  const row = read(devices, 1000);
+  assert.deepEqual(row.maps.slice(-2), ['unknown','unknown']);
+  assert.deepEqual(row.counters.slice(-2), [6,0]);
+  assert.equal(startup(initial,[row]).status, 'decrease');
+  assert.doesNotMatch(JSON.stringify(row), /private|sensitive/);
+});
+
+test('an inherited counter value never fills a blank entry', () => {
+  const devices = comparisonFixture();
+  const {read} = createStartupProbe(devices);
+  devices.privateC.capabilitiesObj.meter_power = Object.create({value:5});
+  assert.equal(read(devices, 100).states[5], 'value-missing');
+  assert.throws(() => createStartupProbe(devices), /incomplete/);
+});
+
+function stamped() {
+  const devices = comparisonFixture();
+  for (const [id,d] of Object.entries(devices)) if (id.startsWith('private')) {
+    for (const field of Object.values(d.capabilitiesObj)) field.lastUpdated = new Date(10000);
+  }
+  return devices;
+}
+
+test('first complete return records per-counter Homey clock evidence without storing timestamps or inferring live power', () => {
+  const baseline = stamped();
+  const saved = stamped();
+  for (const [key,d] of Object.entries(saved)) if (key.startsWith('private')) saved[key] = JSON.parse(JSON.stringify(d));
+  const {initial,read} = createStartupProbe(saved);
+  const missing = comparisonFixture();
+  gap(missing);
+  missing.sibling.capabilitiesObj = {};
+  const after = stamped();
+  after.privateC.available = after.privateD.available = false;
+  after.privateA.capabilitiesObj['meter_power.imported'].lastUpdated = new Date(9999);
+  after.privateB.capabilitiesObj['meter_power.exported'].lastUpdated = new Date(11111);
+  after.privateE.capabilitiesObj['meter_power.charged'].lastUpdated = '2026-02-31T00:00:00.000Z';
+  Object.defineProperty(after.privateD.capabilitiesObj.meter_power, 'lastUpdated', {get(){throw Error('sensitive');}});
+  const row = read(after, 22268);
+  const report = startup(initial,[read(missing,19161),row,read(baseline,25300)]);
+  assert.equal(report.lastDeclaredGap.allValuesMs, 3107);
+  assert.equal(report.lastDeclaredGap.readyAtValueReturn, 3);
+  assert.deepEqual(report.lastDeclaredGap.updatesSinceBaseline,{same:4,newer:1,older:1,unknown:2});
+  assert.equal(report.status,'returned-with-gap');
+  assert.equal(report.drops, 0);
+  assert.doesNotMatch(JSON.stringify([row,report]), /private|sensitive|1970|2026|11111|9999/);
+  const invalid = startup(initial,[read(missing,19161),{...row,updates:['sensitive']}]);
+  assert.equal(invalid.lastDeclaredGap.updatesSinceBaseline, undefined);
+});
+
+test('adjacent transport failures stay in a single interruption, without becoming successful blank snapshots', () => {
+  const {initial,read} = createStartupProbe(comparisonFixture());
+  const q = startup(initial,[read(null,1),read(undefined,3001),read(comparisonFixture(),6001)]);
+  assert.equal(q.returns,1);
+  assert.equal(q.failedReads,2);
+  assert.equal(q.allMissingPolls,0);
+  assert.equal(q.lastReturnMs,6000);
+  assert.equal(q.lastDeclaredGap,undefined);
+});

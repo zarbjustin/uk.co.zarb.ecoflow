@@ -719,3 +719,91 @@ test('daylight comparison preserves zero coverage, partial coverage and unmatche
   for(const r of rows)r.coverage.micro.coveredMs=0;
   assert.equal(compareMicroDaylight(rows,native).reason,'missing_coverage');
 });
+
+function completePowerEvidence() {
+  const support = fixture().report();
+  const d = support.drivers.find(x => x.id === 'stream_5000_system');
+  d.readingFreshness = [{deviceIndex:0,readings:{measure_power:{applicationStatus:'applied',ageSec:2,stale:false}}}];
+  support.smartMeters = [{deviceIndex:0,evidence:{activeGrid:{source:'direct_meter',ageSec:0,stale:false,value:0}}}];
+  support.developerDelivery[0].generationStatus = 'reported_zero';
+  support.developerDelivery.push({driverId:'stream_5000_solar',deviceIndex:0,listenerRegistered:true,
+    sourceCheckAgeSec:60,lastPvAgeSec:0});
+  return support;
+}
+
+test('power evidence needs the correct source, a current receipt and an applied reading where available', () => {
+  const s = completePowerEvidence();
+  const ok = capture(s).recentPower;
+  assert.deepEqual(ok, {smartmeter_dual_ct_energy:true,stream_5000_system:true,
+    stream_5000_solar:true,stream_micro:true,smartmeter:true});
+  s.dualCtEnergyRecovery[0].publication.receiptAgeMs = 5000;
+  s.drivers.find(d => d.id === 'stream_5000_system').readingFreshness[0].readings.measure_power.applicationStatus = 'write_failed';
+  s.developerDelivery[1].lastPvAgeSec = 180;
+  s.developerDelivery[0].generationStatus = 'partial';
+  s.smartMeters[0].evidence.activeGrid.ageSec = -1;
+  assert.deepEqual(Object.values(capture(s).recentPower), [false,false,false,null,null]);
+  s.developerDelivery.push(s.developerDelivery[1]);
+  s.smartMeters.push(s.smartMeters[0]);
+  const ambiguous = capture(s).recentPower;
+  assert.equal(ambiguous.stream_5000_solar,null);
+  assert.equal(ambiguous.smartmeter,null);
+});
+
+test('soak distinguishes a quiet cumulative counter from an unavailable device or a stale power feed', () => {
+  const normal = capture(completePowerEvidence());
+  const normalRow = (slot,change={}) => ({...at(slot,normal),counters:[0,1,2,3,4,5,6,7],
+    definitionsMatch:true,solarAvailable:true,ctAvailable:true,systemAvailable:true,microAvailable:true,...change});
+  const partial = normalRow(1,{microAvailable:false});
+  partial.counters[2] = null;
+  partial.counters[5] = null;
+  partial.counters[7] = null;
+  const restored = normalRow(2,{microAvailable:false,coverage:{...normal,recentPower:{...normal.recentPower,stream_micro:false}}});
+  restored.counters[7] = 0;
+  const summary = coverageReport(start, [normalRow(0),partial,restored,normalRow(3)]).counterHealth;
+  assert.equal(summary.stream_5000_system.missing,1);
+  assert.equal(summary.stream_5000_system.restored,1);
+  assert.equal(summary.stream_5000_system.returnWithRecentPower,1);
+  assert.equal(summary.stream_micro.restored,1);
+  assert.equal(summary.stream_micro.visibleWhileUnavailable,1);
+  assert.equal(summary.stream_micro.returnWithRecentPower,0);
+  assert.equal(summary.stream_micro.recentPowerReturns,1);
+  assert.equal(summary.smartmeter.belowHigh,1);
+  assert.equal(summary.smartmeter.restored,0);
+  assert.equal(summary.smartmeter_dual_ct_energy.missing,0);
+  assert.equal(summary.smartmeter_dual_ct_energy.belowHigh,0);
+  assert.equal(summary.stream_5000_solar.visible,4);
+  assert.doesNotMatch(JSON.stringify(summary), /PRIVATE|serial|meter_power|timestamp/i);
+});
+
+test('no recovery credit across missed minutes, failed reads, changed definitions or legacy rows lacking evidence', () => {
+  const now = capture(completePowerEvidence());
+  const sample = (slot,patch={}) => ({...at(slot,now),counters:Array(8).fill(9),definitionsMatch:true,...patch});
+  const blank = sample(1,{counters:Array(8).fill(null)});
+  for (const bad of [null, {definitionsMatch:false}, {readFailed:true,counters:null}]) {
+    const rows = [sample(0),blank];
+    if (bad) rows.push(sample(2,bad));
+    rows.push(sample(3));
+    const m = coverageReport(start,rows).counterHealth.stream_micro;
+    assert.equal(m.restored,0);
+    assert.equal(m.missing,1);
+  }
+  const legacy = sample(2,{coverage:{...now,recentPower:undefined}});
+  const solar = coverageReport(start,[sample(0),blank,legacy]).counterHealth.stream_5000_solar;
+  assert.equal(solar.restored,1);
+  assert.equal(solar.returnWithRecentPower,0);
+  assert.equal(solar.unknownPower,1);
+  assert.throws(()=>coverageReport(start,[sample(0),sample(1,{counters:[1,2]})]), /counter shape/);
+});
+
+test('counter health keeps a drop visible with a missing sibling, and cannot join different runtime versions', () => {
+  const power = capture(completePowerEvidence());
+  const good = {...at(0,power), version:power.version, definitionsMatch:true, counters:Array(8).fill(8)};
+  const after = {...good, ...at(1,power), counters:[null,0,8,8,8,8,8,8]};
+  const back = {...good, ...at(2,power)};
+  const ct = coverageReport(start,[good,after,back]).counterHealth.smartmeter_dual_ct_energy;
+  assert.equal(ct.missing,1);
+  assert.equal(ct.belowHigh,1);
+  assert.equal(ct.restored,1);
+  assert.throws(() => coverageReport(start,[good,{...after,version:'different'}]), /version/);
+  assert.throws(() => coverageReport(start,[good,{...after,readFailed:true}]), /inconsistent read/);
+});

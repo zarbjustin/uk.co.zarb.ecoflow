@@ -97,3 +97,26 @@ test('limited anomaly observations never change the minute stream or schedule ov
   a.equal(new AnomalyWindow(5100).trigger(100),false);
   a.throws(()=>run([minute(0,{kind:'burst'})]),/minute/);
 });
+
+test('a failed minute is not a successful empty map, and cannot carry over a cached healthy sample',()=>{
+  const failed=minute(1,{readFailed:true,counters:null});
+  const r=run([minute(0),failed,minute(2)]);
+  a.equal(r.counters.allMissingPolls,0);
+  a.equal(r.counters.missingPolls,1);
+  a.equal(r.coverage.failedReads,1);
+  a.equal(r.coverage.observed,2);
+  a.equal(r.pairs.paired,2);
+  a.equal(r.meters.direct,2);
+  a.throws(()=>run([minute(0,{readFailed:true})]),/inconsistent read/);
+  const rows=series.slice();
+  rows[1]=failed;
+  a.equal(run(rows).fullCoverage,false);
+});
+
+test('a missed minute breaks a consecutive run of blanks without resetting a counter high',()=>{
+  const blank={counters:Array(8).fill(null)};
+  const r=run([minute(0,blank),minute(2,blank),minute(3,{counters:[0,...baseline.slice(1)]})]);
+  a.equal(r.counters.longestGapPolls,1);
+  a.equal(r.counters.allMissingPolls,2);
+  a.equal(r.counters.drops,1);
+});

@@ -545,3 +545,45 @@ test('meter restores a known zero and waits for accepted grid evidence on the ot
   await d.applyQuota({ powGetSysGrid: 0 }, {source:'mqtt',receivedAt:Date.now()});
   assert.equal(d.values.get('meter_power.imported'), 0);
 });
+
+for (const source of ['startup', 'late', 'idle']) {
+  test('meter retains a confirmed zero across a blank restart from ' + source, async () => {
+    const d = new TestMeter();
+    const cap = 'meter_power.imported';
+    if (source === 'startup') d.values.set(cap, 0);
+    await d.onReady();
+    try {
+      if (source === 'late') {
+        d.values.set(cap, 0);
+        [...d.timers.values()][0](); await d.applyChain;
+      }
+      if (source === 'idle') await d.applyQuota({powGetSysGrid:0}, {source:'mqtt',receivedAt:Date.now()});
+    } finally { await d.onUninit(); }
+    assert.equal(d.store.importWh, 0);
+    assert.equal(d.store.exportWh, source === 'idle' ? 0 : undefined);
+    const next = new TestMeter();
+    Object.assign(next.store, d.store);
+    await next.onReady();
+    try {
+      assert.equal(next.values.get(cap), 0);
+      assert.equal(next.values.get('meter_power.exported'), source === 'idle' ? 0 : undefined);
+      assert.equal(next.energyCheckpoint.diagnostics().pending, false);
+    } finally { await next.onUninit(); }
+  });
+}
+
+test('idle grid anchors checkpoint once and a late positive tile supersedes the zero before flush', async () => {
+  const d = new TestMeter();
+  await d.onReady();
+  try {
+    await d.applyQuota({powGetSysGrid:0}, {source:'mqtt',receivedAt:Date.now()});
+    assert.equal(d.energyCheckpoint.diagnostics().pending,true);
+    d.values.set('meter_power.imported', 1.125);
+    [...d.timers.values()][0](); await d.applyChain;
+    await d.energyCheckpoint.flush();
+    assert.equal(d.store.importWh,1125);
+    assert.equal(d.store.exportWh,0);
+    await d.applyQuota({powGetSysGrid:0}, {source:'mqtt',receivedAt:Date.now()});
+    assert.equal(d.energyCheckpoint.diagnostics().pending,false);
+  } finally { await d.onUninit(); }
+});

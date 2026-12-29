@@ -1,5 +1,17 @@
 # Codex cross-machine handover
 
+## 29 December 2026 — 2.20.2 counter recovery candidate
+
+The [startup review and observation plan](STREAM_2201_STARTUP_REVIEW.md) covers confirmed zero recovery and the new per-device soak analysis. The 2.20.1 app-wide visibility gap remains open. Keep startup, counter continuity, receipt freshness and physical accuracy separate. Use the existing devices and a fresh version-specific observation. Check deployment receipts independently of this source checkpoint.
+
+## 29 December 2026 — Startup counter investigation on the 2.20.1 base
+
+Six updates each had one successful device-list read with all eight totals missing. The three most recent studies saw all 13 EcoFlow maps empty while eligible other-app maps stayed populated. All totals returned unchanged on the following 2.20.1 read. Three of five devices were available then. The visibility interruption is still open, with no observed counter decrease.
+
+Local changes preserve confirmed zero checkpoints, protect counter reads from metadata failures and separate missing samples from read failures. The next offline soak analysis also separates per-device visibility, cumulative high-water marks and recent power. 2,904 tests passed. The installed app, active 2.20.1 study, store channels and battery settings are unchanged. No installation or release of these changes.
+
+See [the investigation and next validation plan](STREAM_2201_STARTUP_REVIEW.md). Source-only work on candidate/stream-2201-startup-trace from a0943e83. The base version is unchanged.
+
 ## 29 December 2026 — 2.20.1 recovery review
 
 The latest candidate is local and uncommitted on candidate/stream-2201-recovery. It contains all 2.20.0 work plus Sprints 175–180 on dabb068d0eb813df910caacef0f7bb622af1c160. Use the working tree, not the branch tip alone. Full candidate fingerprint cdb0fe34d089b3b13dd35d617ee06f3756229debc71e66f50c4845e018a87da6. The canonical development tree retains its unrelated changes. No staging, push, CI, hardware actions or publication. Continue the 2.17.6 soak independently.

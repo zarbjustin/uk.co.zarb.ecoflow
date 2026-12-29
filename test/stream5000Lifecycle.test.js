@@ -3817,3 +3817,27 @@ test('schedule disagreement is evaluated on applied power between watchdog ticks
  }finally{await device.onUninit();}
  assert.equal(device.activityCurrent('recovery',events[1]),false);
 });
+
+for (const source of ['startup', 'late', 'idle']) {
+  test('5000 retains a confirmed zero across a blank restart from ' + source, async () => {
+    const cap = 'meter_power.discharged';
+    const {device} = await harness(classes.Stream5000UnitDevice, {}, undefined, {}, d => {
+      if (source === 'startup') d.values[cap] = 0;
+    });
+    try {
+      if (source === 'late') {
+        device.values[cap] = 0;
+        await device.queueReadingExpiry();
+      }
+      if (source === 'idle') await device.queueTelemetry({measure_power:0}, Date.now(), true);
+    } finally { await device.onUninit(); }
+    assert.equal(device.store.dischargedWh, 0);
+    assert.equal(device.store.chargedWh, source === 'idle' ? 0 : undefined);
+    const {device:next} = await harness(classes.Stream5000UnitDevice, {...device.store});
+    try {
+      assert.equal(next.values[cap], 0);
+      assert.equal(next.values['meter_power.charged'], source === 'idle' ? 0 : undefined);
+      assert.equal(next.energyCheckpoint.diagnostics().pending, false);
+    } finally { await next.onUninit(); }
+  });
+}

@@ -31,7 +31,7 @@ function counterAudit(baseline) {
     gap = missing ? gap + 1 : 0;
     counts.longestGapPolls = Math.max(counts.longestGapPolls,gap);
   }
-  return { counts, observe };
+  return { counts, observe, interrupt() { gap = 0; } };
 }
 
 // Optional evidence from the five-device probe. Count polls, not counter
@@ -90,6 +90,10 @@ function startup(baseline, polls) {
       if (gap.allValuesMs === null && complete(p.counters)) {
         gap.allValuesMs = elapsed;
         gap.readyAtValueReturn = Object.values(ready).filter(Boolean).length;
+        const keys = ['same','newer','older','unknown'];
+        if (Array.isArray(p.updates) && p.updates.length === 8 && Array.from(p.updates).every(v => keys.includes(v))) {
+          gap.updatesSinceBaseline = Object.fromEntries(keys.map(k => [k, p.updates.filter(v => k === v).length]));
+        }
       }
       if (Object.values(ready).every(Boolean)) gap.allAvailableMs = elapsed;
     }
@@ -169,7 +173,7 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
     if (index.has(row.slot)) { index.set(row.slot,null); duplicates++; }
     else index.set(row.slot,row);
   }
-  const coverage = { observed:0, duplicateSlots:0, missed:0, duplicates, scope:0, timing:0, drift:0 };
+  const coverage = { observed:0, failedReads:0, duplicateSlots:0, missed:0, duplicates, scope:0, timing:0, drift:0 };
   const sources = { local:0, cloudOnly:0, neither:0, socMissing:0, jointLoss:0, nextMinuteReturns:0 };
   const meters = { unavailable:0, no_watts:0, direct:0, relay:0, unverified:0, unknown:0, transportInactive:0 };
   const pairs = { paired:0, rejected:0, repeated:0, lowOpposite:0, opposite:0, oneIdle:0, same:0,
@@ -184,11 +188,21 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
       else if (row && (row.epoch!==epoch || row.version!==version)) coverage.scope++;
       else if (row) coverage.timing++;
       else coverage.duplicateSlots++;
+      audit.interrupt();
       low=0;
       fallback=false;
       continue;
     }
     last=row.now;
+    // A transport failure cannot supply source, availability or pairing evidence.
+    if (row.readFailed === true) {
+      if (row.counters != null) throw Error('inconsistent read');
+      coverage.failedReads++;
+      audit.observe(null, true);
+      low=0;
+      fallback=false;
+      continue;
+    }
     coverage.observed++;
     if (row.definitionsMatch!==true) coverage.drift++;
     audit.observe(row.counters);

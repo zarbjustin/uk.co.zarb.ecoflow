@@ -968,3 +968,19 @@ test('both reporters deliver the same member PV at different times, without crea
   assert.equal(meter.comparison(B,1850000).coveredMs,1800000);
   assert.equal(meter.comparison(A,1850000),null);
 });
+
+for (const source of ['startup', 'late', 'idle', 'unknown']) {
+  test('system Solar checkpoints only real zero evidence from ' + source, async t => {
+    const r = await systemRig(t, undefined, (store, values) => {
+      delete store.solarGeneration;
+      delete values.meter_power;
+      if (source === 'startup') values.meter_power = 0;
+    });
+    try {
+      if (source === 'late') r.values.meter_power = 0;
+      await r.tick();
+      if (source === 'idle') await r.packet(A, {'sysEnergyStreamReport-pvPwr':0});
+    } finally { await r.device.onUninit(); }
+    assert.deepEqual(r.store.solarGeneration, source === 'unknown' ? undefined : {version:1,sn:A,wh:0});
+  });
+}

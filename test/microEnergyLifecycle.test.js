@@ -1221,3 +1221,21 @@ test('Solar trace separates sub-Wh readback from partial input and the night gap
   await send(43210000,{powGetPv:150,powGetPv2:0});
   assert.ok(Math.abs(d.generatedWh-floor-150*10/3600)<1e-8);
 });
+
+test('sleeping micro learns a delayed explicit zero without a PV report or synthetic energy', async () => {
+  const {device} = harness();
+  await device.onInit();
+  try {
+    await device.expireLiveReadings();
+    assert.equal(device.values.meter_power, undefined);
+    device.values.meter_power = 0;
+    await device.expireLiveReadings();
+    device.values.meter_power = null;
+    await device.expireLiveReadings();
+    assert.equal(device.values.meter_power, 0);
+    assert.equal(device.generationStatus(), 'waiting');
+    assert.equal(device.lastTs, 0);
+  } finally { await device.onUninit(); }
+  assert.equal(device.store.microEnergyState.generatedWh, 0);
+  assert.equal(device.store.generatedWh, 0);
+});

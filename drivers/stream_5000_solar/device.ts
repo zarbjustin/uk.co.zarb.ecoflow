@@ -90,7 +90,7 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
     this.checkpoint = new EnergyCheckpoint(this.homey, () => this.setStoreValue('solarGeneration', {
       version: 1, sn, wh: generation.wh,
     }));
-    if (wh > 0 && this.getStoreValue('solarGeneration')?.wh !== wh) this.checkpoint.mark();
+    if (this.energyKnown && stored?.wh !== wh) this.checkpoint.mark();
     this.homey.settings.on('set', this.accountChanged);
     this.homey.settings.on('unset', this.accountChanged);
     this.timer = this.homey.setInterval(() => {
@@ -473,7 +473,10 @@ module.exports = class Stream5000SolarDevice extends Homey.Device {
         const watts = this.generation!.power(Date.now());
         const kWh = this.generation!.wh / 1000;
         // A missing checkpoint and missing tile alone do not establish a zero.
-        if (watts !== null || old === 0 || kWh > 0) this.energyKnown = true;
+        if (!this.energyKnown && (watts !== null || old === 0 || kWh > 0)) {
+          this.energyKnown = true;
+          this.checkpoint?.mark();
+        }
         if (this.energyKnown && (old == null || (typeof old === 'number' && old >= 0
           && old < kWh && old !== Math.round(this.generation!.wh) / 1000))) {
           const { progress } = this.generation!;

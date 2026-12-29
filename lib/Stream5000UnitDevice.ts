@@ -756,8 +756,8 @@ export class Stream5000UnitDevice extends Homey.Device {
       await this.initialiseEnergyCapabilities();
       // Homey may have projected a newer total than the coalesced checkpoint.
       // Keep that floor across upgrades/recovery; never reset existing history.
-      if (!this.energyReadOnly && ((this.chargedWh > 0 && this.chargedWh !== this.getStoreValue('chargedWh'))
-        || (this.dischargedWh > 0 && this.dischargedWh !== this.getStoreValue('dischargedWh')))) this.energyCheckpoint.mark();
+      if (!this.energyReadOnly && ((this.energyKnown.chargedWh && this.chargedWh !== this.getStoreValue('chargedWh'))
+        || (this.energyKnown.dischargedWh && this.dischargedWh !== this.getStoreValue('dischargedWh')))) this.energyCheckpoint.mark();
     } else {
       await this.initialisePhysicalUnitCapabilities();
       try {
@@ -1667,7 +1667,10 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private retainEnergyFloor(key: 'chargedWh' | 'dischargedWh', projected: unknown): boolean {
-    if (projected === 0) this.energyKnown[key] = true;
+    if (projected === 0 && !this.energyKnown[key]) {
+      this.energyKnown[key] = true;
+      this.energyCheckpoint?.mark();
+    }
     const higher = higherCounterWh(projected, this[key]);
     if (higher === undefined) return false;
     this.energyKnown[key] = true;
@@ -1688,6 +1691,8 @@ export class Stream5000UnitDevice extends Homey.Device {
     // and make the higher Homey floor undetectable at projection time.
     this.retainEnergyFloor('chargedWh', this.getCapabilityValue('meter_power.charged'));
     this.retainEnergyFloor('dischargedWh', this.getCapabilityValue('meter_power.discharged'));
+    // An accepted anchor can establish zero without an integration delta.
+    if (!this.energyKnown.chargedWh || !this.energyKnown.dischargedWh) this.energyCheckpoint?.mark();
     this.energyKnown.chargedWh = true;
     this.energyKnown.dischargedWh = true;
     this.energySamples += 1;
