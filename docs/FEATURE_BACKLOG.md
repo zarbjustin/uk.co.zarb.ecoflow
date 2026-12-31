@@ -1,5 +1,25 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 31 December 2026 · 2.20.5 dependency review
+
+The development audit is resolved locally. Confirm the exact commit in CI, verify the archive and preservation, and use a fresh observer directory. Do not join the incomplete 2.20.3 study to new observations.
+
+## 30 December 2026 — Sprints 199–210 · 2.20.5 local reliability candidate
+
+Review the separate 2.20.5 worktree and reconcile the development matcher advisory before release. Verify exact CI and request approval before any installation. Bind the offline resume guard to a fresh version-pinned observer and validate host recovery separately. Obtain a fresh 48-hour study of timeout rates by observed counter movement, CT reconnects, applied SOC and requested widget responses, power discrepancies and all eight counters. Compare House Solar and the individual microinverter in daylight. Keep the startup map gap and model-specific hardware gates open.
+
+## 30 December 2026 — Sprints 189–198 · 2.20.4 local reliability candidate
+
+Resolve the development-only minimatch advisory when a compatible patched package is available. Review the 2.20.4 source and future observer together. Check a disposable collector restart without touching the historical recording. On separate approval verify non-clean preservation, startup numeric visibility versus simultaneous readiness, then run a new uninterrupted 48 hours and a matched 30-minute microinverter daylight comparison. Keep clock bands distinct from actual battery modes. Do not infer the root cause of the overnight timeout rise, or use single-phase or synthetic observations to close physical gates.
+
+[Review and verification](STREAM_2204_RELIABILITY.md).
+
+## 29 December 2026 — Sprints 181–188 · 2.20.3 ready for source review
+
+Leave the 2.20.2 observation running unchanged. Review the narrower retry and single-phase CT1 handover before hardware testing. On a separately approved installation, compare all eight startup values with baseline and distinguish empty-map episodes from device readiness. Use a new version-specific observation for field-level fallback, shared deadlines, recovery percentiles and clusters. Compare independent daylight generation. Hardware cause, improvement and full-release readiness remain unproven.
+
+[Review and test evidence](STREAM_2203_RELIABILITY.md).
+
 ## 29 December 2026 — 2.20.2 counter recovery candidate
 
 The [startup review and observation plan](STREAM_2201_STARTUP_REVIEW.md) covers confirmed zero recovery and the new per-device soak analysis. The 2.20.1 app-wide visibility gap remains open. Keep startup, counter continuity, receipt freshness and physical accuracy separate. Use the existing devices and a fresh version-specific observation. Check deployment receipts independently of this source checkpoint.

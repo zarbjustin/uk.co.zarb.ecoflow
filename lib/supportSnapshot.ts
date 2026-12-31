@@ -1,5 +1,6 @@
 'use strict';
 
+import { recoverySummary } from './recoveryTiming';
 import { dualCtOwnedInventoryDiagnostics } from './dualCtHomeyEnergyContext';
 import { dualCtEnergyRecoverySnapshot } from './dualCtRecoveryDiagnostics';
 import { messageEvidenceSnapshot } from './dualCtMessageEvidence';
@@ -27,7 +28,7 @@ import {
 import { reporterShadowSnapshot } from './streamReporterShadow';
 import { monitoringTrialSnapshot } from './streamMonitoringTrial';
 import { safeMicroCoverage } from './microGenerationCoverage';
-import { reliabilitySummary } from './streamReliability';
+import { reliabilitySummary, widgetSummary } from './streamReliability';
 import { receiptSummary } from './receiptSummary';
 import { powerHistorySnapshot } from './streamPowerHistory';
 import {
@@ -291,6 +292,18 @@ export function createSupportSnapshot(homey: any): Record<string, unknown> {
       registered,
       pairedCount: devices.length,
       ...(id === 'stream_5000_system' ? {
+        diagramRequests: devices.flatMap((device, deviceIndex) => {
+          try {
+            const result = widgetSummary(device.getDiagramSources?.());
+            return result ? [{ deviceIndex, ...result }] : [];
+          } catch {
+            return [];
+          }
+        }),
+        localRecovery: devices.flatMap((device, deviceIndex) => {
+          const stats = recoverySummary(device);
+          return stats ? [{ deviceIndex, ...stats }] : [];
+        }),
         batteryReliability: devices.flatMap((device, deviceIndex) => {
           const stats = reliabilitySummary(device);
           return stats ? [{ deviceIndex, ...stats }] : [];

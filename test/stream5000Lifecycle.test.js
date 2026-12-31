@@ -3841,3 +3841,18 @@ for (const source of ['startup', 'late', 'idle']) {
     } finally { await next.onUninit(); }
   });
 }
+
+test('a skipped local comparison cannot be counted as a resolution even with 100 ms tick jitter', async t => {
+  const h = await pairedFlows(t);
+  await h.cloud(40);
+  await h.poll(800);
+  h.advance(9900);
+  await h.poll(850); // Cloud receipt outside the 5 s window.
+  h.advance(9900);
+  await h.cloud(40);
+  await h.poll(41);
+  const report = h.device.getBatteryReliability();
+  assert.equal(report.paired, 2);
+  assert.equal(report.difference500Interrupted, 1);
+  assert.equal(report.difference500NextUnder100, 0);
+});

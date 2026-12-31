@@ -8,7 +8,7 @@ import {
   comparePower, comparisonTags, DirectionAlert, pairIssue, receiptDiagnostics, powerDirection,
 } from './stream5000PairDiagnostics';
 import { recentChecks } from './comparisonHistory';
-import { PairStudy } from './streamReliability';
+import { PairStudy, WidgetStudy, type WidgetSource } from './streamReliability';
 import { PowerPreview } from './stream5000Preview';
 import { BatterySimulation } from './stream5000Simulation';
 import { Plan, PlanRequest, previewSetting } from './stream5000PowerPlan';
@@ -351,6 +351,7 @@ export class Stream5000UnitDevice extends Homey.Device {
   }
 
   private pairStudy = new PairStudy();
+  private widgetStudy = new WidgetStudy();
   private monitorGeneration = 0;
   private directionAlert = new DirectionAlert();
   private comparisonResetAt = 0;
@@ -398,9 +399,10 @@ export class Stream5000UnitDevice extends Homey.Device {
     const cloud = this.cloudPowerPoint(now);
     const pair = comparePower(local, cloud, now);
     if (pair) this.pairStudy.observe(pair);
+    else if (local) this.pairStudy.awaiting(local.at);
     // Staggered fresh receipts are normal. A lost or stale source breaks
     // continuity even if the next pair arrives within one poll period.
-    else if (receiptDiagnostics(local, cloud, now).result !== 'timing') {
+    if (!pair && receiptDiagnostics(local, cloud, now).result !== 'timing') {
       // A poll may finish during a Homey write. Wait for the settlement
       // callback rather than voting on the old power or declaring a loss.
       if (local && this.readingPending('measure_power')) return;
@@ -663,6 +665,19 @@ export class Stream5000UnitDevice extends Homey.Device {
     };
   }
 
+  recordDiagramSources(power: WidgetSource, soc: WidgetSource) {
+    if (this.isEnergyAggregate() && !this.isStopped()) this.widgetStudy.record(power, soc);
+  }
+
+  getDiagramSources() {
+    return this.isEnergyAggregate() && !this.isStopped() ? this.widgetStudy.snapshot() : undefined;
+  }
+
+  getLocalRecovery() {
+    if (!this.isEnergyAggregate() || this.isStopped() || this.getSetting(settingKey) !== true) return undefined;
+    return this.localSession?.recoverySnapshot?.();
+  }
+
   localReadTiming() {
     if (!this.isEnergyAggregate() || this.isStopped() || this.getSetting(settingKey) !== true) return undefined;
     return this.localSession?.timingSnapshot?.();
@@ -922,6 +937,7 @@ export class Stream5000UnitDevice extends Homey.Device {
         // A verified main change can occur between adjacent successful polls.
         // Never carry a pending vote or a queued notification across monitors.
         this.directionAlert = new DirectionAlert();
+        this.widgetStudy = new WidgetStudy();
         this.pairStudy = new PairStudy();
       });
       try {
@@ -1897,6 +1913,7 @@ export class Stream5000UnitDevice extends Homey.Device {
     // The local widget can keep its own receipt across a cloud reconnect.
     // A cross-source comparison needs a new local reading after that boundary.
     this.comparisonResetAt = Date.now();
+    this.widgetStudy = new WidgetStudy();
     this.pairStudy = new PairStudy();
     this.directionAlert.observe(undefined);
     this.alerts = new SystemAlerts();

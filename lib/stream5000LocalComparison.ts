@@ -1,5 +1,7 @@
 import { createHash } from 'crypto';
 import { createConnection, isIPv4, Socket } from 'net';
+import type { LinkedPollTiming } from './linkedPollTiming';
+import type { WirePhase } from './recoveryTiming';
 import type { Report, ReportField } from './stream5000Monitoring';
 import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
 import { isSupportedStream5000Sn } from './stream5000Models';
@@ -59,6 +61,22 @@ export function readDeadline(limitMs: number) {
   };
 }
 
+// The linked member/main/member read has one shared abort signal. A late
+// socket callback can beat the group timer, even when its own socket is new.
+// Keep the earlier boundary on every leg without exposing any mutable budget.
+const groupDeadlines = new WeakMap<AbortSignal, ReturnType<typeof readDeadline>>();
+
+const profilers = new WeakMap<AbortSignal, LinkedPollTiming>();
+
+export function groupReadDeadline(signal: AbortSignal, limitMs: number, timing?: LinkedPollTiming) {
+  const existing = groupDeadlines.get(signal);
+  if (existing) return existing;
+  const expired = readDeadline(limitMs);
+  groupDeadlines.set(signal, expired);
+  if (timing) profilers.set(signal, timing);
+  return expired;
+}
+
 /** Only the fixed plans in this module can reach the wire. D1 is always first. */
 async function readPaired(host: unknown, expectedSerial: string, connect: Connect, port: number,
   requested: readonly Read[], diagnostic: boolean, signal?: AbortSignal,
@@ -68,7 +86,20 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
     || !/^[A-Z0-9]{8,16}$/.test(expectedSerial) || !isSupportedStream5000Sn(expectedSerial)) throw Error('invalid');
   return new Promise((resolve, reject) => {
     const limitMs = diagnostic ? 8000 : 4000;
-    const expired = readDeadline(limitMs);
+    const socketExpired = readDeadline(limitMs);
+    const groupExpired = signal && groupDeadlines.get(signal);
+    const expired = () => socketExpired() || groupExpired?.();
+    if (expired()) throw Error('timeout');
+    const timing = signal && profilers.get(signal);
+    let phase: WirePhase | undefined = 'connect';
+    let wall = Date.now();
+    let monotonic = performance.now();
+    const settle = (outcome: 'ok' | 'failed' | 'timeout' | 'exception') => {
+      if (!phase || !timing) return;
+      const elapsed = Math.max(Date.now() - wall, Math.round(performance.now() - monotonic));
+      timing.recordRequest(phase, elapsed, outcome);
+      phase = undefined;
+    };
     const socket = connect({ host, port });
     const plan = [...requested];
     const replies: Response[] = [];
@@ -81,6 +112,8 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
     const finish = (reason?: Stop | 'identity' | 'scope') => {
       if (done) return;
       done = true;
+      if (reason === 'timeout' || (reason === 'unavailable' && expired())) settle('timeout');
+      else settle(reason ? 'failed' : 'ok');
       signal?.removeEventListener('abort', cancel);
       clearTimeout(deadline);
       socket.destroy();
@@ -96,12 +129,28 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
       if (expired()) {
         finish('timeout'); return;
       }
-      const block = step === 0 ? reads[0] : plan[step - 1];
+      const block: Read = step === 0 ? reads[0] : plan[step - 1];
       const frame = Buffer.from([0, step + 1, 0, 0, 0, 6, unit, 3, 0, 0, 0, block.words]);
       frame.writeUInt16BE(addressBase + block.offset, 8);
-      socket.write(frame);
+      if (timing) {
+        if (step === 0) phase = 'identity';
+        else if (step <= 2) phase = 'verify';
+        else if (step >= plan.length - 1) phase = 'recheck';
+        else phase = block.parts ? 'grouped' : 'individual';
+        wall = Date.now();
+        monotonic = performance.now();
+      }
+      try {
+        socket.write(frame);
+      } catch {
+        finish('unavailable');
+      }
     };
-    socket.once('connect', request);
+    socket.once('connect', () => {
+      if (done) return;
+      settle(expired() ? 'timeout' : 'ok');
+      request();
+    });
     socket.on('error', () => finish('unavailable'));
     socket.once('close', () => finish('unavailable'));
     socket.on('data', (chunk: Buffer) => {
@@ -124,6 +173,7 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
           finish('protocol'); return;
         }
         if (buffer.length < 9) return;
+        settle('exception');
         const exception = buffer[8];
         if (exception === 6) {
           finish('busy'); return;
@@ -162,6 +212,7 @@ async function readPaired(host: unknown, expectedSerial: string, connect: Connec
           replies.push({ data: buffer.subarray(9), receivedAt: Date.now() });
         }
       }
+      settle('ok');
       // Scoped plans start with role and group. Check them on this socket
       // before requesting any system fields, including the selector and target.
       // For on-demand control fields also re-evaluate local routing before

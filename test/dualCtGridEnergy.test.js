@@ -433,3 +433,38 @@ test('an applied checkpoint write with a rejected acknowledgement recovers durab
   await h.sample(11000); assert.equal(h.storage.data.importedWh, 2);
   await h.session.close();
 });
+
+test('a reset during a stalled checkpoint immediately withdraws observations and coalesces adjacent barriers', async () => {
+  const h=harness(); await h.session.start(); await h.sample(1000);
+  const write=h.storage.write;
+  let release;
+  h.storage.write=async function(v){await new Promise(r=>{release=r;});await write.call(this,v);};
+  h.at(2000);
+  const pending=h.session.observe(payload(),topic,2000);
+  await new Promise(resolve=>setImmediate(resolve));
+  const reset=h.session.resetAnchor(), second=h.session.resetAnchor();
+  const view=h.session.view(), ref=h.session.counterReference(1000);
+  release(); await Promise.all([pending,reset,second]);
+  assert.equal(view.candidateCapabilities.measure_power,null);
+  assert.equal(ref,null);
+  assert.equal(reset,second);
+  assert.equal(h.session.view().candidateCapabilities.measure_power,null);
+  h.storage.write=write;
+  await h.sample(5000);
+  near(h.storage.data.importedWh,1);
+  await h.sample(6000);
+  near(h.storage.data.importedWh,2);
+});
+
+test('resets separated by an admitted packet must both run and overload cannot be relabelled as waiting',async()=>{
+  const h=harness();await h.session.start();await h.sample(1000);
+  h.at(3000);
+  const a=h.session.resetAnchor(),b=h.session.observe(payload(),topic,2000),c=h.session.resetAnchor();
+  assert.notEqual(a,c);
+  await Promise.all([a,b,c]);await h.sample(4000);
+  assert.equal(h.storage.data.revision,0);
+  const burst=Array.from({length:9},()=>h.session.observe(payload(),topic,4000));
+  await Promise.all([...burst,h.session.resetAnchor()]);
+  assert.equal(h.session.view().status,'backpressure');
+  assert.equal(h.session.view().candidateCapabilities.measure_power,null);
+});

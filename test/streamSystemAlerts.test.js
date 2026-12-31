@@ -122,3 +122,40 @@ test('invalid local observation clocks cannot produce a loss or recovery Flow',(
     assert.equal(events.length,0);
   }
 });
+
+test('a waiting local recovery cannot revive on the first healthy reading of a new monitor',()=>{
+  const {local,events}=fixture();
+  local(true,1);local(false,2);local(false,32);local(true,33);
+  const recovered=events[1];
+  assert.equal(recovered.matches({change:'recovered'}),true);
+  local(null,34);
+  local(true,35);
+  assert.equal(recovered.matches({change:'recovered'}),false);
+  assert.equal(events.length,2);
+});
+
+test('short interruptions stay silent and each sustained fallback emits exactly one event per transition',()=>{
+  const {local,events}=fixture();
+  local(true,0);
+  for(let i=0;i<21;i++){
+    const t=1+i*120;
+    local(false,t);local(true,t+4);
+    local(false,t+5);local(false,t+35);local(false,t+36);local(true,t+40);local(true,t+41);
+  }
+  assert.deepEqual(events.map(e=>e.tags.change),Array(21).fill(['lost','recovered']).flat());
+  assert.equal(events.filter(e=>e.matches({change:'recovered'})).length,1);
+});
+
+test('an unresolved loss dispatch cannot mask a quick recovery',async()=>{
+  const dispatch=new AlertDispatch(), a=new SystemAlerts(), sent=[];
+  const device={homey:{flow:{getDeviceTriggerCard:()=>({
+    trigger:(_,tags,state)=>new Promise(resolve=>sent.push({tags,state,resolve}))
+  })}}};
+  const emit=(...args)=>dispatch.send(device,...args);
+  a.local(true,1000,emit);a.local(false,2000,emit);a.local(false,32000,emit);a.local(true,33000,emit);
+  assert.equal(sent.length,2);
+  assert.equal(dispatch.current('local',{change:'lost'},sent[0].state),false);
+  assert.equal(dispatch.current('local',{change:'recovered'},sent[1].state),true);
+  sent.forEach(s=>s.resolve());
+  await Promise.resolve();
+});

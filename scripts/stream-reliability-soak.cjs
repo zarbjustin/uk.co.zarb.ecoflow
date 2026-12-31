@@ -3,10 +3,14 @@
 // Offline supplement for one linked battery, one single-phase Dual CT and one
 // microinverter. Call after the existing monitor has verified device scope.
 // Consume the same support GET. No client, scheduler, credentials or file I/O.
+const { recoverySummary } = require('../.homeybuild/lib/recoveryTiming');
+const { fallbackStudy, collectionHealth } = require('./stream-soak-continuity.cjs');
+const { recoveryStudy, meterRecoveryStudy } = require('./stream-recovery-report.cjs');
 const { counterLayout } = require('./stream-startup-probe.cjs');
 const { STREAM_5000_POWER_FRESH_MS } = require('../.homeybuild/lib/stream5000Readings');
 const { METER_FRESH_MS } = require('../.homeybuild/lib/smartMeterTelemetry');
-const { PairStudy, BatteryHealth, reliabilitySummary, comparisonSummary } = require('../.homeybuild/lib/streamReliability');
+const { intervalStudy } = require('./stream-soak-intervals.cjs');
+const { PairStudy, BatteryHealth, widgetSummary, reliabilitySummary, comparisonSummary } = require('../.homeybuild/lib/streamReliability');
 const { MicroGenerationCoverage, safeMicroCoverage } = require('../.homeybuild/lib/microGenerationCoverage');
 const { DualCtSinglePhaseFeed, dualCtEnergyRecoverySnapshot } = require('../.homeybuild/lib/dualCtRecoveryDiagnostics');
 
@@ -59,18 +63,29 @@ function capture(support) {
   if (support?.appVersion !== VERSION) throw Error('Unsupported observation version');
   const driver = only(support.drivers?.filter(d => d.id === 'stream_5000_system'));
   const battery = only(driver?.batteryReliability);
+  const recovery = only(driver?.localRecovery);
   const micro = only(support.developerDelivery?.filter(d => d.driverId === 'stream_micro'));
   const meter = dualCtEnergyRecoverySnapshot(only(support.dualCtEnergyRecovery));
   if (driver?.pairedCount !== 1 || !Array.isArray(driver.batteryReliability) || driver.batteryReliability.length > 1
       || (driver.batteryReliability.length === 1 && battery?.deviceIndex !== 0) || micro?.deviceIndex !== 0
       || meter?.mode !== 'single_phase') throw Error('Ambiguous observation scope');
+  const fresh = only(driver.readingFreshness);
+  const soc = fresh?.deviceIndex === 0 ? fresh.readings?.measure_battery : null;
+  const diagram = only(driver.diagramRequests);
+  const solar = only(support.developerDelivery.filter(d => d.driverId === 'stream_5000_solar'));
   return {
     version: VERSION,
+    appliedSoc: age(soc?.ageSec) === null ? null : soc.stale === false && soc.applicationStatus === 'applied',
+    solarListener: solar?.deviceIndex === 0 && typeof solar.listenerRegistered === 'boolean' ? solar.listenerRegistered : null,
+    diagram: diagram?.deviceIndex === 0 ? widgetSummary(diagram) : null,
+    reconnect: meter.reconnect ?? null,
     recentPower: recentPower(support, driver, meter, micro),
+    recovery: recovery?.deviceIndex === 0 ? recoverySummary({ getLocalRecovery: () => recovery }) : null,
     battery: reliabilitySummary({ getBatteryReliability: () => battery }),
     micro: safeMicroCoverage(micro.coverage) ?? null,
     generation: statuses.includes(micro.generationStatus) ? micro.generationStatus : null,
     ct: meter.powerCoverage ?? null,
+    ctRecovery: meter.recoveryTiming ?? null,
     condition: meter.condition ?? 'unknown',
     publication: meter.publication ?? null,
     lastAcceptedSec: age(meter.feed.lastAcceptedCt1AgeSec),
@@ -109,7 +124,7 @@ function coherent(group, row) {
       && row.longestRecoveryMs <= row.observedRecoveryMs
       && (row.recoveries > 0 ? row.longestRecoveryMs > 0 : row.observedRecoveryMs === 0);
   }
-  if (!comparisonSummary(row)) return false;
+  if (!comparisonSummary(row) || row.difference500AfterStep !== row.stepLocalOnly + row.stepCloudOnly + row.stepBoth) return false;
   const directions = row.oppositePersistedNext + row.oppositeReversedNext + row.oppositeResolvedNext
     + row.oppositeIndeterminateNext + row.oppositeInterrupted;
   if (row.opposite !== row.oppositeAfterStep + row.oppositeWithoutStep + row.oppositeUnanchored
@@ -130,12 +145,21 @@ function coherent(group, row) {
 // The calling monitor can associate its existing, independently read
 // microinverter capability with each support sample. No array position,
 // Home Battery or whole-system Solar reading can stand in for this device.
+function invalidMicroEndpoint(row) {
+  return row.readFailed === true || row.definitionsMatch === false || row.sameGroup === false
+    || (row.checkpointFailures !== undefined && row.checkpointFailures !== 0)
+    || (row.counters !== undefined && (!Array.isArray(row.counters) || row.counters.length !== 8
+      || row.counters[microIndex] !== row.microKWh));
+}
+
 function microCounterStatus(samples, group, protectedChecks) {
   if (samples.every(row => row.microKWh === undefined)) return 'unobserved';
   let previous;
   let advanced = false;
   let missing = false;
-  for (const { microKWh: value } of samples) {
+  for (const row of samples) {
+    const value = row.microKWh;
+    if (invalidMicroEndpoint(row)) missing = true;
     if (!Number.isFinite(value) || value < 0) {
       missing = true;
       // Retain the last known floor only to detect a subsequent decrease.
@@ -173,7 +197,7 @@ function microWake(samples) {
     }
     if (start === undefined || result.state === 'observed') continue;
     const before = prev?.coverage.micro;
-    if (!coherent('micro', m) || m.readOnly || m.checkpointFailures || row.checkpointFailures !== 0
+    if (invalidMicroEndpoint(row) || !coherent('micro', m) || m.readOnly || m.checkpointFailures || row.checkpointFailures !== 0
         || row.definitionsMatch !== true || typeof row.microAvailable !== 'boolean'
         || !Number.isFinite(microKWh) || microKWh < 0 || !statuses.includes(point.generation)
         || ['invalid', 'write_failed'].includes(point.generation)
@@ -318,7 +342,7 @@ function counterStudy() {
   return {observe, report: () => studied ? { counterHealth:counts } : {}};
 }
 
-function coverageReport(start, samples) {
+function coverageReport(start, samples, clock) {
   if (!valid(start) || !valid(start + (MINUTES + 1) * 60000) || !samples.length || samples[0]?.at !== start)
     throw Error('Missing baseline');
   const groups = {};
@@ -333,13 +357,21 @@ function coverageReport(start, samples) {
   const prev = {};
   const lastValid = {};
   const overlap = overlapStudy(start);
+  const recovery = recoveryStudy(start, clock?.cutAt);
+  const ctRecovery = meterRecoveryStudy(start);
   const counters = counterStudy();
+  const fallback = fallbackStudy();
+  const intervals = intervalStudy(start);
   for (const sample of samples) {
     const { at } = sample;
     const point = sample.readFailed === true ? {version:sample.coverage?.version} : sample.coverage;
-    const previousComparisons = groups.ct.compared + groups.battery.compared;
+    const priorBattery = prev.battery;
+    const lastBattery = groups.battery.compared;
+    const lastMeter = groups.ct.compared;
+    const previousComparisons = lastMeter + lastBattery;
     const slot = Math.floor((at - start) / 60000);
-    if (!valid(at) || slot <= lastSlot || slot > MINUTES) throw Error('Invalid observation slot');
+    if (!valid(at) || slot <= lastSlot || slot > MINUTES || (sample.slot !== undefined && sample.slot !== slot))
+      throw Error('Invalid observation slot');
     if (point?.version !== VERSION || (sample.version !== undefined && sample.version !== VERSION))
       throw Error('Observation version changed');
     if (sample.readFailed === true && sample.counters != null) throw Error('inconsistent read');
@@ -377,6 +409,15 @@ function coverageReport(start, samples) {
     }
     // The normal per-source checks already exclude resets, a change of
     // observation session, skipped slots and both sides of missing samples.
+    const continuous = groups.battery.compared === lastBattery + 1;
+    if (!continuous || point.battery.clockBreaks !== priorBattery.clockBreaks) fallback.breakRun();
+    fallback.observe(sample.local,sample.cloud,sample.definitionsMatch === true && sample.checkpointFailures === 0
+      && !sample.readFailed && sample.sameGroup !== false && coherent('battery',point.battery)
+      && (sample.slot === undefined || sample.slot === slot) && (at-start)%60000<=10000);
+    ctRecovery.observe(sample, groups.ct.compared === lastMeter + 1);
+    const accepted = recovery.observe(sample, continuous);
+    intervals.observe(sample, continuous && point.battery.clockBreaks === priorBattery.clockBreaks,
+      groups.ct.compared === lastMeter + 1, accepted);
     overlap.observe(sample, groups.ct.compared + groups.battery.compared === previousComparisons + 2);
     if (incomplete) incompleteEvidence++;
     lastSlot = slot;
@@ -384,9 +425,11 @@ function coverageReport(start, samples) {
   // A full timetable proves only sampling coverage. The existing preservation,
   // availability and accuracy checks must still run separately.
   return {
+    ...(clock ? { collection: collectionHealth({ ...clock, start, last:samples.at(-1).at, lastSlot, observed:samples.length }) } : {}),
     observations: samples.length, plannedObservations: MINUTES + 1,
     elapsedMinutes: lastSlot, plannedMinutes: MINUTES, missedThroughLatest: lastSlot + 1 - samples.length,
     readOnlyChecks, incompleteEvidence, groups, overlap: overlap.counts,
+    intervals: intervals.report(), fallback: fallback.report(), recovery: recovery.report(), ctRecovery: ctRecovery.report(),
     ...counters.report(),
     microCounter: microCounterStatus(samples, groups.micro, readOnlyChecks),
     microWake: microWake(samples),
@@ -396,11 +439,20 @@ function coverageReport(start, samples) {
 // Offline comparison for a preselected half hour. The caller binds the individual
 // inverter and verifies that the native register covers the same device and day.
 // Never derive kWh from sampled watts or use a counter position as identity.
+const microKeys = Object.keys(templates.micro).filter(k => typeof templates.micro[k] === 'number');
+const microIndex = counterLayout().find(([role]) => role === 'stream_micro')[1][0];
+
 function compareMicroDaylight(samples, native) {
+  if (!Array.isArray(samples) || samples.length !== 31) return { status:'incomplete', reason:'sample_count' };
+  return daylightWindow(samples,native);
+}
+
+// Consider the first window only. A missed or invalid row makes even a
+// partial window incomplete as soon as it is seen.
+function daylightWindow(samples, native) {
   const incomplete = reason => ({ status: 'incomplete', reason });
-  if (!Array.isArray(samples) || samples.length !== 31) return incomplete('sample_count');
   const first = samples[0], last = samples[30];
-  const keys = Object.keys(templates.micro).filter(k => typeof templates.micro[k] === 'number');
+  const keys = microKeys;
   let prev;
   for (const [i, row] of samples.entries()) {
     const m = row?.coverage?.micro;
@@ -411,6 +463,7 @@ function compareMicroDaylight(samples, native) {
         Math.abs(row.at - first.at - i * 60000) > 10000 || (prev && Math.abs(row.at - prev.at - 60000) > 10000)) {
       return incomplete('timing');
     }
+    if (row.readFailed === true) return incomplete('read_failed');
     if (row.definitionsMatch !== true || row.microAvailable !== true || m.readOnly ||
         !['generating', 'partial', 'reported_zero'].includes(row.coverage.generation)) {
       return incomplete('inverter_unverified');
@@ -418,11 +471,14 @@ function compareMicroDaylight(samples, native) {
     if (!Number.isFinite(row.microKWh) || row.microKWh < 0 || !Number.isFinite(row.microKWh * 1000)) {
       return incomplete('missing_meter');
     }
+    if (row.counters !== undefined && (!Array.isArray(row.counters) || row.counters.length !== 8 ||
+        row.counters[microIndex] !== row.microKWh)) return incomplete('meter_mismatch');
     if (prev && row.microKWh < prev.microKWh) return incomplete('counter_decrease');
     if (prev && keys.some(k => m[k] < prev.coverage.micro[k])) return incomplete('diagnostic_reset');
     if (row.checkpointFailures !== 0 || m.checkpointFailures !== 0) return incomplete('checkpoint_failure');
     prev = row;
   }
+  if (!last) return {status:'observing', samples:samples.length};
   const a = first.coverage.micro, b = last.coverage.micro;
   const counts = Object.fromEntries(keys.map(k => [k, b[k] - a[k]]));
   const pendingWrite = m => m.projectionAttempts > m.projectionConfirmed + m.projectionUnconfirmed + m.projectionFailures;
@@ -481,12 +537,11 @@ function firstMicroDaylight(samples, native) {
       && coherent('micro', m) && coherent('micro', prior) && !m.readOnly && !prior.readOnly
       && ['generating','partial'].includes(sample.coverage.generation)
       && Number.isFinite(sample.solarW?.[0]) && sample.solarW[0] >= 1
-      && m.subWattReports >= prior.subWattReports
+      && !sample.readFailed && !previous.readFailed && microKeys.every(k => m[k] >= prior[k])
       && m.positiveReports - prior.positiveReports > m.subWattReports - prior.subWattReports;
     if (eligible) {
       const window = samples.slice(i, i + 31);
-      const result = window.length < 31 ? {status:'observing', samples:window.length}
-        : compareMicroDaylight(window, native);
+      const result = daylightWindow(window, native);
       return { ...result, startSlot:sample.slot };
     }
     previous = sample;

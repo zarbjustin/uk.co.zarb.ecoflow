@@ -148,9 +148,10 @@ export class DualCtGridEnergyDeviceAdapter {
       // Withdraw the outgoing watts and Flow observation immediately. Avoid
       // an offline/online pair only for a ready, qualified same-meter swap.
       // A delayed tick can also cross the outgoing deadline while a newer
-      // labelled reading from the very same host already covers the boundary.
-      const renewal = previous.relayQualified && previous.host !== null && view.host === previous.host
-        && view.relayQualified && previous.receivedAt !== null && view.powerReceivedAt !== null
+      // direct receipt or same-host labelled relay already covers the boundary.
+      const renewal = view.host === previous.host
+        && (view.host === null ? this.session.canRenewDirectPower() : previous.relayQualified && view.relayQualified)
+        && previous.receivedAt !== null && view.powerReceivedAt !== null
         && view.powerReceivedAt > previous.receivedAt;
       const swap = newRefresh && !this.refreshPending && view.projectionNow >= previous.at
         && view.powerReceivedAt !== null && view.powerReceivedAt <= previous.until
@@ -291,6 +292,9 @@ export class DualCtGridEnergyDeviceAdapter {
     if (!this.current(generation)) return this.refresh();
     // Session owns/copies bounded bytes synchronously and enforces its eight-packet limit.
     const applied = this.session.observe(payload, topic, receivedAt, measuredAt);
+    // Queue overload revokes the writer synchronously. Do not wait for
+    // its blocked readback and authority release to retire published watts.
+    if (this.session.directSuspended()) this.checkPublishedPower(generation);
     return applied.then(() => this.refresh());
   }
 
@@ -524,7 +528,7 @@ export class DualCtGridEnergyDeviceAdapter {
   /** Support reads only the published receipt. Rechecking session authority here can retire a session. */
   hasFreshDirectProjection(now = Date.now()): boolean {
     const published = this.publishedPower;
-    return this.current(this.generation) && this.status === 'recent' && !this.clearPending && !this.powerClear
+    return !this.session.directSuspended() && this.current(this.generation) && this.status === 'recent' && !this.clearPending && !this.powerClear
       && published !== null && published.host === null && now >= published.at && now < published.until;
   }
 

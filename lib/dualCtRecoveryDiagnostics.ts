@@ -1,3 +1,4 @@
+import { checkedTiming, RecoveryTiming } from './recoveryTiming';
 import { meterCondition } from './streamReliability';
 import { LINKED_POWER_STATUSES } from './dualCtLinkedEs21';
 import { appMqttDiagnosticsSnapshot } from './appMqttDiagnostics';
@@ -42,6 +43,27 @@ const emptyCoverage = () => ({
   otherStarts: 0,
 });
 
+// Recovery spans include the inactive adapter and its scheduled retry.
+// They can overlap a tile gap. Never sum the two as measured downtime.
+function reconnectCounts() {
+  return {
+    started: 0, repeated: 0, direct: 0, relay: 0, interrupted: 0, elapsedMs: 0, longestMs: 0,
+  };
+}
+
+function reconnectSnapshot(raw: any) {
+  if (!raw || typeof raw.pending !== 'boolean') return undefined;
+  const view = reconnectCounts();
+  for (const key of Object.keys(view) as (keyof typeof view)[]) {
+    const value = raw[key];
+    if (!Number.isSafeInteger(value) || value < 0) return undefined;
+    view[key] = value;
+  }
+  if (view.started !== view.direct + view.relay + view.interrupted + Number(raw.pending)
+    || view.longestMs > view.elapsedMs || (!view.direct && !view.relay && view.elapsedMs)) return undefined;
+  return { ...view, pending: raw.pending as boolean };
+}
+
 function powerCoverageSnapshot(raw: any) {
   if (!raw) return undefined;
   const view = emptyCoverage();
@@ -72,6 +94,37 @@ export class DualCtSinglePhaseFeed {
   private gap?: { at: number; reason: string };
 
   private readonly ticks = emptyCoverage();
+  private readonly reconnects = reconnectCounts();
+  private retryAt?: number;
+  private retryClock = 0;
+
+  private reviewClock(at: number) {
+    if (!Number.isSafeInteger(at) || at < Math.max(this.retryClock, this.lastTick)) {
+      this.retryClock = 0;
+      if (this.retryAt !== undefined) this.reconnects.interrupted++;
+      this.retryAt = undefined;
+    }
+  }
+
+  reconnecting(at: number) {
+    this.reviewClock(at);
+    // Startup and initial acquisition are not losses of an established connection.
+    if ((!this.ticks.direct && !this.ticks.relay) || !Number.isSafeInteger(at)
+      || at < this.lastTick || at < this.retryClock) return;
+    this.retryClock = at;
+    if (this.retryAt !== undefined) this.reconnects.repeated++;
+    else {
+      this.retryAt = at;
+      this.reconnects.started++;
+    }
+    this.loseContinuity();
+  }
+
+  reconnectSnapshot() {
+    return { ...this.reconnects, pending: this.retryAt !== undefined };
+  }
+
+  private readonly durations = new RecoveryTiming();
   private lastTick = 0;
   private healthy?: boolean;
   private interruptionAt?: number;
@@ -109,6 +162,7 @@ export class DualCtSinglePhaseFeed {
   // cannot extend a gap or turn an observation count into a duration.
   observeTile(at: number, available: unknown, numeric: unknown, published?: { source: string; matchesTile: boolean },
     waitingReason?: string) {
+    this.reviewClock(at);
     if (!Number.isSafeInteger(at) || at <= 0) {
       this.ticks.clockBreaks++;
       this.completed = undefined;
@@ -138,6 +192,13 @@ export class DualCtSinglePhaseFeed {
       return;
     }
     const ok = kind === 'direct' || kind === 'relay';
+    if (ok && this.retryAt !== undefined && at > this.retryClock) {
+      const elapsed = at - this.retryAt;
+      this.reconnects.elapsedMs += elapsed;
+      this.reconnects.longestMs = Math.max(this.reconnects.longestMs, elapsed);
+      this.reconnects[kind === 'direct' ? 'direct' : 'relay']++;
+      this.retryAt = undefined;
+    }
     if (this.healthy === true && !ok) {
       // The last reason can change several times within one interruption.
       // Count the first observable condition only, without retaining input text.
@@ -158,11 +219,16 @@ export class DualCtSinglePhaseFeed {
       };
       this.interruptionAt = undefined;
       this.ticks.recoveries++;
+      this.durations.record(elapsed);
       this.ticks[kind === 'direct' ? 'recoveredDirect' : 'recoveredRelay']++;
       this.ticks.observedRecoveryMs += elapsed;
       this.ticks.longestRecoveryMs = Math.max(this.ticks.longestRecoveryMs, elapsed);
     }
     this.healthy = ok;
+  }
+
+  recoveryTiming() {
+    return this.durations.snapshot();
   }
 
   powerCoverage() {
@@ -254,6 +320,8 @@ export function dualCtEnergyRecoverySnapshot(input: any) {
     if (!input || !['single_phase', 'three_phase_community'].includes(input.mode)) return null;
     const publication = publicationSnapshot(input.publication);
     const powerCoverage = powerCoverageSnapshot(input.powerCoverage);
+    const reconnect = input.mode === 'single_phase' ? reconnectSnapshot(input.reconnect) : undefined;
+    const duration = input.mode === 'single_phase' ? checkedTiming(input.recoveryTiming) : undefined;
     const origin = input.active === true ? input.linkedPowerStatus : null;
     const condition = meterCondition(input.availability, input.numericPower, origin);
     // Older snapshots did not carry a publication. New reports must agree on
@@ -269,6 +337,9 @@ export function dualCtEnergyRecoverySnapshot(input: any) {
         ...(input.linkedRelay ? { linkedRelay: linkedRelaySnapshot(input.linkedRelay) } : {}),
         ...(publication ? { publication } : {}),
         ...(powerCoverage ? { powerCoverage } : {}),
+        ...(reconnect ? { reconnect } : {}),
+        ...(powerCoverage && duration && duration.total === powerCoverage.recoveries
+          && (duration.maximum ?? 0) === powerCoverage.longestRecoveryMs ? { recoveryTiming: duration } : {}),
         ...(typeof input.availability === 'boolean' && typeof input.numericPower === 'boolean' ? {
           availability: input.availability,
           numericPower: input.numericPower,

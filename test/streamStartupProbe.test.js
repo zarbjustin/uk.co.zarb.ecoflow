@@ -436,3 +436,41 @@ test('adjacent transport failures stay in a single interruption, without becomin
   assert.equal(q.lastReturnMs,6000);
   assert.equal(q.lastDeclaredGap,undefined);
 });
+
+test('empty-map polls belong to one episode until all eight return, with failed observations flagged', () => {
+  const before = comparisonFixture();
+  const { initial, read } = createStartupProbe(before);
+  const offline = comparisonFixture();
+  gap(offline);
+  offline.sibling.capabilitiesObj = {};
+  const waiting = comparisonFixture();
+  waiting.privateA.available = false;
+  const polls = [read(offline, 1000), read(offline, 2000), read(null, 3000), read(waiting, 4000),
+    read(null, 5000), read(before, 8000)];
+  const result = startup(initial, polls);
+  assert.equal(result.declaredGapEpisodes, 1);
+  assert.equal(result.lastDeclaredGap.emptyPolls, 2);
+  assert.equal(result.lastDeclaredGap.appOnlyPolls, 2);
+  assert.equal(result.lastDeclaredGap.failedBeforeValues, 1);
+  assert.equal(result.lastDeclaredGap.failedBeforeReady, 2);
+  assert.equal(result.lastDeclaredGap.waitAfterValuesMs, 4000);
+  assert.equal(result.status, 'returned-with-gap');
+  const second = startup(initial, [...polls, read(offline, 9000)]);
+  assert.equal(second.declaredGapEpisodes, 2);
+  assert.equal(second.lastDeclaredGap.emptyPolls, 1);
+  assert.equal(second.status, 'missing');
+});
+
+test('numeric return per device is distinct from readiness, and later short gaps cannot hide earlier ones',()=>{
+  const before=comparisonFixture();
+  const {initial,read}=createStartupProbe(before);
+  const offline=comparisonFixture();gap(offline);
+  const partial=read(before,3000);partial.counters[5]=null;
+  const r=startup(initial,[read(offline,1000),partial,read(before,7000),read(offline,8000),read(before,10000)]);
+  assert.equal(r.longestDeclaredReturnMs,6000);
+  assert.equal(r.lastDeclaredGap.allValuesMs,2000);
+  const first=startup(initial,[read(offline,1000),partial,read(before,7000)]);
+  assert.equal(first.lastNumericReturnMs.stream_micro,6000);
+  assert.equal(first.lastNumericReturnMs.smartmeter,2000);
+  assert.equal(first.drops,0);
+});

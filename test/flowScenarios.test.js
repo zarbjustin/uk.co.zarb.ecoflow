@@ -322,3 +322,21 @@ test('only a matching pending rule can be revoked by failure to read its inputs 
   failed=false;
   assert(!watch.accepts(id,args,state),'no retry against a later successful read');
 });
+
+test('relay cannot certify fresh CT1 and a suspended interval cannot emit a false solar recovery',()=>{
+  for(const [id,key] of [['meter_reading_health','direct'],['solar_reporting_health','solar']]){
+    for(const change of ['lost','recovered']){
+      const edge=new Edge();
+      const read=(ms,present)=>edge.observe(id,{change,seconds:20},
+        {source:'linked',[key]:present?s(0,T+ms):undefined},T+ms);
+      assert.equal(read(0,true),undefined);
+      assert.equal(read(5000,false),undefined);
+      assert.equal(read(15000,false),undefined);
+      assert.equal(read(25000,false),change==='lost'?'lost':undefined);
+      assert.equal(read(26000,true),change==='recovered'?'recovered':undefined);
+      assert.equal(read(30000,false),undefined);
+      assert.equal(read(60000,false),undefined);
+      assert.equal(read(61000,true),undefined);
+    }
+  }
+});

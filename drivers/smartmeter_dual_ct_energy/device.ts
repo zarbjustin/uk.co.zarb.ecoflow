@@ -626,7 +626,11 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
             const anchorRevision = ++this.gridNotificationAnchorRevision;
             this.gridNotificationAnchorPending = true;
             this.tickGridNotifications(null, Date.now());
-            session.resetAnchor().then(() => {
+            const barrier = session.resetAnchor();
+            // A slow checkpoint must not leave the old connection visible.
+            // Refresh again when the ordered barrier has drained.
+            adapter.refresh().catch(() => this.recover(generation, dependencies.enabled).catch(() => {}));
+            barrier.then(() => {
               if (generation !== this.generation || this.adapter !== adapter) return undefined;
               if (anchorRevision === this.gridNotificationAnchorRevision) this.gridNotificationAnchorPending = false;
               return adapter.refresh();
@@ -727,6 +731,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
   private async recover(generation: number, enabled: () => boolean): Promise<void> {
     if (generation !== this.generation) return;
     if (this.getStoreValue('dualCtEnergyMode') === 'three_phase_community') this.communityFeedback.record('recovery');
+    else this.singlePhaseFeed.reconnecting(Date.now());
     const clearing = this.stop(); const stoppedGeneration = this.generation;
     await clearing;
     if (stoppedGeneration !== this.generation || !enabled() || this.getStoreValue('dualCtEnergyConsent') !== 1) return;
@@ -837,6 +842,8 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         ...this.tileEvidence(),
         feed: this.singlePhaseFeed.snapshot(),
         powerCoverage: this.singlePhaseFeed.powerCoverage(),
+        recoveryTiming: this.singlePhaseFeed.recoveryTiming(),
+        reconnect: this.singlePhaseFeed.reconnectSnapshot(),
         lastPowerGap: this.singlePhaseFeed.lastPowerGap(),
         linkedPowerStatus: this.linkedPowerStatus(),
         linkedRelay: this.linkedRelayDiagnostics(),

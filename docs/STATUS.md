@@ -1,5 +1,27 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 31 December 2026 · 2.20.5 dependency review
+
+Reviewed 2.20.5 with a compatible development matcher, updated YAML and WebSocket dependencies and a regression check for the lint dependency tree. Both audits, local tests and package verification passed. The full release gate remains open.
+
+## 30 December 2026 — Sprints 199–210 · 2.20.5 local reliability candidate
+
+2.20.5 is a separate, uncommitted candidate. Runtime fingerprint `e61286253edd466ca20d117d000936d9820d068f6899a54ca155f0e7d2f0318b`. All 2,960 tests passed. Lint passed with five existing warnings. Release consistency, verified Homey validation, packaged notices and Modbus checks, and production audit passed. The development minimatch advisory and full acceptance remain open.
+
+The 48-hour simulation accounted for 17,280 attempts including 144 injected timeouts. Delayed local recovery events are invalidated across monitor changes. A pending loss cannot mask recovery. Counter growth across inconsistent microinverter evidence no longer qualifies. The offline re-entry guard excluded duplicates in a simulated process exit. No new hardware study or scheduler change. The previous 124-minute observation remains incomplete.
+
+## 30 December 2026 — Sprints 189–198 · 2.20.4 local reliability candidate
+
+2.20.4 is a separate, uncommitted local candidate. Runtime fingerprint \`fc4f04f0aa71be489d69fa8967e46e951823491d0547104da8b8a79258f3386f\`. The 125 recorded 2.20.3 observations include 82 timeouts in 620 attempts and nine recovered meter interruptions. The recording stopped before daylight. It cannot satisfy the 48-hour requirement. No restart or change to any installation, channel, hardware or study. All 2,942 automated tests and Homey verified validation passed. Development dependency audit and hardware acceptance remain open.
+
+[Review and verification](STREAM_2204_RELIABILITY.md).
+
+## 29 December 2026 — Sprints 181–188 · 2.20.3 ready for source review
+
+Based on 01b29166350cadd5bcf68aa517d8359050f2747c. Fingerprint 485e59d44eedaa36afa7356c93f753b9447e48fe5acc18170a8b8c8af62a77c5. The linked read timing, limited retry, display fallback, direct CT1 renewal, comparison continuity, startup lifecycle and offline soak studies are implemented in an isolated worktree. Node 22.23.4 passed all 2,922 tests. Lint had five existing warnings and no errors. The audit, release boundaries, Homey CLI 4.5.3 verified validation, notice and bundled Modbus checks passed. A synthetic 48-hour replay left the last unresolved gap open. The strict full-release gate remains blocked. There is no new commit, push, CI, installation, acceptance or store change.
+
+[Review and test evidence](STREAM_2203_RELIABILITY.md).
+
 ## 29 December 2026 — 2.20.2 counter recovery candidate
 
 The [startup review and observation plan](STREAM_2201_STARTUP_REVIEW.md) covers confirmed zero recovery and the new per-device soak analysis. The 2.20.1 app-wide visibility gap remains open. Keep startup, counter continuity, receipt freshness and physical accuracy separate. Use the existing devices and a fresh version-specific observation. Check deployment receipts independently of this source checkpoint.

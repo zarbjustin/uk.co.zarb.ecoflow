@@ -2,7 +2,8 @@
 // Pure projections only. No hardware access, network client, timer, persistent store or controls.
 const { comparePower, receiptDiagnostics, powerDirection } = require('../.homeybuild/lib/stream5000PairDiagnostics');
 const { meterCondition } = require('../.homeybuild/lib/streamReliability');
-const { startupReadiness } = require('./stream-startup-probe.cjs');
+const { startupReadiness, counterLayout } = require('./stream-startup-probe.cjs');
+const { fallbackStudy } = require('./stream-soak-continuity.cjs');
 const minute = 60000;
 const slots = 2881;
 const duration = (slots - 1) * minute;
@@ -43,6 +44,7 @@ function startup(baseline, polls) {
   if (!Array.isArray(polls) || !polls.length || polls.length > 10000) throw Error('startup');
   const audit = counterAudit(baseline);
   const evidence = {};
+  const roles = counterLayout();
   let gapAt, gap;
   const record = key => { evidence[key] = (evidence[key] || 0) + 1; };
   let last = 0, firstMissing = 0, lastReturnMs = null, returns = 0, failedReads = 0;
@@ -66,12 +68,17 @@ function startup(baseline, polls) {
           record('declaredEmptyMapGaps');
           // Only start a new episode after the values previously returned.
           if (!gap || gap.allValuesMs !== null) {
+            record('declaredGapEpisodes');
             gapAt = last;
-            gap = { allValuesMs: null, allAvailableMs: null, readyAtValueReturn: null,
+            gap = { emptyPolls: 0, appOnlyPolls: 0, failedBeforeValues: 0, failedBeforeReady: 0,
+              allValuesMs: null, allAvailableMs: null, readyAtValueReturn: null,
               readyMs: Object.fromEntries(Object.keys(startupReadiness(p)).map(k => [k, null])) };
             evidence.lastDeclaredGap = gap;
+            evidence.lastNumericReturnMs = Object.fromEntries(roles.map(([key]) => [key, null]));
           }
+          gap.emptyPolls++;
           if (p.scope?.sameApp === 'empty') {
+            if (p.scope.otherApps === 'populated') gap.appOnlyPolls++;
             if (p.scope.otherApps === 'populated') record('appScopedGaps');
             if (p.scope.otherApps === 'empty') record('allGroupGaps');
           }
@@ -81,21 +88,32 @@ function startup(baseline, polls) {
     // Return of numeric values and availability can be many polls apart.
     // Measure elapsed observation time only. Readiness of different devices
     // in separate responses never establishes simultaneous availability.
+    if (gap && gap.allAvailableMs === null && failed) {
+      gap.failedBeforeReady++;
+      if (gap.allValuesMs === null) gap.failedBeforeValues++;
+    }
     if (gap && gap.allAvailableMs === null && !failed) {
       const elapsed = last - gapAt;
+      for (const [role, indexes] of roles) {
+        if (indexes.every(i => counter(p.counters[i]))) evidence.lastNumericReturnMs[role] ??= elapsed;
+      }
       const ready = startupReadiness(p);
       for (const [role, ok] of Object.entries(ready)) {
         if (ok) gap.readyMs[role] ??= elapsed;
       }
       if (gap.allValuesMs === null && complete(p.counters)) {
         gap.allValuesMs = elapsed;
+        evidence.longestDeclaredReturnMs = Math.max(evidence.longestDeclaredReturnMs ?? 0, elapsed);
         gap.readyAtValueReturn = Object.values(ready).filter(Boolean).length;
         const keys = ['same','newer','older','unknown'];
         if (Array.isArray(p.updates) && p.updates.length === 8 && Array.from(p.updates).every(v => keys.includes(v))) {
           gap.updatesSinceBaseline = Object.fromEntries(keys.map(k => [k, p.updates.filter(v => k === v).length]));
         }
       }
-      if (Object.values(ready).every(Boolean)) gap.allAvailableMs = elapsed;
+      if (Object.values(ready).every(Boolean)) {
+        gap.allAvailableMs = elapsed;
+        gap.waitAfterValuesMs = elapsed - gap.allValuesMs;
+      }
     }
     if (!complete(p.counters)) {
       if (!firstMissing) firstMissing = last;
@@ -174,6 +192,7 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
     else index.set(row.slot,row);
   }
   const coverage = { observed:0, failedReads:0, duplicateSlots:0, missed:0, duplicates, scope:0, timing:0, drift:0 };
+  const episodes = fallbackStudy();
   const sources = { local:0, cloudOnly:0, neither:0, socMissing:0, jointLoss:0, nextMinuteReturns:0 };
   const meters = { unavailable:0, no_watts:0, direct:0, relay:0, unverified:0, unknown:0, transportInactive:0 };
   const pairs = { paired:0, rejected:0, repeated:0, lowOpposite:0, opposite:0, oneIdle:0, same:0,
@@ -189,6 +208,7 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
       else if (row) coverage.timing++;
       else coverage.duplicateSlots++;
       audit.interrupt();
+      episodes.breakRun();
       low=0;
       fallback=false;
       continue;
@@ -199,6 +219,7 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
       if (row.counters != null) throw Error('inconsistent read');
       coverage.failedReads++;
       audit.observe(null, true);
+      episodes.breakRun();
       low=0;
       fallback=false;
       continue;
@@ -216,6 +237,7 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
     const cloud=same && row.cloudScope==='system' && row.reference==='homey-applied' ? row.cloud : undefined;
     const detail=receiptDiagnostics(local,cloud,row.now);
     const hasLocal=detail.localStatus==='ready', hasCloud=detail.cloudStatus==='ready';
+    episodes.observe(hasLocal,hasCloud,row.definitionsMatch===true && same);
     if (hasLocal) sources.local++;
     else if (hasCloud) sources.cloudOnly++;
     else sources.neither++;
@@ -223,8 +245,9 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
       sources.socMissing++;
       if (!hasLocal) sources.jointLoss++;
     }
-    if (fallback && hasLocal) sources.nextMinuteReturns++;
-    fallback=!hasLocal && hasCloud;
+    // A definition change invalidates both adjacent recovery comparisons.
+    if (fallback && hasLocal && row.definitionsMatch === true) sources.nextMinuteReturns++;
+    fallback=row.definitionsMatch === true && !hasLocal && hasCloud;
     const pair=comparePower(local,cloud,row.now);
     // Count optional review windows only. Never synthesise observations or start a timer.
     const anomaly = !hasLocal || !hasCloud || row.socFresh!==true || !complete(row.counters)
@@ -261,11 +284,14 @@ function analyseRun({version, epoch, start, baseline, rows, terminal}) {
   const preserved=terminal?.version===version && terminal.epoch===epoch && clock(terminal.at)
     && terminal.at>=last && terminal.at>=start+duration && terminal.at<start+duration+minute
     && ['identities','settings','history','flows','energyRoles'].every(k=>terminal[k]===true);
+  const recovery=episodes.report();
   const completeRun=fullCoverage && preserved && !coverage.drift && !audit.counts.drops
     && !audit.counts.missing && !sources.neither && !sources.socMissing
     && !meters.unavailable && !meters.no_watts && !meters.unknown && !meters.unverified
-    && !pairs.repeated && pairs.paired>0 && sources.cloudOnly===sources.nextMinuteReturns;
-  return {coverage,fullCoverage,preserved,sources,pairs,reasons,meters,proposedWindows,counters:audit.counts,
+    && !pairs.repeated && pairs.paired>0 && sources.cloudOnly===recovery.samples
+    // Keep the existing one-minute target separate from eventual recovery.
+    && recovery.episodes===recovery.recovered && recovery.episodes===sources.nextMinuteReturns && !recovery.extended;
+  return {coverage,fullCoverage,preserved,sources,fallback:recovery,pairs,reasons,meters,proposedWindows,counters:audit.counts,
     reviewPower:pairs.difference500>0 || pairs.opposite>0 || pairs.lowOpposite>0,
     monitoring:completeRun?'review-required':'incomplete',physicalControls:false,decision:'hold'};
 }

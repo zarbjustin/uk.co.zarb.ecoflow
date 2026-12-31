@@ -898,3 +898,114 @@ test('a same-host relay renewal cannot leave stale power available during a bloc
   assert.equal(h.caps.get('measure_power'), null);
   assert.equal(h.caps.get('dual_ct_linked_grid_power'), null);
 });
+
+test('a delayed Homey refresh uses a contiguous direct CT1 replacement without an outage', async t => {
+  for (const receipt of [5999, 6000, 6001]) {
+    const { h } = handoverHarness(t);
+    await h.adapter.start();
+    await h.sample(1000, 100);
+    h.events.length = 0;
+    h.now(receipt);
+    await h.session.observe(payload(0), topic, receipt);
+    const checkpoint = structuredClone(h.saved());
+    h.now(6100);
+    await h.adapter.refresh(true);
+    assert.equal(h.events.some(e => e[0] === 'unavailable'), receipt > 6000);
+    assert.equal(h.caps.get('measure_power'), 0);
+    assert.equal(h.adapter.currentPower(), 0);
+    assert.deepEqual(h.saved(), checkpoint);
+  }
+});
+
+test('blocked direct renewal clears outgoing watts and Flow freshness and fails closed after one tick', async t => {
+  const { h, relay } = handoverHarness(t);
+  relay.receivedAt = 50000;
+  await h.adapter.start();
+  await h.sample(1000, 100);
+  const entered = deferred(), release = deferred(), write = h.port.setCapabilityValue;
+  h.port.setCapabilityValue = async (id, value) => {
+    if (id === 'measure_power' && value === 150) { entered.resolve(); await release.promise; }
+    return write(id, value);
+  };
+  h.now(5900);
+  await h.session.observe(payload(150), topic, 5900);
+  h.now(6050);
+  const pending = h.adapter.refresh(true);
+  try {
+    await entered.promise;
+    assert.equal(h.caps.get('measure_power'), null);
+    assert.equal(h.adapter.currentPowerObservation(6050), null);
+    h.now(7050);
+    h.adapter.refresh(true);
+    await new Promise(setImmediate);
+    assert.equal(h.available(), false);
+    h.now(10900);
+  } finally {
+    release.resolve();
+    await pending;
+  }
+  assert.equal(h.available(), false);
+  assert.equal(h.caps.get('measure_power'), null);
+  assert.equal(h.adapter.currentPowerObservation(10900), null);
+});
+
+test('a contract without single-phase qualification retains the original expiry behaviour', async t => {
+  const h = harness(false, 5000, () => null);
+  t.after(() => h.adapter.close());
+  await h.adapter.start();
+  await h.sample(1000, 100);
+  h.events.length = 0;
+  h.now(5900);
+  await h.session.observe(payload(0), topic, 5900);
+  h.now(6100);
+  await h.adapter.refresh(true);
+  assert.ok(h.events.some(e => e[0] === 'unavailable'));
+  assert.equal(h.adapter.currentPower(), 0);
+});
+
+test('queue overflow withdraws live watts before a stalled checkpoint releases authority', async () => {
+  const h=harness(false,5000);
+  await h.adapter.start(); await h.sample(1000,1200);
+  assert.equal(h.adapter.currentPower(),1200);
+  const hold=deferred(),entered=deferred();
+  const store=h.session.options.storage;
+  const write=store.write;
+  store.write=async v=>{entered.resolve();await hold.promise; return write(v);};
+  const first=h.sample(2000,1200); await entered.promise;
+  const burst=Array.from({length:8},(_,i)=>h.sample(2001+i,1200));
+  try {
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(h.adapter.hasFreshDirectProjection(2010),false);
+    assert.throws(()=>h.adapter.currentPower());
+    assert.equal(h.caps.get('measure_power'),null);
+    assert.equal(h.available(),false);
+  } finally {
+    hold.resolve();await Promise.all([first,...burst]);
+  }
+});
+
+test('a connection reset with a blocked checkpoint hands off to the labelled relay, never to direct Flows or kWh',async t=>{
+  const {h,relay}=handoverHarness(t);
+  Object.assign(relay,{receivedAt:2100,until:7100});
+  await h.adapter.start();await h.sample(1000,3600);
+  const entered=deferred(),hold=deferred();
+  const store=h.session.options.storage,write=store.write;
+  store.write=async v=>{entered.resolve();await hold.promise;return write.call(store,v);};
+  const pending=h.sample(2000,3600);await entered.promise;
+  h.now(2200);
+  const barrier=h.session.resetAnchor();
+  try{
+    await h.adapter.refresh();
+    assert.equal(h.caps.get('measure_power'),-200);
+    assert.equal(h.adapter.currentPowerObservation(2200),null);
+    assert.throws(()=>h.adapter.currentPower());
+    assert.equal(h.adapter.hasFreshDirectProjection(2200),false);
+  }finally{
+    hold.resolve();await Promise.all([pending,barrier]);store.write=write;
+  }
+  const saved=structuredClone(h.saved());
+  assert.equal(saved.importedWh,1);
+  await h.sample(5000,0);
+  assert.deepEqual(h.saved(),saved);
+  assert.equal(h.adapter.currentPower(),0);
+});

@@ -6,7 +6,7 @@ import { getApp } from './appApi';
 import { withLocalBattery } from './stream5000LocalRepair';
 import { linkedComparison, selectedSolar } from './stream5000Comparison';
 import {
-  GroupCheck, LocalPollPlan, readControlState, readDeadline, readLocalHealth, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
+  GroupCheck, LocalPollPlan, readControlState, groupReadDeadline, readLocalHealth, readLocalCounters, readLocalLimits, readLocalMonitor, readPowerSnapshot,
 } from './stream5000LocalComparison';
 import {
   freshMain, LocalMonitor, LocalPin, localPin, monitoringView,
@@ -22,10 +22,11 @@ type Battery = { getData(): { sn: string } };
 type Owner = Pick<Homey.Device, 'homey' | 'getSetting' | 'getStoreValue' | 'setStoreValue'> & Battery
   & { getComparisonReadings(): Report; localComparisonTotals?(): Totals | undefined };
 
-function cloud(device: Owner) {
+function cloud(device: Owner, failed?: () => void) {
   try {
     return getApp(device.homey)?.latestStream5000Report?.(device.getData().sn);
   } catch {
+    failed?.();
     return undefined;
   }
 }
@@ -72,7 +73,7 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
   // timeout callback. Check the original group deadline between all legs.
   const limitMs = linkedDeadlineMs;
   let stage: PollStage = main === device ? 'main' : 'opening';
-  const expired = readDeadline(limitMs);
+  const expired = groupReadDeadline(abort.signal, limitMs, timing);
   const finishStage = timing?.begin(stage);
   const checkDeadline = () => {
     if (expired()) cancel();
@@ -104,9 +105,10 @@ async function readGroup<T extends { groupKey: string }>(homey: Owner['homey'], 
     // A rejected read can settle after the deadline but before the timer.
     // Never mask an identity, binding or protocol error as a transient timeout.
     const reason = error instanceof Error ? error.message : '';
+    const deadline = expired();
     const timeoutReached = !signal.aborted && (reason === 'timeout'
-      || (reason === 'unavailable' && (abort.signal.aborted || expired())));
-    finishStage?.(undefined, timeoutReached);
+      || (reason === 'unavailable' && (abort.signal.aborted || deadline)));
+    finishStage?.(undefined, timeoutReached, timeoutReached && deadline);
     if (timeoutReached) throw new PollTimeout(stage);
     throw error;
   } finally {
@@ -135,6 +137,11 @@ export class LocalSession {
   private readonly packChecks = new PackChecks();
   private timing?: LinkedPollTiming;
 
+  recoverySnapshot() {
+    const fields = this.monitor?.recoverySnapshot();
+    return fields && this.timing ? { ...fields, ...this.timing.recovery() } : undefined;
+  }
+
   timingSnapshot() {
     return this.monitor?.healthSnapshot() && this.timing?.snapshot();
   }
@@ -143,10 +150,23 @@ export class LocalSession {
     this.timing?.recordFallback(() => {
       if (!this.monitor || this.device.getSetting(settingKey) !== true) return undefined;
       let app: Report = {};
+      let incomplete = false;
       try {
         app = this.device.getComparisonReadings();
-      } catch { /* The display may still have a valid cloud observation. */ }
-      return this.monitor.fallbackPowerSource(app, cloud(this.device)?.fields, routeAt);
+      } catch {
+        incomplete = true;
+      }
+      const remote = cloud(this.device, () => {
+        incomplete = true;
+      });
+      const evidence = this.monitor.fallbackEvidence(app, remote?.fields, routeAt);
+      if (!incomplete || !evidence) return evidence;
+      // One valid source is still useful. A failed lookup cannot prove
+      // the other field was missing from both sources.
+      return {
+        power: evidence.power === 'none' ? 'unknown' : evidence.power,
+        soc: evidence.soc === 'none' ? 'unknown' : evidence.soc,
+      };
     });
   }
 
@@ -573,7 +593,8 @@ export class LocalSession {
     const solar = generation(this.device);
     const pv = solar && { systemPvW: { value: solar.watts, receivedAt: solar.receivedAt } };
     const afterRoute = (fields?: Report) => {
-      if (!fields || !routeAt) return fields;
+      if (!Number.isSafeInteger(routeAt) || routeAt < 0) return undefined;
+      if (!fields || routeAt === 0) return fields;
       // A main change invalidates the old route for every fallback, even
       // when an individually fresh reading would appear only after expiry.
       return Object.fromEntries(Object.entries(fields).filter(([, point]) => point && point.receivedAt > routeAt));

@@ -43,6 +43,12 @@ export class DualCtGridEnergySession {
   private lastNow: number | null = null;
   private status = 'not_started';
   private pendingPackets = 0;
+  private anchorReset?: Promise<void>;
+
+  // No I/O and no authority changes on a support read.
+  directSuspended(): boolean {
+    return !this.enabled || !!this.anchorReset;
+  }
 
   constructor(options: Options) {
     this.options = { ...options, scope: { ...options.scope }, identity: { ...options.identity } };
@@ -112,12 +118,20 @@ export class DualCtGridEnergySession {
 
   /** Keep the writer/checkpoint, but never bridge a delivery discontinuity. */
   resetAnchor(): Promise<void> {
+    if (!this.enabled) return Promise.resolve();
+    // Consecutive resets are one barrier. If a packet was admitted in
+    // between it needs its own boundary. Keep earlier commits ordered, but
+    // no pre-gap watts may escape while waiting for storage.
+    if (this.anchorReset && this.chain === this.anchorReset) return this.anchorReset;
     const { generation } = this;
-    return this.enqueue(async () => {
-      if (generation !== this.generation) return;
+    const reset = this.enqueue(async () => {
+      if (this.anchorReset === reset) this.anchorReset = undefined;
+      if (generation !== this.generation || !this.enabled) return;
       this.baseline = null; this.lastNow = null;
       this.status = 'waiting_for_anchor';
     });
+    this.anchorReset = reset;
+    return reset;
   }
 
   /** No automatic startup. Must be called explicitly by a future adoption workflow. Restores totals, never a baseline. */
@@ -282,7 +296,7 @@ export class DualCtGridEnergySession {
 
   // Pure projection of the last committed CT1 receipt. Never run view(), qualify or storage from research.
   counterReference(receivedAt: number) {
-    if (!this.enabled || !this.contract || this.options.relayOnly || !this.checkpoint
+    if (this.directSuspended() || !this.contract || this.options.relayOnly || !this.checkpoint
       || this.baseline?.receivedAt !== receivedAt || this.contract.timing !== 'verified_live_receipt_estimate') return null;
     return {
       scope: this.comparisonScope,
@@ -293,6 +307,11 @@ export class DualCtGridEnergySession {
       importedWh: this.checkpoint.importedWh,
       exportedWh: this.checkpoint.exportedWh,
     };
+  }
+
+  canRenewDirectPower(): boolean {
+    return this.enabled && !this.options.relayOnly && this.contract?.singlePhaseOnly === true
+      && this.contract.timing === 'verified_live_receipt_estimate';
   }
 
   acceptsRelayedPowerFrom(meter: string | undefined): boolean {
@@ -306,7 +325,7 @@ export class DualCtGridEnergySession {
     if (this.enabled && (!Number.isFinite(now) || now <= 0 || (this.lastNow !== null && now < this.lastNow))) {
       this.deactivate('clock_reset');
     }
-    const previous = this.baseline;
+    const previous = this.anchorReset ? null : this.baseline;
     let fresh = this.enabled && this.checkpoint !== null && previous !== null && Number.isFinite(now)
       && (this.lastNow === null || now >= this.lastNow) && dualCtFreshAge(now - previous.receivedAt)
       && now - previous.receivedAt < (this.contract?.freshnessMs ?? 90000);

@@ -1030,3 +1030,19 @@ test('Sprint 163 offline profiles retain the grouped read budget and distinguish
     }
   }
 });
+
+test('poll profiling counts segmented, grouped and exception replies once without additional wire operations',async t=>{
+  const {LinkedPollTiming}=require('../.homeybuild/lib/linkedPollTiming');
+  const timing=new LinkedPollTiming(),signal=new AbortController().signal;
+  let at=100000;t.mock.method(Date,'now',()=>at);
+  reader.groupReadDeadline(signal,8000,timing);
+  const f=fixture({blockError:2,change(offset){if(offset===0x20e)at+=1200;}});
+  await f.live(signal,false,{individual:false});
+  assert.equal(f.requests.length,10);
+  const w=timing.recovery().wire;
+  assert.equal(w.connect.count,1);assert.equal(w.identity.count,1);
+  assert.equal(w.grouped.count,1);assert.equal(w.grouped.exceptions,1);
+  assert.equal(w.individual.count,4);assert.equal(w.individual.slow,1);
+  assert.equal(w.verify.count,2);assert.equal(w.recheck.count,2);
+  assert.doesNotMatch(JSON.stringify(w),/SYNTHETIC|192\.168|groupKey/);
+});

@@ -12,20 +12,21 @@ const { capture, coverageReport, compareMicroDaylight } = require('../scripts/st
 const start = 100000;
 const at = (slot, coverage) => ({ at: start + slot * 60000, coverage });
 const direct = { source: 'direct', receiptAgeMs: 47, matchesTile: true };
-function fixture() {
+function fixture(timing) {
   const pair = new PairStudy();
   const health = new BatteryHealth();
   const feed = new DualCtSinglePhaseFeed();
   const micro = new MicroGenerationCoverage();
   const devices = {
-    stream_5000_system: [{ getBatteryReliability: () => ({ ...health.snapshot(), ...pair.snapshot(), deliverySession: 0, monitorSession: 0 }) }],
+    stream_5000_system: [{ getLocalRecovery: () => timing && ({ ...timing.recovery(), ...health.recovery(), private: 'PRIVATE' }),
+      getBatteryReliability: () => ({ ...health.snapshot(), ...pair.snapshot(), deliverySession: 0, monitorSession: 0 }) }],
     stream_micro: [{
       getData: () => ({ sn: 'PRIVATE_MICRO' }), generationStatus: () => 'partial',
       getMicroCoverage: () => micro.snapshot(false, 0),
     }],
     smartmeter_dual_ct_energy: [{ getDualCtEnergyDiagnostics: () => ({
       mode: 'single_phase', active: true, availability: true, numericPower: true,
-      publication: direct, linkedPowerStatus: 'direct_ct1_active', powerCoverage: feed.powerCoverage(),
+      publication: direct, linkedPowerStatus: 'direct_ct1_active', powerCoverage: feed.powerCoverage(), recoveryTiming: feed.recoveryTiming(),
       feed: feed.snapshot(start + 5000), lastPowerGap: feed.lastPowerGap(start + 5000),
       linkedRelay: { monitor: { cache: 'same_meter', cacheAgeSec: 2 } },
     }) }],
@@ -464,6 +465,7 @@ function wakeRows() {
   const rows=daylightFixture().rows.slice(0,7);
   for (const [i,row] of rows.entries()) {
     const m=row.coverage.micro;
+    row.slot=i; // This window is replayed as a standalone soak starting at slot zero.
     // Two confirmed 0.4 Wh intervals at 24 W. Only the second changes
     // a meter rounded to the nearest whole Wh.
     const intervals=Math.max(0,i-4);
@@ -806,4 +808,304 @@ test('counter health keeps a drop visible with a missing sibling, and cannot joi
   assert.equal(ct.restored,1);
   assert.throws(() => coverageReport(start,[good,{...after,version:'different'}]), /version/);
   assert.throws(() => coverageReport(start,[good,{...after,readFailed:true}]), /inconsistent read/);
+});
+
+function recoverySeries() {
+  const { LinkedPollTiming } = require('../.homeybuild/lib/linkedPollTiming');
+  const timing = new LinkedPollTiming();
+  const { health, sample } = fixture(timing);
+  const row = slot => ({ ...sample(slot), definitionsMatch: true, checkpointFailures: 0 });
+  let now = 10000;
+  function poll(timeout) {
+    timing.begin('main')(undefined, timeout, timeout);
+    if (timeout) timing.recordFallback(() => ({ power: 'cloud', soc: 'none' }));
+    health.update(now, !timeout, !timeout, timeout ? 'timeout' : undefined, 'main');
+    now += 10000;
+  }
+  poll(false);
+  poll(true);
+  poll(false);
+  const first = row(0); // A completed gap in the baseline must not count.
+  poll(true);
+  poll(true);
+  const second = row(1);
+  poll(true);
+  poll(false);
+  const third = row(2);
+  poll(false);
+  const fourth = row(3);
+  return [first, second, third, fourth];
+}
+
+test('support to soak uses adjacent histogram differences, excluding pre-soak history', () => {
+  const all = recoverySeries();
+  assert.doesNotMatch(JSON.stringify(all), /PRIVATE/);
+  const result = coverageReport(start, all).recovery;
+  assert.equal(result.observed, 3);
+  assert.equal(result.main.total, 5);
+  assert.equal(result.timeouts.main, 3);
+  assert.equal(result.powerFallback.cloud, 3);
+  assert.equal(result.socFallback.none, 3);
+  assert.deepEqual(result.power, { total: 1, p50UpperMs: 30000, p95UpperMs: 30000 });
+  assert.deepEqual(result.soc, result.power);
+  assert.deepEqual(result.clusters, { starts: 1, minutes: 2, longestMinutes: 2, repeatedInMinute: 1 });
+});
+
+test('supplement excludes both sides of failed reads, clock breaks, scope drift and malformed timing', () => {
+  for (const change of [
+    r => { r.definitionsMatch = false; }, r => { r.readFailed = true; }, r => { r.checkpointFailures = 1; },
+    r => { r.at += 11000; }, r => { r.coverage.recovery = null; },
+    r => { r.sameGroup=false; },
+    r => { r.coverage.recovery.main.bins[0] = -1; }, r => { r.coverage.battery.monitorSession++; },
+    r => { r.coverage.battery.clockBreaks++; }, r => { r.coverage.recovery.socFallback.none = 0; },
+    r => { r.coverage.recovery.power.maximum = 70000; },
+  ]) {
+    const all = recoverySeries();
+    change(all[1]);
+    const report = coverageReport(start, all).recovery;
+    assert.equal(report.excluded, 2);
+    assert.equal(report.observed, 1);
+    assert.equal(report.power.total, 0);
+    assert.equal(report.clusters.minutes, 0);
+  }
+  const [first, , third] = recoverySeries();
+  assert.equal(coverageReport(start, [first, third]).recovery.observed, 0);
+});
+
+test('Dual CT recovery time uses completed direct and relay gaps only, independently of battery telemetry', () => {
+  const { feed, sample, report } = fixture();
+  const row = slot => {
+    const value = sample(slot);
+    value.coverage.battery = null;
+    return { ...value, definitionsMatch: true, tileAgrees: true };
+  };
+  feed.observeTile(1000, true, true, direct);
+  const first = row(0);
+  feed.observeTile(2000, false, false);
+  feed.observeTile(3000, true, true, direct);
+  feed.observeTile(4000, true, false, { source: 'net_only', matchesTile: true });
+  feed.observeTile(5000, false, false);
+  feed.observeTile(6000, true, true, { source: 'relay', matchesTile: true });
+  const second = row(1);
+  assert.deepEqual(coverageReport(start, [first, second]).ctRecovery,
+    { observed: 1, total: 2, p50UpperMs: 1000, p95UpperMs: 2000 });
+  const status = report().dualCtEnergyRecovery[0];
+  assert.equal(dualCtEnergyRecoverySnapshot({ ...status, mode:'three_phase_community' }).recoveryTiming, undefined);
+  feed.observeTile(7000, false, false);
+  feed.observeTile(10000, true, true, direct);
+  assert.equal(coverageReport(start, [first, second, row(2)]).ctRecovery.observed, 1);
+  second.coverage.ctRecovery.bins[0] = -1;
+  assert.deepEqual(coverageReport(start, [first, second]).ctRecovery, { observed: 0 });
+});
+
+test('an incomplete first daylight window detects failed rows and meter mismatches immediately',()=>{
+  const {firstMicroDaylight}=require('../scripts/stream-reliability-soak.cjs');
+  for(const [reason,modify] of [
+    ['read_failed',r=>{r.readFailed=true;}],
+    ['meter_mismatch',r=>{r.counters=Array(8).fill(0);}],
+    ['timing',r=>{r.slot++;}],
+    ['checkpoint_failure',r=>{r.checkpointFailures=1;}],
+  ]){
+    const {rows,native}=daylightFixture();
+    rows[1].solarW=[20];
+    modify(rows[6]);
+    assert.equal(firstMicroDaylight(rows.slice(0,10)).reason,reason);
+    assert.equal(compareMicroDaylight(rows,native).reason,reason);
+  }
+});
+test('an inverter reset or cached failed baseline cannot anchor a fresh dawn',()=>{
+  const {firstMicroDaylight}=require('../scripts/stream-reliability-soak.cjs');
+  for(const mutate of [row=>{row.readFailed=true;},row=>{row.coverage.micro.coveredMs=65000;}]){
+    const {rows}=daylightFixture();mutate(rows[0]);rows[1].solarW=[20];
+    assert.equal(firstMicroDaylight(rows.slice(0,2)).status,'awaiting_generation');
+  }
+});
+test('48 simulated hours preserve strict fallback boundaries and expose the current collector state',()=>{
+  const f=fixture();
+  const base=f.sample(0).coverage;
+  const samples=Array.from({length:2881},(_,slot)=>({
+    ...at(slot,{...base,battery:{...base.battery,healthy:slot*6,clockBreaks:Number(slot>=420)}}),
+    slot,checkpointFailures:0,definitionsMatch:true,local:![8,9,41,419,2879].includes(slot),cloud:true
+  }));
+  const now=samples.at(-1).at;
+  const r=coverageReport(start,samples,{now,worker:false,supervisor:false});
+  assert.equal(r.collection.state,'ended');
+  assert.equal(r.collection.needsReview,false);
+  assert.equal(r.groups.battery.compared,2880);
+  assert.deepEqual(r.fallback,{episodes:4,samples:5,extended:1,longest:2,recovered:3,interrupted:1,pending:0});
+  const partial=coverageReport(start,samples.slice(0,42),{now,bootAt:now-2000});
+  assert.equal(partial.collection.state,'reboot_since_sample');
+  assert.equal(partial.collection.overdue,2838);
+  assert.equal(partial.fallback.pending,1);
+  const hole=coverageReport(start,samples.slice(0,42).concat(samples[43]),{now});
+  assert.equal(hole.collection.missedBeforeLast,1);
+  assert.equal(hole.fallback.interrupted,1);
+});
+
+test('stage and timeout subtotals must still fit their own interval, even when both endpoints are coherent',()=>{
+  for (const key of ['budgetUsedBeforeMain','sharedDeadline','mainUnderHalfBudget']){
+    const rows=recoverySeries();
+    for(const r of rows) {
+      const t=r.coverage.recovery.timeouts;
+      t.sharedDeadline=0;
+      t.budgetUsedBeforeMain=key==='mainUnderHalfBudget'?1:0;
+    }
+    rows[3].coverage.recovery.timeouts[key]++;
+    const result=coverageReport(start,rows).recovery;
+    assert.equal(result.excluded,1,key);
+    assert.equal(result.observed,2,key);
+    assert.equal(result.timeouts[key],0,key);
+  }
+});
+test('optional time bands separate crossing intervals and count only qualified reader attempts',()=>{
+  const rows=recoverySeries();
+  const clock={now:rows.at(-1).at,cutAt:start+90000};
+  const result=()=>coverageReport(start,rows,clock).recovery.clockBands;
+  assert.deepEqual(result(),{
+    before:{attempts:2,timeouts:2},across:{attempts:2,timeouts:1},after:{attempts:1,timeouts:0}
+  });
+  rows[1].definitionsMatch=false;
+  assert.deepEqual(result(),{
+    before:{attempts:0,timeouts:0},across:{attempts:0,timeouts:0},after:{attempts:1,timeouts:0}
+  });
+  clock.cutAt=NaN;
+  assert.throws(result,/boundary/);
+});
+
+test('charge-only, mixed, discharge-only and unqualified attempt bands use two actual counter endpoints',()=>{
+  const rows=recoverySeries();
+  for(const [i,[c,d]] of [[10,7],[12,7],[13,8],[13,9]].entries()){
+    rows[i].counters=[2,0,c,d,3,3,1,0];
+  }
+  const result=()=>coverageReport(start,rows).intervals;
+  assert.deepEqual(result().activity.chargeOnly,{intervals:1,attempts:2,timeouts:2});
+  assert.equal(result().activity.mixed.timeouts,1);
+  assert.equal(result().activity.dischargeOnly.attempts,1);
+  assert.equal(result().energy.stream_5000_system.rising,3);
+  rows[1].counters[2]=3;
+  assert.equal(result().activity.unknown.attempts,4);
+  assert.equal(result().energy.stream_5000_system.belowFloor,1);
+  assert.equal(result().energy.stream_5000_system.unverified,1);
+  rows[2].counters[3]=null;
+  assert.equal(result().activity.unknown.attempts,5);
+  rows[2].slot=1;
+  assert.throws(result,/slot/);
+});
+test('only valid per-phase deltas count, corrupt optional profiles cannot invalidate healthy battery evidence',()=>{
+  const rows=recoverySeries();
+  const { LinkedPollTiming }=require('../.homeybuild/lib/linkedPollTiming');
+  const timing=new LinkedPollTiming();
+  timing.recordRequest('grouped',1000,'timeout');
+  for(const [i,row] of rows.entries()){
+    if(i)timing.recordRequest('grouped',1000,i===2?'timeout':'ok');
+    row.coverage.recovery.wire=timing.recovery().wire;
+  }
+  const result=()=>coverageReport(start,rows);
+  assert.deepEqual(result().intervals.wire.grouped,{count:3,elapsedMs:3000,failed:1,exceptions:0,slow:3,timedOut:1});
+  rows[1].coverage.recovery.wire.grouped.elapsedMs=1;
+  assert.equal(result().intervals.wire.intervals,1);
+  assert.equal(result().recovery.totalAttempts,5);
+  rows[2].coverage.battery.monitorSession++;
+  assert.equal(result().intervals.wire.intervals,0);
+});
+test('SOC application, widget outcomes, CT reconnects and unavailable PV use distinct evidence',()=>{
+  const rows=recoverySeries();
+  const feed=new DualCtSinglePhaseFeed();
+  const { WidgetStudy }=require('../.homeybuild/lib/streamReliability');
+  const diagram=new WidgetStudy();
+  feed.observeTile(1000,true,true,direct);
+  for(const [i,row] of rows.entries()){
+    if(i===1)feed.reconnecting(2000);
+    if(i===2)feed.observeTile(33000,true,true,{source:'relay',matchesTile:true});
+    diagram.record('fallback',i===3?'missing':'local');
+    Object.assign(row,{local:false,cloud:true,solarAvailable:false});
+    Object.assign(row.coverage,{reconnect:feed.reconnectSnapshot(),diagram:diagram.snapshot(),
+      appliedSoc:[true,false,null,true][i],solarListener:i!==0,generation:'waiting',
+      recentPower:{stream_5000_solar:[null,true,false,null][i]}});
+  }
+  const r=coverageReport(start,rows).intervals;
+  assert.deepEqual(r.fallbackSoc,{applied:2,notApplied:1,unknown:1});
+  assert.equal(r.diagram.requests,3);
+  assert.equal(r.diagram.socMissing,1);
+  assert.equal(r.reconnect.elapsedMs,31000);
+  assert.equal(r.reconnect.pendingSamples,1);
+  assert.equal(r.generation.solarUnavailableRecent,1);
+  assert.equal(r.generation.solarListenerAbsent,1);
+  assert.equal(r.generation.microWaiting,4);
+  assert.equal(r.generation.microGenerating,0);
+  rows[1].definitionsMatch=false;
+  assert.equal(coverageReport(start,rows).intervals.reconnect.relay,0);
+});
+test('micro counter movement and wake cannot be credited across scope drift or inconsistent accounting',()=>{
+  for(const mutate of [r=>{r.definitionsMatch=false;},r=>{r.checkpointFailures=1;},
+    r=>{r.sameGroup=false;},r=>{r.counters=Array(8).fill(0);}]){
+    const rows=wakeRows();mutate(rows[4]);
+    const result=coverageReport(rows[0].at,rows);
+    assert.equal(result.microCounter,'incomplete');
+    assert.equal(result.microWake.state,'incomplete');
+    rows[6].microKWh=0;
+    assert.equal(coverageReport(rows[0].at,rows).microCounter,'decrease');
+  }
+});
+test('single-device applied SOC and diagram summaries are allowlisted, ambiguous reports supply no evidence',()=>{
+  const {report}=fixture();
+  const support=report();
+  const system=support.drivers.find(d=>d.id==='stream_5000_system');
+  system.readingFreshness=[{deviceIndex:0,readings:{measure_battery:{ageSec:0,applicationStatus:'applied',stale:false}}}];
+  system.diagramRequests=[{deviceIndex:0,requests:1,powerLocal:0,powerFallback:1,powerMissing:0,
+    socLocal:1,socFallback:0,socMissing:0,extra:'PRIVATE'}];
+  assert.equal(capture(support).appliedSoc,true);
+  assert.equal(capture(support).diagram.requests,1);
+  assert.doesNotMatch(JSON.stringify(capture(support)),/PRIVATE/);
+  system.readingFreshness[0].readings.measure_battery.stale=true;
+  assert.equal(capture(support).appliedSoc,false);
+  system.readingFreshness.push({});
+  system.diagramRequests[0].deviceIndex=1;
+  assert.equal(capture(support).appliedSoc,null);
+  assert.equal(capture(support).diagram,null);
+});
+
+test('48h offline trial accounts for eight endpoints and all wire operations irrespective of time of day',()=>{
+  const {LinkedPollTiming}=require('../.homeybuild/lib/linkedPollTiming');
+  const timing=new LinkedPollTiming();
+  const {health,sample}=fixture(timing);
+  const rows=[], counters=Array(8).fill(0);
+  const base=sample(0).coverage;
+  for(let slot=0;slot<=2880;slot++){
+    // Two days, six-hour blocks. A timed-out request is never a success.
+    const block=Math.floor((slot-1)/360)%4;
+    if(slot){
+      for(let n=0;n<6;n++){
+        const failure=slot%20===0 && n===3;
+        timing.begin('main')(undefined,failure,failure);
+        timing.recordRequest('grouped',failure?7000:45,failure?'timeout':'ok');
+        if(failure) timing.recordFallback(()=>({power:'cloud',soc:'app'}));
+        health.update(start+(slot-1)*60000+n*10000,!failure,!failure,failure?'timeout':undefined,'main');
+      }
+      if(block===0||block===2)counters[2]++;
+      if(block===1||block===2)counters[3]++;
+      counters[slot%2]++;
+      counters[6+slot%2]++;
+      if(block===1){counters[4]++;counters[5]++;}
+    }
+    const recovery={...timing.recovery(),...health.recovery()};
+    const battery={...base.battery,...health.snapshot()};
+    rows.push({...at(slot,{...base,recovery,battery}),slot,definitionsMatch:true,checkpointFailures:0,
+      counters:[...counters],microKWh:counters[5],local:true,cloud:true});
+  }
+  const result=coverageReport(start,rows);
+  const {activity,energy,wire}=result.intervals;
+  assert.equal(result.recovery.totalAttempts,17280);
+  assert.equal(wire.grouped.count,17280);
+  assert.equal(wire.grouped.timedOut,144);
+  for(const key of ['chargeOnly','dischargeOnly','mixed','flat']){
+    assert.deepEqual(activity[key],{intervals:720,attempts:4320,timeouts:36});
+  }
+  assert.equal(activity.unknown.attempts,0);
+  assert.equal(energy.stream_5000_system.rising,2160);
+  assert.equal(energy.stream_5000_solar.rising,720);
+  assert.equal(energy.stream_micro.rising,720);
+  assert.equal(energy.smartmeter_dual_ct_energy.rising,2880);
+  assert.equal(energy.smartmeter.rising,2880);
+  for(const e of Object.values(energy))assert.equal(e.flat+e.rising,2880);
 });

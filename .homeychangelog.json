@@ -1,4 +1,19 @@
 {
+  "2.20.5": {
+    "en": "Improves local battery retry timing and reports slow Modbus reads, cloud fallback and Dual CT reconnection separately.",
+    "de": "Verbessert die Zeitsteuerung lokaler Batterieabfragen und zeigt langsame Modbus-Abfragen, Cloud-Ersatzwerte und Dual-CT-Neuverbindungen getrennt an.",
+    "nl": "Verbetert de timing van lokale batterijmetingen en toont trage Modbus-metingen, terugval op de cloud en het herstel van de Dual CT-verbinding afzonderlijk."
+  },
+  "2.20.4": {
+    "en": "Improves local battery recovery and clears stale Dual CT readings sooner after a connection change. Adds detail about timeouts and power differences.",
+    "de": "Verbessert die Wiederherstellung lokaler Akkudaten und entfernt veraltete Dual-CT-Werte nach einem Verbindungswechsel früher. Ergänzt Details zu Zeitüberschreitungen und Leistungsabweichungen.",
+    "nl": "Verbetert het herstel van lokale accugegevens en wist verouderde Dual CT-metingen eerder na een verbindingswissel. Geeft meer informatie over time-outs en vermogensverschillen."
+  },
+  "2.20.3": {
+    "en": "Improves recovery after repeated local battery timeouts and avoids false Dual CT outages during continuous readings. Adds clearer diagnostics for power and battery level.",
+    "de": "Schnellere Erholung bei wiederholten lokalen Zeitüberschreitungen und weniger falsche Ausfälle bei laufenden Dual-CT-Messungen. Ergänzt die Diagnose für Leistung und Ladestand.",
+    "nl": "Sneller herstel bij herhaalde lokale time-outs en minder onterechte uitval bij doorlopende Dual CT-metingen. Duidelijkere diagnose van vermogen en batterijniveau."
+  },
   "2.20.2": {
     "en": "Improves recovery of zero energy readings after a restart for the Smart Meter, STREAM 5000 Home Battery, STREAM 5000 Solar and microinverter. No re-pairing is needed.",
     "de": "Verbessert die Wiederherstellung von Nullwerten der Energiezähler nach einem Neustart für Smart Meter, STREAM 5000 Home Battery, STREAM 5000 Solar und Mikrowechselrichter. Erneutes Koppeln ist nicht erforderlich.",

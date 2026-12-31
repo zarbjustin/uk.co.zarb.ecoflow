@@ -1,6 +1,6 @@
 {
   "id": "uk.co.zarb.ecoflow",
-  "version": "2.20.2",
+  "version": "2.20.5",
   "compatibility": ">=12.4.0",
   "sdk": 3,
   "runtime": "nodejs",

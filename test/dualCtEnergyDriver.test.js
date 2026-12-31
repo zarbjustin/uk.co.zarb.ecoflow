@@ -257,7 +257,10 @@ test('sustained hookup keeps one rule reader/listener across recovery and remove
   const notifications = d.gridNotifications;
   card.emit('update'); card.emit('update'); await settle();
   assert.equal(reads, 1);
+  d.singlePhaseFeed.observeTile(now,true,true,{source:'direct',matchesTile:true});
+  now+=1000;
   await d.recover(d.generation, () => true);
+  assert.equal(d.getDualCtEnergyDiagnostics().reconnect.pending,true);
   assert.equal(d.gridNotifications, notifications);
   assert.equal(card.listenerCount('update'), 1);
   assert.equal(reads, 1);

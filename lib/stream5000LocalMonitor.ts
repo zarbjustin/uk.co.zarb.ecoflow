@@ -137,6 +137,9 @@ export class LocalMonitor {
   private pending?: AbortController;
   private next = 0;
   private failures = 0;
+  private lastHealthy?: number;
+  private mainTimeouts = 0;
+  private slowSuccess = false;
   private stopped = false;
 
   private readonly pin: LocalPin;
@@ -179,6 +182,9 @@ export class LocalMonitor {
       this.pending?.abort();
       this.study.interrupt();
       this.batteryHealth.clockBreak();
+      this.lastHealthy = undefined;
+      this.mainTimeouts = 0;
+      this.slowSuccess = false;
       this.lastSeen = 0;
       this.lastContact = undefined;
       this.interrupted = false;
@@ -204,8 +210,13 @@ export class LocalMonitor {
     if (!this.valid() || this.pending) return undefined;
     const wait = this.next - this.clock();
     // Never round a failure deadline down. The periodic caller may arrange
-    // one short wake-up if the tick just missed the boundary.
-    if (wait > 0) return this.failures && wait <= 100 ? wait : undefined;
+    // one short wake-up if the tick just missed the boundary. Allow
+    // up to one second of jitter for a recent or repeatedly timing-out main.
+    if (wait > 0) {
+      const recent = this.mainTimeouts && this.lastHealthy !== undefined && this.next - this.lastHealthy < 45000;
+      const prolonged = this.mainTimeouts === 3 && this.lastHealthy !== undefined;
+      return this.failures && wait <= (recent || prolonged ? 1000 : 100) ? wait : undefined;
+    }
     const request = new AbortController();
     this.pending = request;
     this.attempts += 1;
@@ -263,20 +274,41 @@ export class LocalMonitor {
         } catch { /* Keep the interval unpaired. */ }
         const at = this.clock();
         const report = this.sample;
-        this.batteryHealth.update(at, !!observation(report, 'systemBatteryW', 'local', at),
-          !!observation(report, 'systemSoc', 'local', at), failure, timeoutStage);
+        const power = !!observation(report, 'systemBatteryW', 'local', at);
+        const soc = !!observation(report, 'systemSoc', 'local', at);
+        // The closing membership check can take several seconds. It must
+        // never refresh the receipts that qualify the bounded second retry.
+        if (!failure) {
+          // When a good cycle already spent at least three quarters of the
+          // linked budget, leave the normal second backoff in place.
+          this.slowSuccess = at - started >= 6000;
+          this.lastHealthy = power && soc
+            ? Math.min(report.systemBatteryW!.receivedAt, report.systemSoc!.receivedAt) : undefined;
+        }
+        this.mainTimeouts = timeoutStage === 'main' ? Math.min(3, this.mainTimeouts + 1) : 0;
+        this.batteryHealth.update(at, power, soc, failure, timeoutStage);
         this.study.sample(at, report?.systemBatteryW, totals);
       }
       // A clock correction during an in-flight request must not re-arm the
       // old deadline. Allow small scheduler jitter on normal 10 s ticks only.
       if (!this.stopped && !request.signal.aborted) {
-        this.next = started + (this.failures ? Math.min(60000, 10000 * (2 ** this.failures)) : 9900);
+        // A recently complete poll followed by two main timeouts gets one
+        // 20 s retry instead of 40 s. Never shorten discovery, startup, other
+        // errors or sustained backoff. The same scheduler owns every retry.
+        const quick = !this.slowSuccess && this.failures === 2 && this.mainTimeouts === 2 && this.lastHealthy !== undefined
+          && started >= this.lastHealthy && started - this.lastHealthy < 45000;
+        const backoff = quick ? 20000 : Math.min(60000, 10000 * (2 ** this.failures));
+        this.next = started + (this.failures ? backoff : 9900);
       }
     }
     return undefined;
   }
 
   // No I/O or session transitions on support reads.
+  recoverySnapshot() {
+    return this.stopped ? undefined : this.batteryHealth.recovery();
+  }
+
   healthSnapshot() {
     return this.stopped ? undefined : this.batteryHealth.snapshot();
   }
@@ -299,17 +331,36 @@ export class LocalMonitor {
 
   private pvEpoch = {};
 
-  // Resolve just the remote battery field after a failed poll. Avoid building
-  // a widget, looking up Solar, or running the continuity summary on a timeout.
-  fallbackPowerSource(app: Report, remote: Report | undefined, routeAt: number) {
+  // Availability at failure only. No value is promoted to local, Energy or Flow input.
+  fallbackSources(app: Report, remote: Report | undefined, routeAt: number) {
+    const evidence = this.fallbackEvidence(app, remote, routeAt);
+    return evidence && { power: evidence.power, soc: evidence.soc };
+  }
+
+  fallbackEvidence(app: Report, remote: Report | undefined, routeAt: number) {
     if (!this.valid() || !Number.isSafeInteger(routeAt) || routeAt < 0) return undefined;
     const now = this.clock();
-    const power = (data: Report | undefined, source: 'app' | 'cloud') => {
-      const point = data?.systemBatteryW;
-      if (!point || point.receivedAt <= routeAt) return undefined;
-      return observation(data, 'systemBatteryW', source, now)?.source;
+    const pick = (key: 'systemBatteryW' | 'systemSoc') => {
+      for (const source of ['app', 'cloud'] as const) {
+        const point = (source === 'app' ? app : remote)?.[key];
+        if (point && point.receivedAt > routeAt && observation({ [key]: point }, key, source, now)) return source;
+      }
+      return 'none';
     };
-    return power(app, 'app') ?? power(remote, 'cloud') ?? 'none';
+    const power = pick('systemBatteryW');
+    const soc = pick('systemSoc');
+    if (power !== 'none') return { power, soc };
+    // Explain the newest candidate without retaining any watts, addresses
+    // or timestamps. A pre-relink reading cannot be rescued by its age.
+    const points = [app.systemBatteryW, remote?.systemBatteryW].filter((p) => !!p);
+    const valid = points.filter((p) => Number.isSafeInteger(p!.receivedAt) && p!.receivedAt > 0 && p!.receivedAt <= now);
+    const newest = Math.max(...valid.map((p) => p!.receivedAt));
+    let reason = 'invalid';
+    if (!points.length) reason = 'missing';
+    else if (!valid.length) reason = 'clock';
+    else if (newest <= routeAt) reason = 'beforeRoute';
+    else if (now - newest >= receiptLimit.app) reason = 'expired';
+    return { power, soc, reason };
   }
 
   // Direct receipt only. Return a copy so consumers cannot alter monitoring.

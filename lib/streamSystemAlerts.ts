@@ -69,6 +69,7 @@ export class SystemAlerts {
   private online?: boolean;
   private missingSince?: number;
   private lastLocal = 0;
+  private localEvent = 0;
 
   private breakInterval(field: Field) {
     if (field === 'soc') {
@@ -144,6 +145,7 @@ export class SystemAlerts {
 
   local(online: boolean | null, now: number, notify: Notify) {
     if (online === null || !Number.isSafeInteger(now) || now < this.lastLocal) {
+      this.localEvent++;
       this.online = undefined;
       this.missingSince = undefined;
     }
@@ -162,6 +164,10 @@ export class SystemAlerts {
     }
     this.online = online;
     const change = online ? 'recovered' : 'lost';
-    notify('local', 'local', { change }, (args) => args.change === change && this.online === online);
+    // A delayed SDK callback belongs to one transition and one monitor only.
+    // Use two bounded slots so an in-flight loss cannot suppress its recovery.
+    const event = ++this.localEvent;
+    notify('local', `local-${change}`, { change },
+      (args) => event === this.localEvent && args.change === change && this.online === online);
   }
 }

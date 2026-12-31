@@ -120,3 +120,21 @@ test('a missed minute breaks a consecutive run of blanks without resetting a cou
   a.equal(r.counters.allMissingPolls,2);
   a.equal(r.counters.drops,1);
 });
+
+test('a changed device definition cannot confirm a same-system fallback return',()=>{
+  for (const slot of [0,1]) {
+    const rows=[minute(0,{local:null}),minute(1)];
+    rows[slot].definitionsMatch=false;
+    a.equal(run(rows).sources.nextMinuteReturns,0);
+  }
+});
+
+test('several remote-only minutes form one episode, with immediate return still checked separately',()=>{
+  const rows=series.slice();
+  rows[1]=minute(1,{local:null});rows[2]=minute(2,{local:null});
+  const r=run(rows);
+  a.equal(r.sources.cloudOnly,2); a.equal(r.sources.nextMinuteReturns,1);
+  a.equal(r.fallback.episodes,1); a.equal(r.fallback.recovered,1);
+  a.equal(r.fallback.extended,1); a.equal(r.fallback.longest,2);
+  a.equal(r.monitoring,'incomplete');
+});

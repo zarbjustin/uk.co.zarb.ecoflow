@@ -1,5 +1,33 @@
 # Codex cross-machine handover
 
+## 31 December 2026 · 2.20.5 dependency review
+
+Review the 2.20.5 dependency revision in docs/STREAM_2205_RELIABILITY.md. All 2,961 tests and both local audits passed. The new runtime fingerprint is 5020ee5e3513a126267af3f1d48b1e768b264118b6f623f7a91edd5eb2530334. Keep local package checks, GitHub CI, Development installation, observation and physical acceptance separate.
+
+## 30 December 2026 — Sprints 199–210 · 2.20.5 local reliability candidate
+
+The separate worktree on `candidate/stream-2205-observability` is in work/output/stream-2205-KIqZtopk/source. It incorporates all 1,063 files from the uncommitted 2.20.4 snapshot. The Git base alone omits work from both previous candidates. Runtime fingerprint `e61286253edd466ca20d117d000936d9820d068f6899a54ca155f0e7d2f0318b`.
+
+Read docs/STREAM_2205_RELIABILITY.md in that worktree. The adjacent relative-to-2204.json and candidate-hashes.json distinguish the new changes from inherited work. The candidate covers Modbus timing and retries, CT reconnects, paired power differences, SOC and diagram delivery, counter continuity, Solar, local Flow recovery and an offline observer re-entry guard. Its 2,960 tests passed. The full dependency audit and hardware gates remain open. No commit, CI, installation, store action, live observation, Flow execution or settings change.
+
+## 30 December 2026 — Sprints 189–198 · 2.20.4 local reliability candidate
+
+Local candidate \`candidate/stream-2204-recovery\` is in work/output/stream-2204-EMJDcPY8/source. Its base is the complete 1,060-file 2.20.3 snapshot over 01b29166350cadd5bcf68aa517d8359050f2747c. Both candidates have uncommitted changes. Do not rely on Git HEAD alone. The 2.20.4 runtime fingerprint is \`fc4f04f0aa71be489d69fa8967e46e951823491d0547104da8b8a79258f3386f\`. No commit, publication, installation, device operation or study change.
+
+The 2.20.3 collector stopped after the baseline and 124 minutes. The host subsequently rebooted. All eight counters were visible and nondecreasing throughout those observations. The startup gap is a separate observation. Do not infer continuous coverage or daylight results. The candidate enforces the original linked deadline inside each read, uses receipt times for retries and withdraws stale Dual CT power on resets or overload. Observation changes cover failed lookups, timing bands, collector health, fallback episodes, power comparisons, startup and daylight.
+
+2,942 tests, lint with five existing warnings, release consistency checks and Homey verified validation passed. Production audit passed. The development minimatch advisory and exact hardware validation remain open. No GitHub CI run for the uncommitted candidate.
+
+[Review and verification](STREAM_2204_RELIABILITY.md).
+
+## 29 December 2026 — Sprints 181–188 · 2.20.3 ready for source review
+
+The separate, uncommitted candidate/stream-2203-reliability worktree starts at 2.20.2 commit 01b29166350cadd5bcf68aa517d8359050f2747c. It addresses false single-phase CT1 outages after delayed refresh, comparisons spanning a missed poll and false fallback recovery across changed definitions. One bounded second retry is faster after two main timeouts on a recently healthy local route. Coverage now distinguishes power and SOC fallback, startup episodes, timing distributions and timeout clusters.
+
+Keep the 2.20.2 collector, supervisor and release worktree pinned. No household or store actions were taken. All 2,922 tests passed and Homey CLI 4.5.3 verified the package. Exact CI and physical gates are open. Review the candidate before any commit, push or deployment.
+
+[Review and test evidence](STREAM_2203_RELIABILITY.md).
+
 ## 29 December 2026 — 2.20.2 counter recovery candidate
 
 The [startup review and observation plan](STREAM_2201_STARTUP_REVIEW.md) covers confirmed zero recovery and the new per-device soak analysis. The 2.20.1 app-wide visibility gap remains open. Keep startup, counter continuity, receipt freshness and physical accuracy separate. Use the existing devices and a fresh version-specific observation. Check deployment receipts independently of this source checkpoint.

@@ -1127,6 +1127,13 @@ for (const [leg, stage] of [[1,'opening'],[2,'main'],[3,'closing']]) {
     s.recordFallback(0);
     const {failure}=s.timingSnapshot();
     assert.equal(failure.fallback,'app');
+    const evidence = s.recoverySnapshot();
+    assert.equal(evidence[stage].maximum, failure.spentMs);
+    assert.equal(evidence.timeouts[stage], 1);
+    assert.equal(evidence.timeouts.sharedDeadline, 1);
+    assert.equal(evidence.timeouts.budgetUsedBeforeMain, Number(leg === 2));
+    assert.equal(evidence.powerFallback.app, 1);
+    assert.equal(evidence.socFallback.none, 1);
     assert.equal(failure.leftMs,8000-(leg-1)*1500);
     assert.equal(failure.spentMs,failure.leftMs);
     assert.equal(s.timingSnapshot()[stage].attempts,1);

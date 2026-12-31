@@ -185,7 +185,20 @@ function streamData(homey, query = {}, { originalOnly = false, liveMonitor = fal
   const d = picked.device;
   if (liveMonitor && !originalOnly && typeof d.getLocalMonitoring === 'function'
     && setting(d, 'local_monitoring_enabled') === true && setting(d, 'local_widget_cloud_only') !== true) {
-    try { return liveDiagram(d, d.getLocalMonitoring(true)); } catch { return { ok: false, reason: 'unavailable' }; }
+    let payload;
+    try {
+      payload = liveDiagram(d, d.getLocalMonitoring(true));
+    } catch {
+      payload = { ok: false, reason: 'unavailable' };
+    }
+    // Count the response actually prepared, independently for watts and SOC.
+    // The optional diagnostics must never prevent a valid widget response.
+    const source = (value, local) => Number.isFinite(value) ? local ? 'local' : 'fallback' : 'missing';
+    try {
+      d.recordDiagramSources?.(source(payload.battery, payload.localView?.batteryLocal),
+        source(payload.soc, payload.localView?.socLocal));
+    } catch { /* No diagnostic evidence. */ }
+    return payload;
   }
   if (!d.getAvailable()) return { ok: false, reason: 'unavailable' };
   let diagnostics;

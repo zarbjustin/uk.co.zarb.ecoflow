@@ -68,3 +68,19 @@ test('ESLint cache reloads, detects edits and removes stale entries with the pat
   pruned.destroy();
   assert.equal(fs.existsSync(cacheFile), false);
 });
+
+test('lint and every ESLint consumer share one audited development-only matcher', () => {
+  const { packages } = require('../package-lock.json');
+  const pin = require('../package.json').devDependencies.minimatch;
+  const entries = Object.keys(packages).filter(name => name.endsWith('/minimatch'));
+  assert.deepEqual(entries, ['node_modules/minimatch']);
+  assert.equal(packages[entries[0]].version, pin);
+  assert.equal(packages[entries[0]].dev, true);
+  const matcher = installMatchingCompatibility();
+  for (const consumer of ['eslint', 'eslint-plugin-import', '@eslint/eslintrc']) {
+    const from = require('node:module').createRequire(require.resolve(consumer));
+    assert.equal(from('minimatch'), matcher);
+  }
+  assert.equal(matcher('drivers/test/device.ts', 'drivers/**/device.{js,ts}'), true);
+  assert.equal(matcher('lib/device.ts', 'drivers/**/device.{js,ts}'), false);
+});
