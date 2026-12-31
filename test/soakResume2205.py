@@ -10,7 +10,7 @@ from stream_soak_resume import collect_due, next_slot
 
 PIN = 'a'*64
 START = 100000
-BASE = dict(pin=PIN, version='2.20.5', verified=True, closed=False,
+BASE = dict(pin=PIN, version='2.20.6', verified=True, closed=False,
             start=START, last_slot=0, last_at=START)
 
 
@@ -20,7 +20,7 @@ def crash(root):
 
 class Resume(unittest.TestCase):
     def test_deadlines(self):
-        for change in (dict(closed=True), dict(version='2.20.4'), dict(verified=1),
+        for change in (dict(closed=True), dict(version='2.20.4'), dict(version='2.20.5'), dict(verified=1),
                        dict(last_at=START-1), dict(pin='b'*64), dict(last_slot=True)):
             self.assertEqual(next_slot({**BASE, **change}, PIN, START+60000), 'hold')
         for offset, result in ((0, 'wait'), (60000, 1), (90000, 'wait'),

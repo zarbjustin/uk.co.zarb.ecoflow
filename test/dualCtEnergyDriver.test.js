@@ -2157,3 +2157,153 @@ for (const state of ['same host', 'detached', 'direct restored', 'host changed',
     assert.equal(detached, 1);
   });
 }
+
+test('a retained packet on a replacement socket invalidates old direct watts immediately, never fills downtime', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const d = new Driver(); enabled(d);
+  try {
+    await d.onInit();
+    const emit = async (connectionEpoch, retained = false, receivedMonoMs = now) => {
+      d.subscriptions[0](payload(3600), `/app/device/property/${sn}`,
+        { receivedAt:now, receivedMonoMs, retained, duplicate:false, connectionEpoch });
+      await settle();
+    };
+    await emit(1); now += 1000; await emit(1);
+    const first = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+    assert.equal(d.values.get('measure_power'), 3600);
+    now += 1000; await emit(2, true);
+    assert.equal(d.values.get('measure_power'), null);
+    assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), first);
+    now += 1000; await emit(2);
+    assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), first);
+    now += 1000; await emit(2);
+    const after = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+    assert.equal(after.importedWh, first.importedWh + 1);
+    now += 1000; await emit(2, false, now - 1000);
+    assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), after);
+    now += 1000; await emit(2);
+    assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY), after);
+  } finally { await d.onUninit(); }
+});
+
+test('an unadvanced monotonic clock must not add phantom import or export', async t => {
+  let now;
+  t.mock.method(Date, 'now', () => now);
+  for (const watts of [3600, -3600]) {
+    now = 1000;
+    const d = new Driver(); enabled(d);
+    try {
+      await d.onInit();
+      const emit = async () => {
+        d.subscriptions[0](payload(watts), `/app/device/property/${sn}`,
+          { receivedAt:now, receivedMonoMs:1000, retained:false, duplicate:false, connectionEpoch:1 });
+        await settle();
+      };
+      await emit();
+      const first = structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+      now += 1000; await emit();
+      assert.equal(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY).importedWh, first.importedWh);
+      assert.equal(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY).exportedWh, first.exportedWh);
+    } finally { await d.onUninit(); }
+  }
+});
+
+test('coverage measures the periods actually counted across subscription changes and gaps, including idle', async t => {
+  let now = 1000;
+  t.mock.method(Date,'now',()=>now);
+  const d = new Driver(); enabled(d);
+  try {
+    await d.onInit();
+    const emit = async (watts,epoch=1) => {
+      d.subscriptions[0](payload(watts), `/app/device/property/${sn}`,
+        { receivedAt:now,receivedMonoMs:now,retained:false,duplicate:false,connectionEpoch:epoch });
+      await settle();
+    };
+    const read = () => d.getDualCtEnergyDiagnostics().intervalCoverage;
+    assert.equal(read(),undefined);
+    await emit(3600); now += 1000; await emit(3600);
+    const first=read();
+    assert.equal(first.coveredMs,1000);
+    now += 5000; await emit(-3600);
+    assert.equal(read().tailMs,5000);
+    assert.equal(read().coveredMs,1000);
+    now += 1000; await emit(-3600);
+    now += 1000; await emit(-3600);
+    now += 1000; await emit(0,2);
+    now += 1000; await emit(0,2);
+    now += 1000; await emit(0,2);
+    assert.deepEqual(read(), { series:first.series, anchors:3,intervals:3,spanMs:11000,coveredMs:3000,uncoveredMs:8000,
+      longestGapMs:6000,deliveryGaps:1,socketChanges:1,sequenceResets:0,clockBreaks:0,backpressure:0,tailMs:0 });
+    const state = d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+    assert.equal(state.importedWh,1); assert.equal(state.exportedWh,1);
+  } finally { await d.onUninit(); }
+});
+
+// Equal 3.6 kW plateaux add 1 Wh per second. A two-second linear
+// reversal has one triangle of 0.5 Wh in each direction.
+test('synthetic CT1 on the .52 profile and the community three-phase path split reversals, ignore CT2 and resume without backfill',async t=>{
+  let now;
+  t.mock.method(Date,'now',()=>now);
+  for(const three of [false,true]){
+    now=100000;
+    const d=three?new Driver():paired421(async ()=>'1.0.0.52');
+    if(three)enabledCommunity(d);
+    const initial=d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+    const imp=initial?.importedWh??0,exp=initial?.exportedWh??0;
+    try{
+      await d.onInit();
+      const feed=async(dt,net,extra={})=>{
+        now+=dt;
+        const phase=three ? [net+700,-1000,300] : [net,0,0];
+        const entries=[[962,phase[0]],[963,phase[1]],[772,phase[2]],[515,net],
+          [991,-2000],[992,100],[993,500],[998,-1400]];
+        const bytes=nested(1,Buffer.concat([nested(1,Buffer.concat(entries.map(([f,v])=>scalar(f,v)))),
+          int(8,254),int(9,21),int(14,++sequence)]));
+        d.subscriptions[0](bytes,`/app/device/property/${sn}`,
+          {receivedAt:now,receivedMonoMs:now,retained:false,duplicate:false,connectionEpoch:1,...extra});
+        await settle();
+      };
+      const check=(i,e)=>{
+        const c=d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+        assert.deepEqual([c.importedWh,c.exportedWh],[imp+i,exp+e],three?'three phase':'single phase');
+      };
+      await feed(0,3600);await feed(1000,3600);check(1,0);
+      await feed(2000,-3600);check(1.5,0.5);
+      await feed(1000,-3600);check(1.5,1.5);
+      await feed(1000,0);check(1.5,2);
+      await feed(1000,0);check(1.5,2);
+      assert.equal(d.values.get('measure_power'),0);
+      await feed(5000,3600); check(1.5,2);
+      await feed(1000,3600); check(1.5,2);
+      await feed(1000,3600); check(2.5,2);
+      await feed(500,-3600,{duplicate:true}); check(2.5,2);
+      await feed(500,3600); check(3.5,2);
+      assert.deepEqual([d.values.get('meter_power.imported'),d.values.get('meter_power.exported')],[Math.round(imp+3.5)/1000,Math.round(exp+2)/1000]);
+      const c=d.getDualCtEnergyDiagnostics().intervalCoverage;
+      if(three)assert.equal(c,undefined);
+      else assert.deepEqual([c.coveredMs,c.uncoveredMs,c.deliveryGaps],[8000,6000,1]);
+    }finally{await d.onUninit();}
+  }
+});
+
+test('single-phase meter rejects a mixed phase frame without carrying CT2 or the previous direction forward',async t=>{
+  let now=100000; t.mock.method(Date,'now',()=>now);
+  const d=paired421(async ()=>'1.0.0.52');
+  try{
+    await d.onInit();
+    const emit=async frame=>{now+=1000;d.subscriptions[0](frame,`/app/device/property/${sn}`);await settle();};
+    await emit(payload(3600,false));await emit(payload(3600,false));
+    const before=structuredClone(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY));
+    const xy=nested(1,Buffer.concat([nested(1,Buffer.concat([[962,3600],[963,-3600],[772,0],[515,0],[991,3600]]
+      .map(([f,v])=>scalar(f,v)))),int(8,254),int(9,21),int(14,++sequence)]));
+    await emit(xy);
+    assert.equal(d.getDualCtEnergyDiagnostics().feed.lastRejectionReason,'wiring_outside_qualification');
+    await emit(payload(-3600,false));
+    assert.deepEqual(d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY),before);
+    await emit(payload(-3600,false));
+    const after=d.store.get(DUAL_CT_ENERGY_CHECKPOINT_KEY);
+    assert.deepEqual([after.importedWh,after.exportedWh],[before.importedWh,before.exportedWh+1]);
+    assert.equal(d.getDualCtEnergyDiagnostics().intervalCoverage.uncoveredMs,2000);
+  }finally{await d.onUninit();}
+});

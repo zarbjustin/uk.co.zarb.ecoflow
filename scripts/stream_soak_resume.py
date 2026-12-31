@@ -20,7 +20,7 @@ def next_slot(state, expected, now):
     """Keep original deadlines, never backfill, never start a new study."""
     if not isinstance(expected, str) or not re.fullmatch('[0-9a-f]{64}', expected):
         raise ValueError('missing pin')
-    if (state.get('pin') != expected or state.get('version') != '2.20.5'
+    if (state.get('pin') != expected or state.get('version') != '2.20.6'
             or state.get('verified') is not True or state.get('closed') is not False):
         return 'hold'
     start, slot, at = (state.get(k) for k in ('start', 'last_slot', 'last_at'))

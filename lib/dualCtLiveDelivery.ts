@@ -69,15 +69,16 @@ export class DualCtLiveDelivery {
       return { accepted: false, status, restartAnchor };
     };
     if (topic !== expectedTopic || !Buffer.isBuffer(payload) || !payload.length || payload.length > 65536) return reject('delivery_scope');
-    if (!delivery || delivery.retained !== false || delivery.duplicate !== false
-      || !Number.isFinite(delivery.receivedAt) || delivery.receivedAt <= 0 || !Number.isFinite(delivery.receivedMonoMs) || delivery.receivedMonoMs < 0
-      || !Number.isFinite(now) || now < delivery.receivedAt || now - delivery.receivedAt >= DUAL_CT_LIVE_INTERVAL_MS) return reject('delivery_not_live');
+    if (!delivery) return reject('delivery_not_live');
     if (delivery.connectionEpoch !== undefined && (!Number.isSafeInteger(delivery.connectionEpoch) || delivery.connectionEpoch <= 0)) return reject('delivery_not_live');
     // A fast socket replacement can preserve sequence order and receipt cadence.
     // It still interrupts the owned live stream: never integrate across it.
-    // Check before payload classification so an unrelated packet on the new
+    // Check before payload classification so a retained, duplicate or unrelated packet on the new
     // socket also clears the old anchor instead of leaving old power available.
     if (this.previous && this.previous.epoch !== delivery.connectionEpoch) return reject('connection_changed', true);
+    if (delivery.retained !== false || delivery.duplicate !== false
+      || !Number.isFinite(delivery.receivedAt) || delivery.receivedAt <= 0 || !Number.isFinite(delivery.receivedMonoMs) || delivery.receivedMonoMs < 0
+      || !Number.isFinite(now) || now < delivery.receivedAt || now - delivery.receivedAt >= DUAL_CT_LIVE_INTERVAL_MS) return reject('delivery_not_live');
     try {
       const headers = decodeFrameHeaders(payload);
       if (headers.length !== 1 || headers[0].candidateHeaderValid === false
@@ -95,7 +96,7 @@ export class DualCtLiveDelivery {
       if (seq === last.seq) return reject('sequence_duplicate');
       if (seq < last.seq) return reject('sequence_reset', true);
       const wall = delivery.receivedAt - last.wall; const mono = delivery.receivedMonoMs - last.mono;
-      if (wall < 0 || mono < 0 || Math.abs(wall - mono) > 1000) return reject('clock_discontinuity', true);
+      if (wall < 0 || mono < 0 || (wall > 0 && mono === 0) || Math.abs(wall - mono) > 1000) return reject('clock_discontinuity', true);
       if (mono >= DUAL_CT_LIVE_INTERVAL_MS) return reject('delivery_gap', true);
     }
     this.previous = {

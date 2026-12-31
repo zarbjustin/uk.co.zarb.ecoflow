@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from stream_soak_review import review, local_review, sidecar
+from stream_soak_review import categories, review, local_review, sidecar
 
 
 def fixture():
@@ -27,6 +27,28 @@ def response(body=good):
 
 
 class Review(unittest.TestCase):
+    def test_energy_and_supplier_review_is_labels_only(self):
+        sample=fixture()
+        sample['version']='2.20.6'
+        self.assertIn('meter_unverified',categories(sample))
+        study=dict(spanMs=60000,coveredMs=54000,uncoveredMs=6000,tailMs=5000,
+                   unverified=0,series=123456,private='PRIVATE')
+        sample['coverage']['intervals']={'accounting':study}
+        sample['supplierReview']={'imported':dict(direction='imported',summary=dict(differenceWh=-335))}
+        expected=['battery_delta','decreased_counter','meter_open_tail','meter_uncounted_time',
+                  'supplier_exported_unverified','supplier_imported_difference']
+        self.assertEqual(categories(sample),expected)
+        payloads=[]
+        def mock(request):
+            payloads.append(request)
+            return response(json.dumps({'priorities':expected}))
+        self.assertEqual(review(sample,'test',mock)['priorities'],expected)
+        for key in ['123456','PRIVATE','335','6000']:
+            self.assertNotIn(key,json.dumps(payloads))
+        study['uncoveredMs']=0
+        self.assertEqual(review(sample,'test',self.fail)['category'],'invalid_projection')
+
+
     def test_format_repair_uses_only_identical_categories(self):
         for body in ['not json PRIVATE', '[]', '{"priorities":["battery_delta","battery_delta"]}',
                      '{"priorities":[],' + good[1:], good[:-1] + ',"extra":1}', 'null', '{}', ' '*2050]:
@@ -69,7 +91,7 @@ class Review(unittest.TestCase):
         v = json.loads((Path(__file__).resolve().parents[1] / 'app.json').read_bytes())['version']
         packet = dict(fixture(), version=v)
         self.assertEqual(sidecar(packet, ['--check']), dict(
-            status='projected', categories=['battery_delta', 'decreased_counter'], attempts=0))
+            status='projected', categories=['battery_delta', 'decreased_counter', 'meter_unverified'], attempts=0))
         self.assertEqual(sidecar(packet, [])['category'], 'disabled')
         self.assertEqual(sidecar(dict(packet, version='2.17.6'), ['--local-review'])['category'], 'wrong_version')
 

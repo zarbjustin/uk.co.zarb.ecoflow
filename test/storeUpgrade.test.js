@@ -53,3 +53,34 @@ test('2.0.1 and 2.0.6 saved Standard and Advanced Flow references retain their a
     }
   }
 });
+
+test('2.0.1 upgrade retains capability semantics, settings defaults, Insight and tag options, and API contracts', () => {
+  // Public declarations from baseline.commits['2.0.1']. Ignore artwork and translated copy.
+  const fields = require('./fixtures/store-2.0.1-fields.json');
+  function contract(value) {
+    const result = { ...value };
+    for (const key of ['title','label','hint','icon','insightsTitleTrue','insightsTitleFalse']) delete result[key];
+    if (result.values) result.values = result.values.map(v => v.id);
+    return result;
+  }
+  for (const [key, descriptor] of Object.entries(fields.api)) assert.deepEqual(app.api[key], descriptor, key);
+  for (const [key, descriptor] of Object.entries(fields.capabilities)) {
+    assert.deepEqual(contract(app.capabilities[key]), descriptor, key);
+  }
+  let settingsCount = 0;
+  let optionCount = 0;
+  for (const [id, prior] of Object.entries(fields.drivers)) {
+    const target = app.drivers.find(d => d.id === id);
+    const current = (target.settings || []).flatMap(s => s.children || [s]);
+    for (const setting of prior.settings) {
+      assert.deepEqual(current.filter(s => s.id === setting.id).map(contract), [setting], id + '/' + setting.id);
+      settingsCount++;
+    }
+    for (const cap of new Set([...baseline.drivers[id].capabilities,...Object.keys(prior.options)])) {
+      assert.deepEqual(contract(target.capabilitiesOptions?.[cap]), prior.options[cap] || {}, id + '/' + cap);
+    }
+    optionCount += Object.keys(prior.options).length;
+  }
+  assert.deepEqual([Object.keys(fields.api).length,Object.keys(fields.capabilities).length,settingsCount,optionCount],
+    [13,66,56,145]);
+});

@@ -5,6 +5,7 @@ import type { EcoFlowClient } from './EcoFlowClient';
 import { clientFromSettings, hasSavedCreds } from './pairing';
 import { mapWithConcurrency } from './streamPairing';
 import { classifyDevice, hasKnownStreamUnitPrefix, quotaIsStreamUnit } from './ecoflowDevices';
+import { SYSTEM_POWER_SANITY_MAX_W } from './streamAc5000Mapping';
 import { isSupportedStream5000Sn } from './stream5000Models';
 
 type Context = { homey: Homey.Device['homey'] };
@@ -146,5 +147,8 @@ export function systemSolarWatts(main: string, quota: Record<string, any>): numb
   } else if (hasKnownStreamUnitPrefix(main) && Object.prototype.hasOwnProperty.call(quota, 'powGetPvSum')) fields.push(quota.powGetPvSum);
   if (!fields.length) return undefined;
   const watts = fields[0];
-  return typeof watts === 'number' && Number.isFinite(watts) && watts >= 0 && fields.every((v) => v === watts) ? watts : null;
+  // Reject an impossible aggregate before it raises a durable energy floor.
+  // Null breaks the interval. An unrelated packet (undefined) leaves it alone.
+  return typeof watts === 'number' && Number.isFinite(watts) && watts >= 0
+    && watts <= SYSTEM_POWER_SANITY_MAX_W && fields.every((v) => v === watts) ? watts : null;
 }

@@ -36,6 +36,31 @@ def categories(summary):
         'local_loss': _count(battery['powerLosses']),
         'sustained_delta': _count(battery['sustainedRuns']),
     }
+    # Keep only the category names in the optional local review. No meter
+    # readings, identifiers, series values, timestamps or supplier data.
+    accounting = summary['coverage'].get('intervals', {}).get('accounting')
+    if accounting is None:
+        signals['meter_unverified'] = 'version' in summary
+    else:
+        span = _count(accounting['spanMs'])
+        absent = _count(accounting['uncoveredMs'])
+        if span != absent + _count(accounting['coveredMs']):
+            raise ValueError()
+        tail = accounting['tailMs']
+        signals['meter_uncounted_time'] = absent > 0
+        signals['meter_open_tail'] = tail is not None and _count(tail) >= 5000
+        signals['meter_unverified'] = bool(_count(accounting['unverified']) or not span or tail is None)
+    if summary.get('supplierReview') is not None:
+        # This optional projection is prepared offline only after a closed supplier day.
+        for direction in ('imported', 'exported'):
+            result = summary['supplierReview'].get(direction)
+            compared = result is not None and result.get('direction') == direction and result.get('summary') is not None
+            signals['supplier_' + direction + '_unverified'] = not compared
+            if compared:
+                delta = result['summary']['differenceWh']
+                if type(delta) is not int or abs(delta) > 9007199254740991:
+                    raise ValueError()
+                signals['supplier_' + direction + '_difference'] = delta != 0
     return sorted(k for k, value in signals.items() if value) or ['baseline']
 
 

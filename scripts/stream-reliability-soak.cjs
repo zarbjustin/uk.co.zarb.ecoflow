@@ -85,6 +85,7 @@ function capture(support) {
     micro: safeMicroCoverage(micro.coverage) ?? null,
     generation: statuses.includes(micro.generationStatus) ? micro.generationStatus : null,
     ct: meter.powerCoverage ?? null,
+    ctIntervals: meter.intervalCoverage ?? null,
     ctRecovery: meter.recoveryTiming ?? null,
     condition: meter.condition ?? 'unknown',
     publication: meter.publication ?? null,
@@ -295,7 +296,7 @@ function overlapStudy(start) {
 // Peaks already accumulated before slot zero are labelled session maxima.
 // Supplemental only. The authoritative audit still checks against the
 // preservation baseline. This study starts at the first observed minute.
-function counterStudy() {
+function counterStudy(start) {
   const roles = counterLayout();
   const availability = { smartmeter_dual_ct_energy:'ctAvailable', stream_5000_system:'systemAvailable',
     stream_5000_solar:'solarAvailable', stream_micro:'microAvailable', smartmeter:'meterAvailable' };
@@ -308,11 +309,15 @@ function counterStudy() {
   let studied = false;
   function observe(row, adjacent) {
     const values = row.counters;
-    if (row.definitionsMatch !== true || row.readFailed === true || values == null) {
+    if (row.definitionsMatch !== true || row.sameGroup === false || row.readFailed === true || values == null) {
       before.clear();
       return;
     }
-    if (!adjacent) before.clear();
+    // Retain observed same-source decreases even when a failed checkpoint
+    // or a late observer prevents credit for a recovery on either side.
+    const timely = (row.at - start) % 60000 <= 10000;
+    const recoverable = timely && (row.checkpointFailures === undefined || row.checkpointFailures === 0);
+    if (!adjacent || !recoverable) before.clear();
     if (!Array.isArray(values) || values.length !== highs.length) throw Error('Invalid counter shape');
     studied = true;
     for (const [role, indices] of roles) {
@@ -336,7 +341,7 @@ function counterStudy() {
         stat.restored++;
         if (power === true) stat.returnWithRecentPower++;
       }
-      before.set(role,{visible,power});
+      if (recoverable) before.set(role,{visible,power});
     }
   }
   return {observe, report: () => studied ? { counterHealth:counts } : {}};
@@ -359,7 +364,7 @@ function coverageReport(start, samples, clock) {
   const overlap = overlapStudy(start);
   const recovery = recoveryStudy(start, clock?.cutAt);
   const ctRecovery = meterRecoveryStudy(start);
-  const counters = counterStudy();
+  const counters = counterStudy(start);
   const fallback = fallbackStudy();
   const intervals = intervalStudy(start);
   for (const sample of samples) {
@@ -463,7 +468,8 @@ function daylightWindow(samples, native) {
         Math.abs(row.at - first.at - i * 60000) > 10000 || (prev && Math.abs(row.at - prev.at - 60000) > 10000)) {
       return incomplete('timing');
     }
-    if (row.readFailed === true) return incomplete('read_failed');
+    if (row.readFailed !== undefined && row.readFailed !== false) return incomplete('read_failed');
+    if (row.sameGroup === false || row.sameInverter === false) return incomplete('source_changed');
     if (row.definitionsMatch !== true || row.microAvailable !== true || m.readOnly ||
         !['generating', 'partial', 'reported_zero'].includes(row.coverage.generation)) {
       return incomplete('inverter_unverified');
@@ -510,6 +516,16 @@ function daylightWindow(samples, native) {
   }
   if (Math.abs(native.end.at - native.start.at - report.elapsedMs) > 10000) return unresolved('native_duration');
   if (native.end.kWh < native.start.kWh) return unresolved('native_decrease');
+  if (native.period !== undefined && native.period !== 'lifetime') {
+    if (native.period !== 'daily' || typeof native.timeZone !== 'string' || !native.timeZone.trim()) {
+      return unresolved('native_period');
+    }
+    try {
+      const date = new Intl.DateTimeFormat('en-GB',{timeZone:native.timeZone});
+      const days = new Set([native.start.at,native.end.at,first.at,last.at].map(at=>date.format(at)));
+      if (days.size !== 1) return unresolved('native_day_boundary');
+    } catch { return unresolved('native_period'); }
+  }
   const nativeWh = changeWh(native.start.kWh, native.end.kWh);
   if (!Number.isFinite(native.stepWh) || native.stepWh <= 0 || nativeWh <= native.stepWh) {
     return unresolved('native_resolution');

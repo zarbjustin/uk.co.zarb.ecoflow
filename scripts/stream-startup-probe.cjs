@@ -21,12 +21,16 @@ function mapShape(map) {
   catch { return 'unmeasured'; } // Own counter keys can still be readable.
 }
 
-// Homey returns Date objects. A private baseline may already have passed
-// through JSON. A capability update is not proof of a live power receipt.
+// The local HTTP response uses epoch milliseconds, the SDK converts them to
+// Date and private JSON baselines use ISO strings. Only accept unambiguous
+// modern millisecond integers. This never establishes live power freshness.
 function updatedAt(entry) {
   try {
     if (!Object.hasOwn(entry, 'lastUpdated')) return null;
     const value = entry.lastUpdated;
+    if (typeof value === 'number') {
+      return Number.isSafeInteger(value) && value >= 1e12 && value < 1e13 ? value : null;
+    }
     const time = typeof value === 'string' ? Date.parse(value) : Date.prototype.getTime.call(value);
     if (!Number.isSafeInteger(time) || time <= 0) return null;
     if (typeof value === 'string' && new Date(time).toISOString() !== value) return null;

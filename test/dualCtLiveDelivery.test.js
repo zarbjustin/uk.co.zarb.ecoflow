@@ -75,3 +75,22 @@ test('socket epoch changes invalidate the anchor before sequence and payload che
   const g = new DualCtLiveDelivery(); inspect(g, frame(1), metadata(1000, { connectionEpoch: 1 }));
   assert.equal(inspect(g, frame(2), metadata(2000)).restartAnchor, true, 'missing epoch cannot bridge an identified connection');
 });
+
+test('a new socket invalidates previous power even when its first message cannot supply a reading', () => {
+  for (const flags of [{ retained:true }, { duplicate:true }, { retained:undefined }]) {
+    const g = new DualCtLiveDelivery();
+    assert.ok(inspect(g, frame(1), metadata(1000, { connectionEpoch:1 })).accepted);
+    assert.deepEqual(inspect(g, frame(2), metadata(2000, { connectionEpoch:2, ...flags })),
+      { accepted:false, status:'connection_changed', restartAnchor:true });
+    assert.equal(inspect(g, frame(2), metadata(2100, { connectionEpoch:2, ...flags })).accepted, false);
+    assert.ok(inspect(g, frame(3), metadata(3000, { connectionEpoch:2 })).accepted);
+  }
+});
+
+test('no elapsed monotonic time cannot support a positive wall-clock energy interval', () => {
+  const g = new DualCtLiveDelivery();
+  assert.ok(inspect(g, frame(1), metadata(1000)).accepted);
+  assert.deepEqual(inspect(g, frame(2), metadata(2000, { receivedMonoMs:1000 })),
+    { accepted:false, status:'clock_discontinuity', restartAnchor:true });
+  assert.ok(inspect(g, frame(3), metadata(3000)).accepted);
+});

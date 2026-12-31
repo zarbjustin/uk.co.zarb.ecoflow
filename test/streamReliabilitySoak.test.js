@@ -26,7 +26,7 @@ function fixture(timing) {
     }],
     smartmeter_dual_ct_energy: [{ getDualCtEnergyDiagnostics: () => ({
       mode: 'single_phase', active: true, availability: true, numericPower: true,
-      publication: direct, linkedPowerStatus: 'direct_ct1_active', powerCoverage: feed.powerCoverage(), recoveryTiming: feed.recoveryTiming(),
+      publication: direct, linkedPowerStatus: 'direct_ct1_active', powerCoverage: feed.powerCoverage(), intervalCoverage: feed.intervals.snapshot(), recoveryTiming: feed.recoveryTiming(),
       feed: feed.snapshot(start + 5000), lastPowerGap: feed.lastPowerGap(start + 5000),
       linkedRelay: { monitor: { cache: 'same_meter', cacheAgeSec: 2 } },
     }) }],
@@ -1108,4 +1108,121 @@ test('48h offline trial accounts for eight endpoints and all wire operations irr
   assert.equal(energy.smartmeter_dual_ct_energy.rising,2880);
   assert.equal(energy.smartmeter.rising,2880);
   for(const e of Object.values(energy))assert.equal(e.flat+e.rising,2880);
+});
+
+test('the future soak separates displayed availability from single-phase accounting over the support boundary',t=>{
+  let now=start;
+  t.mock.method(Date,'now',()=>now);
+  const {feed,report}=fixture();
+  const sample=slot=>{
+    const support=report();
+    support.dualCtEnergyRecovery[0].intervalCoverage.secret='DO_NOT_FORWARD';
+    const point=capture(support);
+    assert.doesNotMatch(JSON.stringify(point),/DO_NOT_FORWARD/);
+    return {...at(slot,point),definitionsMatch:true,checkpointFailures:0,counters:[1,0,1,0,1,1,0,0]};
+  };
+  feed.observeTile(now,true,true,direct);
+  feed.outcome('anchor',now);
+  const a=sample(0);
+  for(let i=1;i<=60;i++){
+    now+=1000;
+    feed.observeTile(now,true,true,i<10?{source:'relay',matchesTile:true}:direct);
+    if(i===5)feed.outcome('delivery_gap',now);
+    if(i===10)feed.outcome('anchor',now);
+    if(i>10)feed.outcome('eligible_interval',now,1000);
+  }
+  const b=sample(1);
+  const r=coverageReport(start,[a,b]);
+  assert.equal(r.intervals.accounting.coveredMs,50000);
+  assert.equal(r.intervals.accounting.uncoveredMs,10000);
+  assert.equal(r.intervals.accounting.deliveryGaps,1);
+  assert.equal(r.groups.ct.counts.relay,9);
+  assert.equal(r.groups.ct.counts.unavailable,0);
+  assert.equal(r.intervals.accounting.tailMs,0);
+});
+
+test('daylight cannot compare across changed observation groups or an explicitly mismatched native date',()=>{
+  const { rows, native }=daylightFixture();
+  rows[12].sameGroup=false;
+  assert.equal(compareMicroDaylight(rows,native).reason,'source_changed');
+  rows[12].sameGroup=true;
+  rows[12].readFailed='false';
+  assert.equal(compareMicroDaylight(rows,native).reason,'read_failed');
+  rows[12].readFailed=false;
+  assert.equal(compareMicroDaylight(rows,native).status,'compared');
+});
+
+test('no overnight reset of a daily microinverter register is inferred from two increasing values',()=>{
+  const { rows, native }=daylightFixture();
+  const beginning=Date.parse('2026-12-30T23:50Z');
+  rows.forEach((r,i)=>{r.at=beginning+60000*i;});
+  native.start.at=rows[0].at;native.end.at=rows.at(-1).at;
+  native.period='daily';native.timeZone='Europe/London';
+  assert.equal(compareMicroDaylight(rows,native).reason,'native_day_boundary');
+  native.period='lifetime';
+  assert.equal(compareMicroDaylight(rows,native).status,'compared');
+});
+
+test('counter recovery cannot cross a failed checkpoint, changed group or an out-of-window poll',()=>{
+  const base=capture(completePowerEvidence());
+  const make=(i,patch={})=>({...at(i,base),definitionsMatch:true,checkpointFailures:0,
+    counters:Array(8).fill(3),...patch});
+  for(const bad of [{sameGroup:false},{checkpointFailures:1},{at:start+2*60000+15000}]){
+    const samples=[make(0),make(1,{counters:Array(8).fill(null)}),make(2,bad),make(3)];
+    const view=coverageReport(start,samples).counterHealth;
+    for(const role of Object.values(view))assert.equal(role.restored,0);
+  }
+  const other=make(1,{sameGroup:false,counters:Array(8).fill(500)});
+  assert.equal(coverageReport(start,[make(0),other,make(2)]).counterHealth.stream_5000_system.belowHigh,0);
+  const lower=make(2,{checkpointFailures:1,counters:Array(8).fill(2)});
+  assert.equal(coverageReport(start,[make(0),other,lower]).counterHealth.stream_5000_system.belowHigh,1);
+});
+
+test('48 simulated hours reconcile import, export and missing time at minute boundaries without filling any gap',()=>{
+  const { DualCtIntervalCoverage }=require('../.homeybuild/lib/dualCtIntervalCoverage');
+  const { dualCtPowerIntervalWh }=require('../.homeybuild/lib/dualCtPowerInterval');
+  const meter=new DualCtIntervalCoverage();
+  const {feed,sample}=fixture();
+  feed.observeTile(start,true,true,direct);
+  const base=sample(0).coverage;
+  const rows=[];
+  let imp=0,exp=0;
+  // 3.6 kW in either direction is exactly 1 Wh per second.
+  // At the reversal the socket changes, so neither adjacent second is counted.
+  for(let sec=0;sec<=172800;sec++){
+    const now=start+sec*1000;
+    if([0,607,86401,120120].includes(sec)) meter.record('anchor',now,0);
+    else if(sec===86400) meter.record('connection_changed',now,0);
+    else if(sec===605) meter.record('delivery_gap',now,0);
+    else if(!(sec>600 && sec<607) && !(sec>120000 && sec<120120)){
+      const watts=sec<86400?3600:-3600;
+      const interval=dualCtPowerIntervalWh(watts,watts,1000);
+      imp+=interval.importedWh;
+      exp+=interval.exportedWh;
+      meter.record('eligible_interval',now,1000);
+    }
+    if(sec%60===0) rows.push({
+      ...at(sec/60,{...base,ctIntervals:meter.snapshot(now)}),
+      definitionsMatch:true,checkpointFailures:0,counters:[imp/1000,exp/1000,0,0,0,0,0,0],
+    });
+  }
+  assert.deepEqual([imp,exp],[86392,86279]);
+  const accounting=points=>coverageReport(start,points).intervals.accounting;
+  const a=accounting(rows);
+  assert.equal(a.compared,2880);
+  assert.equal(a.unverified,0);
+  assert.equal(a.pendingOnly,1);
+  assert.equal(a.socketChanges,1);
+  assert.equal(a.deliveryGaps,1);
+  assert.equal(a.spanMs,172800000);
+  assert.equal(a.coveredMs,172671000);
+  assert.equal(a.uncoveredMs,129000);
+  assert.equal(a.tailMs,0);
+  const missing=accounting(rows.filter((_,i)=>i!==2001));
+  assert.ok(missing.unverified>0 && missing.spanMs<a.spanMs);
+  rows[100].coverage.ctIntervals.series=rows[100].coverage.ctIntervals.series===1?2:1;
+  const split=accounting(rows);
+  assert.equal(split.seriesChanges,2);
+  assert.equal(split.unverified,2);
+  assert.ok(split.spanMs<a.spanMs);
 });

@@ -1,5 +1,15 @@
 # Project Status & Handoff — EcoFlow STREAM Series
 
+## 31 December 2026 · Sprints 217–225 · 2.20.6 software checks
+
+Local 2.20.6 fingerprint `87ed1747d61436b95191c94d9587e5c955b88f70d22fc318715ddbbb05ad7aa5`. 3,007 tests passed including 299 focused tests. Lint passed with five existing warnings, audit passed on retry, release boundaries and verified CLI validation passed. Strict full-release acceptance remains pending. No CI or installation for this candidate.
+
+See the [quality review](STREAM_2206_QUALITY.md).
+
+## 31 December 2026 · Sprints 211–216 · 2.20.6 energy review
+
+Local candidate on candidate/stream-2206-energy-accuracy. All 2,991 Node tests passed, including the offline Python observer checks. Lint passed with five existing timer warnings. Dependency audit, release consistency, Homey CLI 4.5.3 verified validation, notices and packaged Modbus checks passed. The strict full-release check remains blocked by physical evidence. No move to Test or Live. The current 2.20.5 soak cannot validate the new interval diagnostics. See docs/STREAM_2206_ENERGY_REVIEW.md in the separate worktree.
+
 ## 31 December 2026 · 2.20.5 dependency review
 
 Reviewed 2.20.5 with a compatible development matcher, updated YAML and WebSocket dependencies and a regression check for the lint dependency tree. Both audits, local tests and package verification passed. The full release gate remains open.

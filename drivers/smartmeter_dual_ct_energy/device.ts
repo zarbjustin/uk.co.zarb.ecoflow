@@ -538,7 +538,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         observeEvidence: (status, ms, receivedAt) => {
           if (generation !== this.generation) return;
           if (community) this.communityFeedback.record(status, ms);
-          else this.singlePhaseFeed.outcome(status, receivedAt);
+          else this.singlePhaseFeed.outcome(status, receivedAt, ms);
         },
         review: () => ({
           explicitConsent: generation === this.generation && this.getStoreValue('dualCtEnergyConsent') === 1
@@ -842,6 +842,7 @@ module.exports = class DualCtEnergyDevice extends Homey.Device {
         ...this.tileEvidence(),
         feed: this.singlePhaseFeed.snapshot(),
         powerCoverage: this.singlePhaseFeed.powerCoverage(),
+        intervalCoverage: this.singlePhaseFeed.intervals.snapshot(),
         recoveryTiming: this.singlePhaseFeed.recoveryTiming(),
         reconnect: this.singlePhaseFeed.reconnectSnapshot(),
         lastPowerGap: this.singlePhaseFeed.lastPowerGap(),

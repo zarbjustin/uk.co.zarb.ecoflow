@@ -1,5 +1,15 @@
 # Codex cross-machine handover
 
+## 31 December 2026 · Sprints 217–225 · 2.20.6 software checks
+
+Continue on the separate, uncommitted candidate/stream-2206-energy-accuracy based on f9d7e80. Keep the 2.20.5 collector and its receipts separate. The latest local changes cover whole-system Solar counter spikes, ES21/ES22 load and meter validation, gaps hidden by relay watts, daylight and startup evidence, upgrade contracts and a simulated 48-hour trace. No deployment or physical acceptance. Review the entire candidate before any commit.
+
+See the [quality review](STREAM_2206_QUALITY.md).
+
+## 31 December 2026 · Sprints 211–216 · 2.20.6 energy review
+
+The 2.20.6 candidate is based on 2.20.5 f9d7e80c972c4acbfa3a5e2ed98e66038fa9f660. Preserve the separate 2.20.5 continuity work and existing checkout. Read docs/STREAM_2206_ENERGY_REVIEW.md in the candidate. The delivery guard now invalidates stale watts on a replacement socket before retained-message filtering and rejects intervals with no elapsed monotonic time. Single-phase interval duration coverage is separate from tile status. The supplier comparison is offline, requires the same incomer and compares separate import/export directions. A persistent historical import difference is unexplained. No scaling, inferred kWh or export pass. The 2.20.5 observation remains separate. No commit, CI run, install, publication or settings change for this candidate.
+
 ## 31 December 2026 · 2.20.5 dependency review
 
 Review the 2.20.5 dependency revision in docs/STREAM_2205_RELIABILITY.md. All 2,961 tests and both local audits passed. The new runtime fingerprint is 5020ee5e3513a126267af3f1d48b1e768b264118b6f623f7a91edd5eb2530334. Keep local package checks, GitHub CI, Development installation, observation and physical acceptance separate.

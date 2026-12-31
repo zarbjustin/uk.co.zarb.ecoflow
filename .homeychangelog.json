@@ -1,4 +1,9 @@
 {
+  "2.20.6": {
+    "en": "Clears old Dual CT readings when a replacement connection first delivers a retained message. Adds single-phase diagnostics for gaps in energy counting. Filters implausibly high Solar, load and grid readings and protects generated energy totals.",
+    "de": "Löscht alte Dual-CT-Messwerte, wenn eine neue Verbindung zuerst eine gespeicherte Nachricht liefert. Ergänzt die Diagnose von Lücken in der einphasigen Energiezählung. Filtert unplausibel hohe Solar-, Last- und Netzwerte und schützt den Erzeugungszähler.",
+    "nl": "Wist oude Dual CT-metingen als een nieuwe verbinding eerst een bewaard bericht levert. Voegt diagnose toe voor onderbrekingen in de energietelling bij één fase. Filtert onwaarschijnlijk hoge waarden voor zonne-energie, verbruik en netvermogen en beschermt de opbrengstteller."
+  },
   "2.20.5": {
     "en": "Improves local battery retry timing and reports slow Modbus reads, cloud fallback and Dual CT reconnection separately.",
     "de": "Verbessert die Zeitsteuerung lokaler Batterieabfragen und zeigt langsame Modbus-Abfragen, Cloud-Ersatzwerte und Dual-CT-Neuverbindungen getrennt an.",

@@ -1,5 +1,17 @@
 # EcoFlow App → Homey: Feature Backlog (from app screenshots + live MQTT)
 
+## 31 December 2026 · Sprints 217–225 · 2.20.6 software checks
+
+- Close matched UK supplier days with independent export evidence. Check direct CT1 zero, reversal, dropout durations and explanations before any accuracy claim. Preserve gaps rather than filling them from the battery.
+- Validate an actual Store upgrade, linked Solar and battery recovery, individual inverter daylight, three-phase and ES22 on supported hardware. Review script references without running Flows. Require an exact-runtime soak. Keep controls gated.
+
+See the [quality review](STREAM_2206_QUALITY.md).
+
+## 31 December 2026 · Sprints 211–216 · 2.20.6 energy review
+
+- Compare complete UK supplier days against the same paired CT1 counter. Require a separate export register. Keep Emporia unverified. Investigate interrupted versus stable windows without extrapolating from the watts tile.
+- Validate the in-place Store upgrade, eight counter floors and first qualified readings. Keep returned-with-gap visible. Obtain exact-runtime 48-hour coverage, direct import, export and zero evidence, solar recovery and model-specific acceptance before production. Preserve control gates.
+
 ## 31 December 2026 · 2.20.5 dependency review
 
 The development audit is resolved locally. Confirm the exact commit in CI, verify the archive and preservation, and use a fresh observer directory. Do not join the incomplete 2.20.3 study to new observations.

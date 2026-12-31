@@ -1,3 +1,4 @@
+import { checkedIntervalCoverage, DualCtIntervalCoverage } from './dualCtIntervalCoverage';
 import { checkedTiming, RecoveryTiming } from './recoveryTiming';
 import { meterCondition } from './streamReliability';
 import { LINKED_POWER_STATUSES } from './dualCtLinkedEs21';
@@ -94,6 +95,7 @@ export class DualCtSinglePhaseFeed {
   private gap?: { at: number; reason: string };
 
   private readonly ticks = emptyCoverage();
+  readonly intervals = new DualCtIntervalCoverage();
   private readonly reconnects = reconnectCounts();
   private retryAt?: number;
   private retryClock = 0;
@@ -248,7 +250,8 @@ export class DualCtSinglePhaseFeed {
     this.packetAt = now;
   }
 
-  outcome(status: string, receivedAt: number): void {
+  outcome(status: string, receivedAt: number, durationMs = 0): void {
+    this.intervals.record(status, receivedAt, durationMs);
     if (status === 'anchor' || status === 'gap' || status === 'eligible_interval') {
       this.acceptedAt = receivedAt;
     } else {
@@ -320,6 +323,7 @@ export function dualCtEnergyRecoverySnapshot(input: any) {
     if (!input || !['single_phase', 'three_phase_community'].includes(input.mode)) return null;
     const publication = publicationSnapshot(input.publication);
     const powerCoverage = powerCoverageSnapshot(input.powerCoverage);
+    const intervalCoverage = checkedIntervalCoverage(input.intervalCoverage);
     const reconnect = input.mode === 'single_phase' ? reconnectSnapshot(input.reconnect) : undefined;
     const duration = input.mode === 'single_phase' ? checkedTiming(input.recoveryTiming) : undefined;
     const origin = input.active === true ? input.linkedPowerStatus : null;
@@ -337,6 +341,7 @@ export function dualCtEnergyRecoverySnapshot(input: any) {
         ...(input.linkedRelay ? { linkedRelay: linkedRelaySnapshot(input.linkedRelay) } : {}),
         ...(publication ? { publication } : {}),
         ...(powerCoverage ? { powerCoverage } : {}),
+        ...(intervalCoverage ? { intervalCoverage } : {}),
         ...(reconnect ? { reconnect } : {}),
         ...(powerCoverage && duration && duration.total === powerCoverage.recoveries
           && (duration.maximum ?? 0) === powerCoverage.longestRecoveryMs ? { recoveryTiming: duration } : {}),

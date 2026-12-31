@@ -474,3 +474,36 @@ test('numeric return per device is distinct from readiness, and later short gaps
   assert.equal(first.lastNumericReturnMs.smartmeter,2000);
   assert.equal(first.drops,0);
 });
+
+test('the same Homey observation compares identically before and after SDK timestamp conversion', () => {
+  const devices = fixture();
+  const at = Date.UTC(2026, 11, 31);
+  for (const d of Object.values(devices)) {
+    for (const field of Object.values(d.capabilitiesObj)) field.lastUpdated = new Date(at).toISOString();
+  }
+  const {read} = createStartupProbe(devices);
+  const raw = structuredClone(devices);
+  const sdk = structuredClone(devices);
+  let i = 0;
+  for (const [id,d] of Object.entries(raw)) {
+    for (const [cap,field] of Object.entries(d.capabilitiesObj)) {
+      field.lastUpdated = at + (i++ % 3) - 1;
+      sdk[id].capabilitiesObj[cap].lastUpdated = new Date(field.lastUpdated);
+    }
+  }
+  assert.deepEqual(read(raw,at+100),read(sdk,at+100));
+  assert.deepEqual(read(sdk,at+100).updates.sort(),['newer','newer','older','older','older','same','same','same']);
+});
+
+test('invalid numeric times and ambiguous seconds cannot become evidence or hide valid counters', () => {
+  const raw = fixture();
+  raw.privateB.capabilitiesObj['meter_power.imported'].lastUpdated = new Date(Date.UTC(2026,0));
+  const {read} = createStartupProbe(raw);
+  for (const t of [0, -1, NaN, Infinity, Date.UTC(2026,0)/1000, '1798675200000', true,
+    Date.UTC(2026,0)+0.5, Number.MAX_SAFE_INTEGER, {valueOf(){throw Error('private');}}]) {
+    raw.privateB.capabilitiesObj['meter_power.imported'].lastUpdated = t;
+    const row = read(raw,Date.UTC(2026,1));
+    assert.equal(row.updates[0],'unknown');
+    assert.equal(row.counters[0],0);
+  }
+});

@@ -572,3 +572,40 @@ test('invalid replacements do not revive previous flows or suppress independent 
   const recovery = bundle([fField(9, NaN)], [fField(7, 40), fField(4, 17)]);
   assert.equal(recovery.battW, 23);
 });
+
+test('ES21 and ES22 keep valid fields when out-of-range load, signed meter or summed directional power arrives', () => {
+  for (const family of ['ES21', 'ES22']) {
+    const sn = family + 'TEST00000001';
+    for (const [group, field, sign] of [[15, 3, -1], [16, 16, 1]]) {
+      const map = createStreamAc5000Mapper(sn, 'system');
+      const unit = createStreamAc5000Mapper(sn, 'unit');
+      const mapped = (load, net, edge) => {
+        const pdata = Buffer.concat([
+          lField(11, Buffer.concat([fField(1, load * 2), vField(5, 63)])),
+          lField(group, fField(field, net)),
+          lField(12, Buffer.concat([fField(6, edge), fField(7, 1), fField(5, edge), fField(10, 1)])),
+        ]);
+        const packet = parseStreamAc5000Frame(frame([{cmdFunc:254, cmdId:39, sn, pdata}]));
+        const systemValues = map(packet);
+        const unitValues = unit(packet);
+        for (const key of ['load','grid','grid_import','grid_export']) {
+          assert.strictEqual(unitValues['measure_power.'+key], systemValues['measure_power.'+key], key);
+        }
+        return systemValues;
+      };
+      const invalid = mapped(100001, sign * 100001, 100000);
+      assert.strictEqual(invalid.measure_battery, 63);
+      for (const key of ['load','grid','grid_import','grid_export']) {
+        assert.strictEqual(Object.hasOwn(invalid, 'measure_power.'+key), false, key);
+      }
+      const mixed = mapped(0, sign * 100001, 10);
+      assert.strictEqual(mixed['measure_power.load'], 0);
+      assert.strictEqual(mixed['measure_power.grid'], undefined);
+      const recovered = mapped(100000, sign * 100000, 99999);
+      assert.strictEqual(recovered['measure_power.load'], 100000);
+      assert.strictEqual(recovered['measure_power.grid'], sign * 100000);
+      assert.strictEqual(recovered['measure_power.grid_import'], 100000);
+      assert.strictEqual(recovered['measure_power.grid_export'], 100000);
+    }
+  }
+});

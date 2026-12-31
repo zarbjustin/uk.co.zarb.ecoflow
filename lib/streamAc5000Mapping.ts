@@ -79,10 +79,14 @@ export function mapStreamAc5000(t: Es22Telemetry, context: Es22MappingContext = 
     set('battery_charging_state', chargingState(batteryPower));
   }
 
-  set('measure_power.load', t.homeW);
-  set('measure_power.grid', t.gridW);
-  setInRange('measure_power.grid_import', t.gridImportPowerW, 0, Number.MAX_SAFE_INTEGER);
-  setInRange('measure_power.grid_export', t.gridExportPowerW, 0, Number.MAX_SAFE_INTEGER);
+  // System readings can accompany either device scope. Check each final
+  // value separately, since a sum of valid directed edges can exceed the
+  // system envelope. Omitted values cannot refresh or zero a previous reading.
+  const limit = SYSTEM_POWER_SANITY_MAX_W;
+  setInRange('measure_power.load', t.homeW, -limit, limit);
+  setInRange('measure_power.grid', t.gridW, -limit, limit);
+  setInRange('measure_power.grid_import', t.gridImportPowerW, 0, limit);
+  setInRange('measure_power.grid_export', t.gridExportPowerW, 0, limit);
 
   return out;
 }

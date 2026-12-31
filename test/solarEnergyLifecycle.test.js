@@ -745,3 +745,16 @@ test('original Solar refuses a stale linked preview and detects an original memb
   assert.deepEqual(Object.keys(device.store.originalSolarBinding).sort(),['account','main']);
   assert.equal(device.values.meter_power,before);
 });
+
+test('a converted original Solar tile drops an out-of-range system reading and cannot charge the missing time to the next sample', async t=>{
+  const r=await convertedSolar(t);
+  const next=async watts=>{r.advance(10000);r.send(watts);await r.drain();};
+  await next(3600);
+  await next(100001);
+  assert.equal(r.device.values.meter_power,.5);
+  assert.equal(r.device.values.measure_power,null);
+  await next(3600);
+  assert.equal(r.device.values.meter_power,.5);
+  await next(3600);
+  assert.equal(r.device.values.meter_power,.51);
+});

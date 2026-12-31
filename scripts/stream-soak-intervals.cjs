@@ -2,6 +2,8 @@
 
 // Private endpoint values stay with the running observer. Export counts only.
 // Counter movement describes a sampled interval, never the configured mode.
+const { DUAL_CT_LIVE_INTERVAL_MS } = require('../.homeybuild/lib/dualCtLiveDelivery');
+const { checkedIntervalCoverage } = require('../.homeybuild/lib/dualCtIntervalCoverage');
 const { counterLayout } = require('./stream-startup-probe.cjs');
 const { safeWire, wirePhases } = require('../.homeybuild/lib/recoveryTiming');
 const { widgetSummary } = require('../.homeybuild/lib/streamReliability');
@@ -32,8 +34,53 @@ function wireChanges(a,b) {
   return safeWire(phases);
 }
 
+// Compare the committed receipt boundaries, not the sampling timestamps.
+// Open tails are pending evidence, never energy or inferred downtime.
+function accountingStudy() {
+  const keys = ['anchors','intervals','spanMs','coveredMs','uncoveredMs','deliveryGaps',
+    'socketChanges','sequenceResets','clockBreaks','backpressure'];
+  const totals = Object.fromEntries(keys.map(k => [k,0]));
+  Object.assign(totals,{ compared:0, unverified:0, seriesChanges:0, pendingOnly:0, tailMs:null });
+  let priorObserved = false;
+  function observe(current, previous, elapsed, baseline) {
+    const continuing = priorObserved;
+    priorObserved = false;
+    const b = checkedIntervalCoverage(current);
+    const a = checkedIntervalCoverage(previous);
+    totals.tailMs = b?.tailMs ?? null;
+    if (baseline) return;
+    if (!a || !b || a.series !== b.series) {
+      if (a && b) totals.seriesChanges++;
+      totals.unverified++;
+      return;
+    }
+    const d = delta(a,b,keys);
+    // Never absorb an open gap from before the beginning of a run or
+    // validate elapsed time using two snapshots from the same frozen read.
+    if (!d || d.clockBreaks || b.longestGapMs < a.longestGapMs
+      || d.spanMs !== d.coveredMs + d.uncoveredMs
+      || d.coveredMs < d.intervals || d.coveredMs > (DUAL_CT_LIVE_INTERVAL_MS - 1) * d.intervals
+      || (!d.anchors && d.uncoveredMs) || d.uncoveredMs > d.anchors * b.longestGapMs
+      || (b.longestGapMs > a.longestGapMs && d.uncoveredMs < b.longestGapMs)
+      || Math.abs(d.spanMs + b.tailMs - a.tailMs - elapsed) > 10000
+      || (a.tailMs >= DUAL_CT_LIVE_INTERVAL_MS && !continuing)) {
+      totals.unverified++;
+      return;
+    }
+    accumulate(totals,{ ...d, compared:1, pendingOnly:Number(!d.spanMs) });
+    priorObserved = true;
+  }
+  return {
+    observe,
+    report() {
+      return { ...totals, closedCoveragePercent:totals.spanMs ? 100 * totals.coveredMs / totals.spanMs : null };
+    },
+  };
+}
+
 function intervalStudy(start) {
   const layout = counterLayout();
+  const accounting = accountingStudy();
   const floor = Array(8).fill(null);
   const energy = Object.fromEntries(layout.map(([id])=>[id,{
     rising:0,flat:0,belowFloor:0,unverified:0,risingWithRecentPower:0,
@@ -55,6 +102,9 @@ function intervalStudy(start) {
     const qualified = !sample.readFailed && sample.definitionsMatch === true && sample.checkpointFailures === 0
       && sample.sameGroup !== false && (sample.at-start)%60000 <= 10000;
     const adjacent = qualified && old && Math.abs(sample.at-old.at-60000) <= 10000;
+    const continuous = adjacent && ctContinuous && old.point.ct.clockBreaks === point.ct.clockBreaks;
+    accounting.observe(qualified ? point.ctIntervals : null, continuous ? old.point.ctIntervals : null,
+      continuous ? sample.at-old.at : null, sample.at === start);
     const counters = qualified && Array.isArray(sample.counters) && sample.counters.length === floor.length
       ? Array.from(sample.counters) : [];
     const good = Array.from(floor, (value,i)=> numeric(counters[i]) && (value === null || counters[i] >= value));
@@ -105,7 +155,7 @@ function intervalStudy(start) {
         for (const name of wirePhases) accumulate(wire[name] ??= {},phases[name]);
       }
     }
-    if (ctContinuous && old.point.ct.clockBreaks === point.ct.clockBreaks) {
+    if (continuous) {
       const a = old.point.reconnect;
       const b = point.reconnect;
       const d = delta(a,b,['started','direct','relay','interrupted','repeated','elapsedMs']);
@@ -114,6 +164,6 @@ function intervalStudy(start) {
           && (d.direct + d.relay > 0 || !d.elapsedMs)) accumulate(reconnect,{intervals:1,...d});
     }
   }
-  return { observe,report:()=>({activity,energy,diagram,fallbackSoc,wire,reconnect,generation}) };
+  return { observe,report:()=>({accounting:accounting.report(),activity,energy,diagram,fallbackSoc,wire,reconnect,generation}) };
 }
-module.exports = { intervalStudy };
+module.exports = { intervalStudy, accountingStudy };

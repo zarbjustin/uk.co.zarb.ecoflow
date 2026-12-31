@@ -984,3 +984,29 @@ for (const source of ['startup', 'late', 'idle', 'unknown']) {
     assert.deepEqual(r.store.solarGeneration, source === 'unknown' ? undefined : {version:1,sn:A,wh:0});
   });
 }
+
+test('the linked Solar system rejects implausible aggregate PV, preserves the checkpoint and resumes at a fresh anchor', async t=>{
+  const r=await systemRig(t);
+  t.after(()=>r.device.onUninit());
+  await r.packet(A,r.q);
+  for(const value of [100001,Number.MAX_VALUE]){
+    const previous=r.values.meter_power;
+    r.advance(30000);
+    await r.packet(A,{'sysEnergyStreamReport-pvPwr':value});
+    assert.equal(r.values.meter_power,previous,'out-of-range PV cannot raise the cumulative floor');
+    assert.equal(r.values.measure_power,null);
+    r.advance(30000);await r.tick();await r.packet(A,r.q);
+    assert.equal(r.values.meter_power,previous,'next report anchors without filling the gap');
+    r.advance(30000);await r.tick();r.advance(30000);await r.tick();await r.packet(A,r.q);
+    assert.equal(Math.round((r.values.meter_power-previous)*1000),10);
+  }
+});
+
+test('both main families use the system sanity envelope, retaining true zero and the independent per-unit limit',()=>{
+  const {systemSolarWatts}=require('../.homeybuild/lib/stream5000SolarSystems');
+  for(const [main,report] of [[A,v=>({sysEnergyStreamReport:{pvPwr:v}})],
+    [A,v=>({'sysEnergyStreamReport-pvPwr':v})],[GEN1,v=>({powGetPvSum:v})]]){
+    for(const v of [0,720,100000])assert.equal(systemSolarWatts(main,report(v)),v);
+    for(const v of [100000.01,1e40])assert.equal(systemSolarWatts(main,report(v)),null);
+  }
+});
